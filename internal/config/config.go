@@ -36,7 +36,7 @@ type Config struct {
 	Enrollment EnrollmentConfig `yaml:"enrollment,omitempty"`
 	// Worker records how this Mac's worker was installed, so a re-run installs it the same way.
 	Worker WorkerConfig `yaml:"worker,omitempty"`
-	// Update controls grove updating itself (see `grove self-update`).
+	// Update controls grove updating itself (see `grove update`).
 	Update UpdateConfig `yaml:"update,omitempty"`
 }
 
