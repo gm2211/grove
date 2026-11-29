@@ -210,8 +210,8 @@ no job is pending or running, install it (verified against the release's `checks
 provenance: only a build the release workflow made from a commit on `main` is installed, and there
 is no switch to skip that; the old
 binary stays beside it as `grove.<version>.bak`), re-run the worker install with it (`--no-sudo`:
-a changed root step is printed in the log, never run), and restart themselves. `grove self-update`
-does it on demand, `grove self-update --check` only looks. Turn it off with `update: {auto: false}`
+a changed root step is printed in the log, never run), and restart themselves. `grove update`
+does it on demand, `grove update --check` only looks. Turn it off with `update: {auto: false}`
 in config.yaml.
 
 Where grove is Homebrew's, the brew user runs `brew upgrade grove`; the daemons notice the newer

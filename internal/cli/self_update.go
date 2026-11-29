@@ -23,8 +23,9 @@ import (
 var selfUpdateCheck bool
 
 var selfUpdateCmd = &cobra.Command{
-	Use:   "self-update",
-	Short: "Install the latest grove release over this binary (checksum-verified)",
+	Use:     "update",
+	Aliases: []string{"self-update"},
+	Short:   "Install the latest grove release over this binary (verified), then check this machine",
 	Long: `Downloads the latest grove release, verifies it against the release's checksums.txt, and
 replaces this binary, keeping the old one beside it as grove.<version>.bak. If a worker is
 installed for this user, its install is re-run with the new binary (no sudo).
@@ -65,7 +66,15 @@ func runSelfUpdate(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	fmt.Fprintln(out, "grove's running daemons restart onto it by themselves within minutes, once no job is running")
+	// The new binary's doctor, so its checks are the ones shown.
+	fmt.Fprintln(out)
+	_ = runAttached(ctx, u.exe, "doctor")
 	return nil
+}
+
+// runAttached runs name on this terminal. A var so tests don't start processes.
+var runAttached = func(ctx context.Context, name string, args ...string) error {
+	return install.ExecRunner{}.RunAttached(ctx, name, args...)
 }
 
 // updater installs newer grove releases over the binary this process runs from.

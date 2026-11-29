@@ -4,6 +4,12 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **`grove doctor --fix` actually exists now.** The fix code from the last two releases was never
+  hooked up to the `doctor` command, so `--fix` was an unknown flag. It is now, and a test runs the
+  real command so that can't happen again. `--fix` also updates grove to the latest verified release
+  first, so the fixes are always the newest.
+- **`grove update`** is the new name for `grove self-update` (the old name still works). It ends by
+  showing doctor's checks.
 - **`grove doctor --fix` does the root part too.** Run by the worker's own account when it isn't an
   admin (argos), it now asks for an admin's password itself and finishes the job: it verifies this
   grove release, fetches it as the admin into a folder the worker can't touch, checks the digest
