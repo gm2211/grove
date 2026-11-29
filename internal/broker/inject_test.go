@@ -20,6 +20,12 @@ func TestInject(t *testing.T) {
 		return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
 	}
 
+	b64 := func(v string) string { return base64.StdEncoding.EncodeToString([]byte(v)) }
+	reg := newEntry(t, "j", KindGHCR, "gho_REALREGISTRY")
+	if err := s.Replace([]Entry{gh, ant, reg}); err != nil {
+		t.Fatal(err)
+	}
+
 	cases := []struct {
 		name    string
 		host    string
@@ -48,6 +54,25 @@ func TestInject(t *testing.T) {
 			header: http.Header{"Authorization": {basic("x-access-token", gh.Placeholder)}},
 			want:   http.Header{"Authorization": {basic("x-access-token", "ghs_REALGITHUB")}},
 			tokens: []string{"ghs_REALGITHUB"},
+		},
+		{
+			name:   "ghcr registry token: base64 of a placeholder as the bearer",
+			host:   "ghcr.io",
+			header: http.Header{"Authorization": {"Bearer " + b64(reg.Placeholder)}},
+			want:   http.Header{"Authorization": {"Bearer " + b64("gho_REALREGISTRY")}},
+			tokens: []string{"gho_REALREGISTRY"},
+		},
+		{
+			name:    "base64 bearer still checks the host",
+			host:    "api.github.com",
+			header:  http.Header{"Authorization": {"Bearer " + b64(reg.Placeholder)}},
+			wantErr: ErrWrongHost,
+		},
+		{
+			name:   "base64 bearer with more than a placeholder is left alone",
+			host:   "ghcr.io",
+			header: http.Header{"Authorization": {"Bearer " + b64("x"+reg.Placeholder)}},
+			want:   http.Header{"Authorization": {"Bearer " + b64("x"+reg.Placeholder)}},
 		},
 		{
 			name:   "x-api-key",

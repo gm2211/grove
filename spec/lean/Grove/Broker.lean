@@ -7,8 +7,9 @@ A transcription of `kindHosts`, `hostAllowed`, `Store.Lookup` (internal/broker/s
 `inject` (internal/broker/inject.go). An entry's `source` is its VM's address on the worker's
 bridge, which the worker's broker sets when it installs the entry (`Syncer.bind`,
 internal/broker/sync.go); `none` is an entry nobody bound. A header value is a list of pieces: plain text, or a
-`gph1_` placeholder (`placeholderRE`); HTTP Basic decoding only changes how the pieces are
-spelled, so it is left out. Header names are compared as Go's `http.Header` canonicalizes them.
+`gph1_` placeholder (`placeholderRE`); HTTP Basic decoding, and a Bearer credential that is the
+base64 of exactly one placeholder (GHCR's registry token), only change how the pieces are
+spelled, so they are left out. Header names are compared as Go's `http.Header` canonicalizes them.
 
 Proved: a real token is only ever written into `Authorization` or `X-Api-Key`, only for a host
 its kind allows, only from a live entry, and only from the entry's own source address. An entry
