@@ -164,6 +164,13 @@ whose VMs can't reach a broker, and a job with credentials never falls back onto
 kind, an `env` that is also an `env` key or named secret, a name given twice, more than 8, or a
 token that isn't printable ASCII without spaces is a 400.
 
+A `ghcr` token for pushing or pulling images: GHCR's registry token is the base64 of the GitHub
+token, so the broker masks it in GHCR's `/token` answer and a normal `docker login`/`crane auth
+login` gets a useless bearer. Give the client the base64 of the placeholder as its registry token
+instead (crane and docker read `"registrytoken"` from `config.json`), for example
+`{"auths":{"ghcr.io":{"registrytoken":"<base64 of $GHCR_TOKEN>"}}}`. The broker swaps a Bearer
+credential that decodes to exactly one placeholder, and only on the way to the kind's own hosts.
+
 Tokens expire, and a control-plane restart forgets them. The submitter puts fresh ones behind the
 same placeholders with `PUT /api/v1/jobs/{id}/credentials` (the submitting device or an
 operator; 404 for an unknown job, 409 once it has ended):
