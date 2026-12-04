@@ -80,6 +80,9 @@ type TailscaleStatus struct {
 		Online       bool     `json:"Online"`
 	} `json:"Peer"`
 	BackendState string `json:"BackendState"`
+	// AuthURL is the sign-in page while the backend waits for a login (BackendState NeedsLogin),
+	// once `tailscale up` or `tailscale login` has asked for one.
+	AuthURL string `json:"AuthURL"`
 }
 
 // TailnetPeers returns online peer names and IPs advertised by Tailscale.
