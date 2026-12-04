@@ -124,13 +124,9 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 	} else if setupRejoin {
 		return errors.New("--rejoin goes with --user; without it `grove setup` always joins")
 	}
-	bin, err := install.FindTailscale(nil, nil)
+	st, err := ensureTailscale(cmd.Context(), newTailscaleSetup(r, cmd.OutOrStdout()))
 	if err != nil {
-		return fmt.Errorf("Tailscale setup required: %w", err)
-	}
-	st, err := install.GetTailscaleStatus(cmd.Context(), r, bin)
-	if err != nil || st.BackendState != "Running" {
-		return errors.New("Tailscale is not connected. Open Tailscale, sign in, then run `grove setup` again")
+		return err
 	}
 	serverURL := strings.TrimRight(setupServer, "/")
 	if serverURL == "" {

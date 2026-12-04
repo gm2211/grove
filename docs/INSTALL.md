@@ -8,8 +8,13 @@ modes that come up on real Macs.
 
 - **macOS** (Apple Silicon) for `worker`; **macOS or Linux** for `control-plane`; anything for
   `client`.
-- **Tailscale**, standalone variant, already authenticated (`tailscale up` run at least once).
-  Do **not** use the Mac App Store build — see [Failure modes](#failure-modes) below.
+- **Tailscale**, standalone variant. On a worker Mac `grove setup` takes care of it: with no
+  Tailscale it installs the standalone app (`brew install --cask tailscale-app`, which asks for an
+  admin password), opens it when it isn't running, and when it isn't signed in runs `tailscale up`,
+  prints the sign-in link and opens it in the browser, then carries on once you've signed in (up to
+  ten minutes). macOS may ask you to allow Tailscale's VPN configuration the first time. Other
+  roles need it installed and signed in (`tailscale up` run at least once). Do **not** use the Mac
+  App Store build — see [Failure modes](#failure-modes) below.
 - Admin (sudo) access for the worker role's root steps, or an admin to paste one block for you.
 - Go 1.21+ only if you expect `grove install` to fall back to building the Orchard fork from
   source (it tries a prebuilt release asset first).
@@ -79,7 +84,8 @@ grove setup
   `http://<control-plane>:6130/join` in its browser: the page carries these same commands and a
   QR code of its own address, so you can send the link to another device by scanning it. It needs
   no credential — a Mac that has not joined yet does not have one.
-- `grove setup` discovers Grove peers through Tailscale and creates a ten-minute enrollment
+- `grove setup` first gets this Mac onto the tailnet (installing, starting and signing in to
+  Tailscale as needed, see Prerequisites), then discovers Grove peers through Tailscale and creates a ten-minute enrollment
   request. It prints an approval code and waits.
 - Discovery is only "a tailnet peer answering on :6130", so setup never trusts it silently: it
   shows the address and Tailscale name it found and asks you to confirm. If several peers answer,
