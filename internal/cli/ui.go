@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -57,12 +59,7 @@ func runUI(cmd *cobra.Command) error {
 		return err
 	}
 	session := hex.EncodeToString(secretBytes)
-	proxy := httputil.NewSingleHostReverseProxy(remote)
-	originalDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		originalDirector(req)
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	proxy := uiProxy(remote, token, log.New(cmd.ErrOrStderr(), "", log.LstdFlags))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, cookieErr := r.Cookie("grove_ui")
 		if cookieErr != nil && r.Method == http.MethodGet && r.URL.Path == "/session/"+session {
@@ -98,4 +95,25 @@ func runUI(cmd *cobra.Command) error {
 		return nil
 	}
 	return err
+}
+
+// uiProxy forwards the local UI to the Grove server with this device's credential. The browser
+// drops requests all the time (a poll replaced by the next, a log stream closed, a page left), and
+// the proxy then fails with context.Canceled: that is the browser hanging up, not an error, so it
+// is not logged. Anything else is logged and answered 502, as httputil's default does.
+func uiProxy(remote *url.URL, token string, logger *log.Logger) *httputil.ReverseProxy {
+	proxy := httputil.NewSingleHostReverseProxy(remote)
+	originalDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		originalDirector(req)
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
+			return
+		}
+		logger.Printf("grove ui: %s %s: %v", r.Method, r.URL.Path, err)
+		w.WriteHeader(http.StatusBadGateway)
+	}
+	return proxy
 }

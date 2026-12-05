@@ -4,6 +4,13 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **`grove doctor` no longer says all green on a worker Mac whose worker isn't running.** Run from
+  an account that isn't the worker's (your own, with the worker installed for argos), doctor used to
+  skip every worker check. It now sees the Mac is a worker (the VM firewall is installed), looks for
+  an Orchard worker in the process list, and either names the account it runs as or fails, saying
+  that a `--rootless` worker only runs while its user is logged in and how to have it start at boot.
+- **`grove ui` stops printing "http: proxy error: context canceled".** That was the browser
+  dropping a request it no longer needed; real proxy errors are still logged.
 - **`grove doctor --fix` actually exists now.** The fix code from the last two releases was never
   hooked up to the `doctor` command, so `--fix` was an unknown flag. It is now, and a test runs the
   real command so that can't happen again. `--fix` also updates grove to the latest verified release

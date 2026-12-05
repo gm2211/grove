@@ -98,6 +98,11 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 		results = append(results, checkSoftnet(ctx, r, opts, cfg))
 	}
 	results = append(results, checkTrustedTaps(ctx, r, opts, cfg != nil && cfg.Server.Listen != "")...)
+	if !workerInstalled(opts) && opts.goos() == "darwin" {
+		if c := checkOtherUsersWorker(ctx, r, opts); c != nil {
+			results = append(results, *c)
+		}
+	}
 	if workerInstalled(opts) && opts.goos() == "darwin" {
 		if opts.Rootless {
 			results = append(results, checkWorkerAgent(ctx, r, opts), checkKeepAwake(ctx, r, opts))
@@ -678,4 +683,61 @@ func checkLocalSocket(path string, users []string) CheckResult {
 		return CheckResult{Name: name, OK: false, Detail: path + " is not a socket yet", Remediation: "restart grove serve"}
 	}
 	return CheckResult{Name: name, OK: true, Detail: fmt.Sprintf("%s, for %s only, token required", path, strings.Join(users, ", "))}
+}
+
+// checkOtherUsersWorker covers doctor run by an account that is not the worker's on a worker Mac
+// (the operator's own account, with the worker installed for e.g. argos). Nothing of the worker is
+// in this user's home, so every worker check is skipped, and doctor came out all green on a Mac
+// whose rootless worker had not run since a reboot (g-macbook-m5, 2026-12-04). The VM firewall
+// LaunchDaemon, which only a worker install puts there, says this is a worker Mac; the process
+// list, which any user can read, says whether an Orchard worker runs on it and as whom. Returns
+// nil on a Mac that is not a worker.
+func checkOtherUsersWorker(ctx context.Context, r Runner, opts Options) *CheckResult {
+	if _, installed := hostFirewallPaths(opts); !fileExists(installed) {
+		return nil
+	}
+	const name = "worker"
+	stdout, _, err := r.Run(ctx, "/bin/ps", "-axo", "user=,command=")
+	if err != nil {
+		return &CheckResult{Name: name, OK: false, Detail: "this Mac has grove's VM firewall, but `ps` failed: " + err.Error()}
+	}
+	if users := orchardWorkerUsers(stdout); len(users) > 0 {
+		return &CheckResult{Name: name, OK: true, Detail: fmt.Sprintf(
+			"runs as %s; `sudo -u %s -H grove doctor` checks it", strings.Join(users, ", "), users[0])}
+	}
+	return &CheckResult{
+		Name: name, OK: false,
+		Detail: "this is a worker Mac (" + hostFirewallLabel + " is installed) but no Orchard worker runs on it, " +
+			"under any account, so the control plane shows it offline. A worker installed with --rootless runs only " +
+			"while its user is logged in at the Mac, so it stops at every reboot",
+		Remediation: "log the worker's user in at the Mac (fast user switching is fine), or, to have it start at " +
+			"boot with nobody logged in, run `grove setup --user <worker user>` from this admin account",
+	}
+}
+
+// orchardWorkerUsers are the accounts running `orchard worker run` in a `ps -axo user=,command=`
+// listing, sorted and without repeats. The worker's wrapper execs Orchard by absolute path (one
+// with a space in it: split on whitespace, the binary is still the token ending in /orchard);
+// `grep orchard worker run` and the like don't count.
+func orchardWorkerUsers(ps string) []string {
+	seen := map[string]bool{}
+	var users []string
+	for _, line := range strings.Split(ps, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 {
+			continue
+		}
+		cmd := f[1:]
+		for i := 0; i+2 < len(cmd); i++ {
+			if strings.Contains(cmd[i], "/") && filepath.Base(cmd[i]) == orchardBinName && cmd[i+1] == "worker" && cmd[i+2] == "run" {
+				if !seen[f[0]] {
+					seen[f[0]] = true
+					users = append(users, f[0])
+				}
+				break
+			}
+		}
+	}
+	sort.Strings(users)
+	return users
 }
