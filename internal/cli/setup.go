@@ -38,7 +38,40 @@ var setupRejoin bool
 type joinStart struct {
 	ID, Secret, Code string
 	ExpiresAt        time.Time
+	// ExpiresIn is how many seconds the control plane keeps the request; an older one sends only
+	// ExpiresAt, on its own clock.
+	ExpiresIn int `json:"expiresIn"`
+	// deadline is when this Mac stops waiting, on its own clock (set by createJoin).
+	deadline time.Time
 }
+
+// defaultJoinWait is the control plane's join TTL, for one that doesn't say.
+const defaultJoinWait = 10 * time.Minute
+
+// joinDeadline is when to stop waiting for approval, timed on this Mac's clock from when the
+// control plane answered. ExpiresAt is the control plane's clock, so it is used only when the
+// control plane is too old to send ExpiresIn, and then only when it is plausible: a clock that
+// runs a few minutes apart would otherwise cut the wait short without anyone saying so.
+func joinDeadline(start *joinStart, now time.Time) time.Time {
+	if start.ExpiresIn > 0 {
+		return now.Add(time.Duration(start.ExpiresIn) * time.Second)
+	}
+	if left := start.ExpiresAt.Sub(now); left > time.Minute && left <= time.Hour {
+		return start.ExpiresAt
+	}
+	return now.Add(defaultJoinWait)
+}
+
+// joinWaitMessage says how long setup waits, in minutes, and until when on this Mac's clock.
+func joinWaitMessage(deadline, now time.Time) string {
+	minutes := int(deadline.Sub(now).Round(time.Minute) / time.Minute)
+	unit := "minutes"
+	if minutes == 1 {
+		unit = "minute"
+	}
+	return fmt.Sprintf("Waiting up to %d %s (until %s)...", minutes, unit, deadline.Format("15:04"))
+}
+
 type joinResult struct {
 	Status, ControllerURL, BootstrapToken, ServerURL, ClientToken, DeviceID string
 	// BrokerToken is this worker's broker credential. A control plane from before the broker
@@ -157,8 +190,8 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Found Grove at %s.\n\nApproval required. On control-plane machine, run:\n\n  grove join approve %s\n\nWaiting up to 10 minutes...\n", serverURL, start.Code)
-	result, err := waitForJoin(cmd.Context(), serverURL, start)
+	fmt.Fprintf(cmd.OutOrStdout(), "Found Grove at %s.\n\nApproval required. On control-plane machine, run:\n\n  grove join approve %s\n\n%s\n", serverURL, start.Code, joinWaitMessage(start.deadline, time.Now()))
+	result, err := waitForJoin(cmd.Context(), serverURL, start, cmd.ErrOrStderr())
 	if err != nil {
 		return err
 	}
@@ -346,31 +379,64 @@ func createJoin(ctx context.Context, serverURL, name, ip string) (*joinStart, er
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, err
 	}
+	out.deadline = joinDeadline(&out, time.Now())
 	return &out, nil
 }
 
-func waitForJoin(ctx context.Context, serverURL string, start *joinStart) (*joinResult, error) {
-	deadline := time.NewTimer(time.Until(start.ExpiresAt))
+// joinPollInterval is how often setup asks whether it has been approved.
+var joinPollInterval = 2 * time.Second
+
+// waitForJoin polls until the request is approved or start.deadline passes. A poll that fails
+// on the way (a dropped connection, a timeout, the control plane restarting) is retried until
+// then: one blip must not end a wait the operator is in the middle of answering. Only an answer
+// that the request is gone ends it early, and it says so.
+func waitForJoin(ctx context.Context, serverURL string, start *joinStart, warn io.Writer) (*joinResult, error) {
+	deadline := time.NewTimer(time.Until(start.deadline))
 	defer deadline.Stop()
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(joinPollInterval)
 	defer ticker.Stop()
+	var lastErr error
 	for {
 		result, pending, err := pollJoin(ctx, serverURL, start)
-		if err != nil {
-			return nil, err
-		}
-		if !pending {
+		var pe *joinPollError
+		switch {
+		case err == nil && !pending:
 			return result, nil
+		case errors.As(err, &pe) && pe.Status == http.StatusNotFound:
+			return nil, errors.New("the control plane no longer has this join request: it restarted (for example to update) or the request expired. Run `grove setup` again for a new code")
+		case errors.As(err, &pe) && pe.Status == http.StatusGone:
+			return nil, errors.New("join approval expired; run `grove setup` again")
+		case err != nil:
+			if lastErr == nil && ctx.Err() == nil {
+				fmt.Fprintf(warn, "Lost touch with the control plane (%v); still waiting.\n", err)
+			}
+			lastErr = err
+		default:
+			if lastErr != nil {
+				fmt.Fprintln(warn, "Reached the control plane again; still waiting.")
+			}
+			lastErr = nil
 		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-deadline.C:
+			if lastErr != nil {
+				return nil, fmt.Errorf("join approval expired while the control plane was unreachable (%v); run `grove setup` again", lastErr)
+			}
 			return nil, errors.New("join approval expired; run `grove setup` again")
 		case <-ticker.C:
 		}
 	}
 }
+
+// joinPollError is a poll the control plane answered with an unexpected status.
+type joinPollError struct {
+	Status int
+	Msg    string
+}
+
+func (e *joinPollError) Error() string { return e.Msg }
 
 func pollJoin(ctx context.Context, serverURL string, start *joinStart) (*joinResult, bool, error) {
 	return pollJoinPhase(ctx, serverURL, start, "")
@@ -389,7 +455,7 @@ func pollJoinPhase(ctx context.Context, serverURL string, start *joinStart, phas
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, false, fmt.Errorf("poll enrollment: %s: %s", resp.Status, strings.TrimSpace(string(b)))
+		return nil, false, &joinPollError{Status: resp.StatusCode, Msg: fmt.Sprintf("poll enrollment: %s: %s", resp.Status, strings.TrimSpace(string(b)))}
 	}
 	var out joinResult
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {

@@ -52,6 +52,23 @@ type joinStore struct {
 
 func newJoinStore() *joinStore { return &joinStore{byID: map[string]*joinRequest{}} }
 
+// ActiveJoins counts the join requests a restart would lose: waiting for approval, or approved
+// and not yet collected. They live only in memory (they hold fresh credentials), so `grove serve`
+// doesn't restart itself for an update while there are any: a Mac told it has ten minutes to be
+// approved must get them.
+func (s *Server) ActiveJoins() int {
+	now := time.Now()
+	s.joins.mu.Lock()
+	defer s.joins.mu.Unlock()
+	n := 0
+	for _, jr := range s.joins.byID {
+		if now.Before(jr.ExpiresAt) {
+			n++
+		}
+	}
+	return n
+}
+
 func randomJoinString(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
@@ -127,7 +144,9 @@ func (s *Server) handleCreateJoinRequest(w http.ResponseWriter, r *http.Request)
 	}
 	s.joins.byID[id] = jr
 	s.joins.mu.Unlock()
-	out := map[string]any{"id": id, "secret": secret, "code": code, "expiresAt": jr.ExpiresAt.UTC()}
+	// expiresIn is the wait in seconds, so the asker can time it on its own clock: expiresAt is
+	// this machine's clock, and a joining Mac whose clock runs ahead would give up early.
+	out := map[string]any{"id": id, "secret": secret, "code": code, "expiresAt": jr.ExpiresAt.UTC(), "expiresIn": int(joinTTL / time.Second)}
 	if jr.BrokerOnly {
 		// Echoed so the asker can tell a control plane that understood it from an older one that
 		// would run a full join.
