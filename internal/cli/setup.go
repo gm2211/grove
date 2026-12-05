@@ -130,7 +130,11 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 	}
 	serverURL := strings.TrimRight(setupServer, "/")
 	if serverURL == "" {
-		candidates := discoverGrove(cmd.Context(), st, probeGrove)
+		var candidates []groveCandidate
+		candidates, st = discoverGroveWaiting(cmd.Context(), st, defaultTailscaleRefresh(r), probeGrove, cmd.OutOrStdout(), groveDiscoveryWait, groveDiscoveryPoll)
+		if len(candidates) == 0 {
+			return noGroveFound(st)
+		}
 		serverURL, err = chooseGrove(candidates, cmd.InOrStdin(), cmd.OutOrStdout(), stdinIsTerminal(), setupYes)
 		if err != nil {
 			return err
@@ -287,7 +291,7 @@ var stdinIsTerminal = func() bool {
 func chooseGrove(found []groveCandidate, in io.Reader, out io.Writer, interactive, yes bool) (string, error) {
 	switch len(found) {
 	case 0:
-		return "", errors.New("no Grove control plane found on this tailnet. To create the first one, run `grove install --role control-plane`; otherwise update Grove on the control plane and retry")
+		return "", errors.New("no Grove control plane answered on this tailnet; rerun with `grove setup --server http://<control-plane>:6130`")
 	case 1:
 		c := found[0]
 		fmt.Fprintf(out, "Discovered a Grove control plane on this tailnet:\n\n  %s  (%s)\n\n", c.URL, c.Name)

@@ -215,3 +215,16 @@ func TestEnsureTailscaleFormulaDaemonDown(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A tailnet with device approval: setup says so and keeps waiting instead of failing.
+func TestEnsureTailscaleWaitsForDeviceApproval(t *testing.T) {
+	f := &tsFake{states: []string{"NeedsLogin", "NeedsMachineAuth", "NeedsMachineAuth", "Running"}}
+	var out bytes.Buffer
+	installed := true
+	if _, err := ensureTailscale(context.Background(), testTailscaleSetup(f, &out, &installed, "")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "admin/machines") {
+		t.Fatalf("no approval hint:\n%s", out.String())
+	}
+}

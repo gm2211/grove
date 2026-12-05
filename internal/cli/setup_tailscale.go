@@ -142,6 +142,7 @@ func signInTailscale(ctx context.Context, ts tailscaleSetup, bin string) (*insta
 	}()
 	fmt.Fprintln(ts.out, "Connecting this Mac to Tailscale...")
 	shown := ""
+	askedApproval := false
 	var upErr *upResult
 	for {
 		st, err := install.GetTailscaleStatus(wctx, ts.r, bin)
@@ -151,6 +152,10 @@ func signInTailscale(ctx context.Context, ts tailscaleSetup, bin string) (*insta
 					fmt.Fprintln(ts.out, "Signed in to Tailscale.")
 				}
 				return st, nil
+			}
+			if st.BackendState == "NeedsMachineAuth" && !askedApproval {
+				askedApproval = true
+				fmt.Fprintln(ts.out, "\nThis tailnet requires device approval: approve this Mac at https://login.tailscale.com/admin/machines (setup continues by itself once it's approved)...")
 			}
 			if st.AuthURL != "" && st.AuthURL != shown {
 				shown = st.AuthURL
