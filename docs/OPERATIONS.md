@@ -206,7 +206,7 @@ A step that fails stops the startup script, so the VM takes no job, and Orchard 
 
 Nothing to do where grove is the user's own binary (a release tarball in `~/.local/bin`, as on the
 control plane): `grove serve` and the worker's broker check for a newer release hourly and, while
-no job is pending or running, install it (verified against the release's `checksums.txt` and against its signed build
+no job is pending or running and no Mac is waiting on a join approval, install it (verified against the release's `checksums.txt` and against its signed build
 provenance: only a build the release workflow made from a commit on `main` is installed, and there
 is no switch to skip that; the old
 binary stays beside it as `grove.<version>.bak`), re-run the worker install with it (`--no-sudo`:

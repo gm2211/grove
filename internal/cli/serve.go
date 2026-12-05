@@ -241,8 +241,12 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	go reloadOperatorTokenOnHangup(ctx, srv, cfg.Server.Token)
 	go runGitHubRenewal(ctx, gitAuthStore)
 	// Idle means no job is pending or running: a restart drops the in-memory credential entries
-	// their brokers sync from here.
+	// their brokers sync from here. Nor any join request: a restart forgets those too, and the
+	// Mac waiting on one would fail with its approval minutes away.
 	idle := func(ctx context.Context) bool {
+		if srv.ActiveJoins() > 0 {
+			return false
+		}
 		jobs, err := ds.List(ctx)
 		if err != nil {
 			return false
