@@ -125,9 +125,16 @@ func printDoctor(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
+// askYes asks a [Y/n] question. A pressed Return is the default yes; an input that ends before
+// any answer (EOF: an agent's or script's shell whose stdin looks like a terminal but has nobody
+// behind it) is no, so `grove doctor` never runs its fixes on a question nobody answered.
 func askYes(in io.Reader, out io.Writer, prompt string) bool {
 	fmt.Fprint(out, prompt)
-	line, _ := bufio.NewReader(in).ReadString('\n')
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && strings.TrimSpace(line) == "" {
+		fmt.Fprintln(out)
+		return false
+	}
 	a := strings.ToLower(strings.TrimSpace(line))
 	return a == "" || a == "y" || a == "yes"
 }
