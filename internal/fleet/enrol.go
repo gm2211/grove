@@ -229,7 +229,7 @@ func (r *Reconciler) enrolRefusal(vm orchard.VM, poolName, worker string, worker
 		if why := guestPasswordBlock(p, w); why != "" {
 			return why
 		}
-		if why := driftReason(r.vmSpec(p, worker, vm.Name), vm); why != "" {
+		if why := driftReason(r.vmSpec(p, w, vm.Name), vm); why != "" {
 			return "differs from its spec: " + why
 		}
 		return ""

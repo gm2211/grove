@@ -19,7 +19,7 @@ func TestPlan_RebuildsAVMThatTrustsTheBrokersPreviousCA(t *testing.T) {
 	cas := &BrokerCAs{}
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}, Options: Options{Now: func() time.Time { return now }, BrokerCAs: cas}}
 	name := VMName(pool.Name, "mac1", 0)
-	vm := existingFrom(r.vmSpec(pool, "mac1", name))
+	vm := existingFrom(r.vmSpec(pool, testWorker("mac1"), name))
 	vm.Status = "running"
 	vm.CreatedAt = time.Date(2026, 11, 22, 5, 15, 11, 0, time.UTC)
 	client := &fakeOrchardClient{workers: []orchard.Worker{onlineWorker("mac1")}, vms: []orchard.VM{vm}}

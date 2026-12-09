@@ -240,7 +240,7 @@ func (s *Spec) Validate() error {
 
 func validateHostXcode(config HostXcodeConfig) error {
 	if config.Path == "" {
-		return fmt.Errorf("hostXcode.path is required")
+		return validateHostXcodeBuild(config.BuildVersion)
 	}
 	if !filepath.IsAbs(config.Path) || filepath.Clean(config.Path) != config.Path {
 		return fmt.Errorf("hostXcode.path must be a clean absolute .app path")
@@ -258,8 +258,17 @@ func validateHostXcode(config HostXcodeConfig) error {
 			return fmt.Errorf("hostXcode.path must not contain colons, commas, or control characters")
 		}
 	}
-	// No pin means every host shares whatever Xcode it has; a pin holds them all to one build.
-	if config.BuildVersion != "" && !hostXcodeBuildVersionRE.MatchString(config.BuildVersion) {
+	// A worker advertises the build of DefaultHostXcodePath only, so sharing any other app would
+	// run guests on a build the label doesn't describe.
+	if config.Path != DefaultHostXcodePath {
+		return fmt.Errorf("hostXcode.path must be %s (the Xcode each Mac advertises with its %q worker label), or omitted", DefaultHostXcodePath, WorkerLabelXcode)
+	}
+	return validateHostXcodeBuild(config.BuildVersion)
+}
+
+// validateHostXcodeBuild checks hostXcode.buildVersion, which is optional.
+func validateHostXcodeBuild(build string) error {
+	if build != "" && !hostXcodeBuildVersionRE.MatchString(build) {
 		return fmt.Errorf("hostXcode.buildVersion must contain only ASCII letters and digits")
 	}
 	return nil

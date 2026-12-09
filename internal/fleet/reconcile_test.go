@@ -362,7 +362,7 @@ func TestPlan_SpecChanged_DriftOnScriptContent(t *testing.T) {
 	name := VMName("linux", "mac1", 0)
 
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}}
-	desired := r.vmSpec(pool, "mac1", name)
+	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
 		Name:           name,
@@ -397,7 +397,7 @@ func TestPlan_UpToDate_Empty(t *testing.T) {
 	name := VMName("linux", "mac1", 0)
 
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}}
-	desired := r.vmSpec(pool, "mac1", name)
+	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
 		Name:            name,
@@ -437,7 +437,7 @@ func TestPlan_TTLChangeAlone_IsDrift(t *testing.T) {
 	name := VMName("linux", "mac1", 0)
 
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}}
-	desired := r.vmSpec(pool, "mac1", name)
+	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
 		Name:            name,
@@ -476,7 +476,7 @@ func TestPlan_UpToDate_TTLMatches_Empty(t *testing.T) {
 	name := VMName("linux", "mac1", 0)
 
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}}
-	desired := r.vmSpec(pool, "mac1", name)
+	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
 		Name:            name,
@@ -550,7 +550,7 @@ func TestApply_DeletesThenCreates(t *testing.T) {
 
 func TestSpecDrifted_FieldByField(t *testing.T) {
 	r := &Reconciler{}
-	base := r.vmSpec(basePool(), "mac1", "linux-mac1-0")
+	base := r.vmSpec(basePool(), testWorker("mac1"), "linux-mac1-0")
 
 	cases := []struct {
 		name    string
@@ -614,16 +614,97 @@ func TestSpecDrifted_FieldByField(t *testing.T) {
 	}
 }
 
-func TestVMspec_HostXcodeAddsFixedReadOnlyMount(t *testing.T) {
-	pool := basePool()
-	pool.HostXcode = &HostXcodeConfig{Path: "/Applications/Xcode.app", BuildVersion: "17A123"}
-	spec := (&Reconciler{}).vmSpec(pool, "mac1", VMName(pool.Name, "mac1", 0))
-	want := []orchard.HostDir{{Name: "grove-xcode.app", Path: "/Applications/Xcode.app", ReadOnly: true}}
-	if len(spec.HostDirs) != 1 || spec.HostDirs[0] != want[0] {
+func xcodeWorker(name, build string) orchard.Worker {
+	w := orchard.Worker{Name: name, Labels: map[string]string{}}
+	if build != "" {
+		w.Labels[WorkerLabelXcode] = build
+	}
+	return w
+}
+
+func TestVMspec_HostXcodeMountsOnlyOnWorkersThatHaveXcode(t *testing.T) {
+	pool := hostXcodePool()
+	name := VMName(pool.Name, "mac1", 0)
+	r := &Reconciler{}
+
+	spec := r.vmSpec(pool, xcodeWorker("mac1", "17A123"), name)
+	want := orchard.HostDir{Name: "grove-xcode.app", Path: "/Applications/Xcode.app", ReadOnly: true}
+	if len(spec.HostDirs) != 1 || spec.HostDirs[0] != want {
 		t.Fatalf("want fixed read-only Xcode mount %+v, got %+v", want, spec.HostDirs)
 	}
-	if plain := (&Reconciler{}).vmSpec(basePool(), "mac1", VMName(pool.Name, "mac1", 0)); len(plain.HostDirs) != 0 {
-		t.Fatalf("expected no host directory mount for an unconfigured pool, got %+v", plain.HostDirs)
+	if !strings.Contains(spec.StartupScript, "'17A123'") || !strings.Contains(spec.StartupScript, "xcode-select --switch") {
+		t.Errorf("a VM sharing Xcode must check its worker's build:\n%s", spec.StartupScript)
+	}
+
+	for name, w := range map[string]orchard.Worker{
+		"no label":        testWorker("mac2"),
+		"empty label":     xcodeWorker("mac2", ""),
+		"malformed label": {Name: "mac2", Labels: map[string]string{WorkerLabelXcode: "17A;rm"}},
+	} {
+		none := r.vmSpec(pool, w, VMName(pool.Name, "mac2", 0))
+		if len(none.HostDirs) != 0 || strings.Contains(none.StartupScript, "xcode-select") {
+			t.Errorf("%s: a Mac without Xcode must get a VM without the share, got %+v", name, none.HostDirs)
+		}
+	}
+	if plain := r.vmSpec(basePool(), xcodeWorker("mac1", "17A123"), name); len(plain.HostDirs) != 0 {
+		t.Fatalf("expected no host directory mount for a pool without hostXcode, got %+v", plain.HostDirs)
+	}
+}
+
+func TestVMspec_HostXcodeBuildVersionNarrowsSharing(t *testing.T) {
+	pool := hostXcodePool()
+	pool.HostXcode.BuildVersion = "17A123"
+	r := &Reconciler{}
+	if got := r.vmSpec(pool, xcodeWorker("mac1", "17A123"), "macos-mac1-0"); len(got.HostDirs) != 1 {
+		t.Errorf("matching build: want the share, got %+v", got.HostDirs)
+	}
+	got := r.vmSpec(pool, xcodeWorker("mac2", "17B999"), "macos-mac2-0")
+	if len(got.HostDirs) != 0 || strings.Contains(got.StartupScript, "xcode-select") {
+		t.Errorf("other build: want no share, got %+v", got.HostDirs)
+	}
+}
+
+func hostXcodePool() Pool {
+	pool := basePool()
+	pool.Name = "macos"
+	pool.HostXcode = &HostXcodeConfig{}
+	return pool
+}
+
+// A Mac with no Xcode still gets its macOS VMs, and an Xcode update on one Mac recycles only that
+// Mac's VM.
+func TestPlan_HostXcodePerWorkerKeepsPlacementAndRecyclesOnlyChangedWorker(t *testing.T) {
+	pool := hostXcodePool()
+	workers := []orchard.Worker{onlineWorker("mac1"), onlineWorker("mac2"), onlineWorker("mac3")}
+	workers[0].Labels = map[string]string{WorkerLabelXcode: "17A123"}
+	workers[1].Labels = map[string]string{WorkerLabelXcode: "17A123"}
+	r := &Reconciler{Client: &fakeOrchardClient{workers: workers}, Spec: &Spec{Pools: []Pool{pool}}}
+
+	plan, err := r.Plan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounted := map[string]bool{}
+	for _, c := range plan.Creates {
+		mounted[c.Worker] = len(c.Spec.HostDirs) == 1
+	}
+	if len(plan.Creates) != 3 || !mounted["mac1"] || !mounted["mac2"] || mounted["mac3"] {
+		t.Fatalf("want a VM on every Mac, with Xcode only on mac1 and mac2; got creates %+v, mounted %v", plan.Creates, mounted)
+	}
+
+	// All three VMs exist as planned; then mac2's Xcode moves to a new build and mac1's is untouched.
+	var existing []orchard.VM
+	for _, c := range plan.Creates {
+		existing = append(existing, existingFrom(c.Spec))
+	}
+	workers[1].Labels = map[string]string{WorkerLabelXcode: "17B999"}
+	r = &Reconciler{Client: &fakeOrchardClient{workers: workers, vms: existing}, Spec: &Spec{Pools: []Pool{pool}}}
+	plan, err = r.Plan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Deletes) != 1 || plan.Deletes[0].Worker != "mac2" || len(plan.Creates) != 1 || plan.Creates[0].Worker != "mac2" {
+		t.Fatalf("an Xcode update on mac2 must recycle only mac2's VM; got deletes %+v creates %+v", plan.Deletes, plan.Creates)
 	}
 }
 
@@ -728,7 +809,7 @@ func TestPlan_FailedVM_RebuiltAfterRetryWait(t *testing.T) {
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}, Options: Options{Now: func() time.Time { return now }}}
 	name := VMName(pool.Name, "mac1", 0)
-	failed := existingFrom(r.vmSpec(pool, "mac1", name))
+	failed := existingFrom(r.vmSpec(pool, testWorker("mac1"), name))
 	failed.Status = "failed"
 	failed.StatusMessage = "failed to pull image"
 	failed.CPU, failed.Memory = 0, 0
@@ -764,7 +845,7 @@ func TestPlan_BootLoopingVM_Rebuilt(t *testing.T) {
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}, Options: Options{Now: func() time.Time { return now }}}
 	name := VMName(pool.Name, "mac1", 0)
-	vm := existingFrom(r.vmSpec(pool, "mac1", name))
+	vm := existingFrom(r.vmSpec(pool, testWorker("mac1"), name))
 	vm.Status = "running"
 	vm.CreatedAt = now.Add(-691 * time.Hour)
 	client := &fakeOrchardClient{workers: []orchard.Worker{onlineWorker("mac1")}, vms: []orchard.VM{vm}}
@@ -821,7 +902,7 @@ func TestPlan_FailedVM_NeedsLoginSession_RetriedHourly(t *testing.T) {
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}, Options: Options{Now: func() time.Time { return now }}}
 	name := VMName(pool.Name, "mac1", 0)
-	failed := existingFrom(r.vmSpec(pool, "mac1", name))
+	failed := existingFrom(r.vmSpec(pool, testWorker("mac1"), name))
 	failed.Status = "failed"
 	failed.StatusMessage = `Error Domain=VZErrorDomain Code=-9 "The virtual machine encountered a security error." UserInfo={NSDebugDescription=Failed to get current host key}`
 	failed.CPU, failed.Memory = 0, 0

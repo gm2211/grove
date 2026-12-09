@@ -123,7 +123,7 @@ func TestNodeTLS_SpecHoldsNoNodeSecrets(t *testing.T) {
 func TestNodeTLS_TurningTLSOnRecreatesVMsThatCannotRegister(t *testing.T) {
 	pool := basePool()
 	name := VMName(pool.Name, "mac1", 0)
-	before := (&Reconciler{Options: Options{NodeTokens: &fakeNodeTokens{}}}).vmSpec(pool, "mac1", name)
+	before := (&Reconciler{Options: Options{NodeTokens: &fakeNodeTokens{}}}).vmSpec(pool, testWorker("mac1"), name)
 
 	client := &fakeOrchardClient{
 		workers: []orchard.Worker{onlineWorker("mac1")},
@@ -144,10 +144,10 @@ func TestNodeTLS_TurningTLSOnRecreatesVMsThatCannotRegister(t *testing.T) {
 func TestNodeTLS_NewCARecreatesVMs(t *testing.T) {
 	pool := basePool()
 	name := VMName(pool.Name, "mac1", 0)
-	before := (&Reconciler{Options: Options{NodeTLS: testNodeTLS}}).vmSpec(pool, "mac1", name)
+	before := (&Reconciler{Options: Options{NodeTLS: testNodeTLS}}).vmSpec(pool, testWorker("mac1"), name)
 	rotated := NodeTLS{CA: "-----BEGIN CERTIFICATE-----\nNEWCA\n-----END CERTIFICATE-----\n"}
 	r := &Reconciler{Options: Options{NodeTLS: &rotated}}
-	if !specDrifted(r.vmSpec(pool, "mac1", name), existingFrom(before)) {
+	if !specDrifted(r.vmSpec(pool, testWorker("mac1"), name), existingFrom(before)) {
 		t.Fatal("a VM trusting the old CA must read as drifted")
 	}
 }
@@ -308,7 +308,7 @@ func newEnrolFixture(t *testing.T) *enrolFixture {
 		NodeTLS: testNodeTLS, NodeIntros: f.intros, NodeCerts: f.certs, Nodes: f.nodes, NodePools: f.pools,
 		Now: func() time.Time { return f.now },
 	}
-	vm := existingFrom((&Reconciler{Options: opts}).vmSpec(pool, "mac1", name))
+	vm := existingFrom((&Reconciler{Options: opts}).vmSpec(pool, testWorker("mac1"), name))
 	vm.UID, vm.Status = "uid-1", "running"
 	f.client = &fakeOrchardClient{workers: []orchard.Worker{onlineWorker("mac1")}, vms: []orchard.VM{vm}}
 	f.client.exec = func(_ string, command []string, stdin string) (int, string) {
@@ -707,7 +707,7 @@ func TestNodeTLS_ShutdownSkipsDrainWhenNeverEnrolled(t *testing.T) {
 	pool := basePool()
 	name := VMName(pool.Name, "mac1", 0)
 
-	spec := (&Reconciler{Options: Options{NodeTokens: &fakeNodeTokens{}, NodeTLS: testNodeTLS}}).vmSpec(pool, "mac1", name)
+	spec := (&Reconciler{Options: Options{NodeTokens: &fakeNodeTokens{}, NodeTLS: testNodeTLS}}).vmSpec(pool, testWorker("mac1"), name)
 	exit := strings.Index(spec.ShutdownScript, "# grove:unenrolled-exit")
 	nomad := strings.Index(spec.ShutdownScript, "nomad node status")
 	if exit < 0 || nomad < 0 || exit > nomad {
@@ -721,10 +721,10 @@ func TestNodeTLS_ShutdownSkipsDrainWhenNeverEnrolled(t *testing.T) {
 	}
 
 	// Without TLS there's no enrolment, and a sealed VM runs no Nomad client
-	plain := (&Reconciler{Options: Options{NodeTokens: &fakeNodeTokens{}}}).vmSpec(pool, "mac1", name)
+	plain := (&Reconciler{Options: Options{NodeTokens: &fakeNodeTokens{}}}).vmSpec(pool, testWorker("mac1"), name)
 	sealedPool := basePool()
 	sealedPool.Network = NetworkIsolated
-	sealed := (&Reconciler{Options: Options{NodeTLS: testNodeTLS}}).vmSpec(sealedPool, "mac1", name)
+	sealed := (&Reconciler{Options: Options{NodeTLS: testNodeTLS}}).vmSpec(sealedPool, testWorker("mac1"), name)
 	for label, script := range map[string]string{"no TLS": plain.ShutdownScript, "sealed": sealed.ShutdownScript} {
 		if strings.Contains(script, "grove:unenrolled-exit") {
 			t.Errorf("%s: unexpected never-enrolled exit:\n%s", label, script)

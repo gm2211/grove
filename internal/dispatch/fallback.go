@@ -178,7 +178,7 @@ func (s *service) redispatch(ctx context.Context, rec *record, pool string) erro
 	if env := rec.Request.Environment; env != nil && env.Toolchain != nil && (meta["toolchain_json"] == "" || meta["toolchain_hash"] == "") {
 		return fmt.Errorf("job %s asked for a toolchain but its dispatch carries no toolchain_json and toolchain_hash", rec.ID)
 	}
-	name := jobName(rec.Request.Kind, pool)
+	name := jobNameFor(rec.Request, pool)
 	res, err := s.nomad.Dispatch(ctx, name, meta, payload)
 	if err != nil {
 		return fmt.Errorf("dispatch %s: %w", name, err)

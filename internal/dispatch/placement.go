@@ -54,6 +54,9 @@ func (pc PoolConfig) refuses(req JobRequest) string {
 	if req.Resources != nil && !pc.fits(*req.Resources) {
 		return "its jobs are smaller than the job asks for"
 	}
+	if req.Xcode && (pc.OS != "darwin" || !pc.Xcode) {
+		return "it has no Xcode to share with a job"
+	}
 	env := req.Environment
 	if env == nil {
 		return ""

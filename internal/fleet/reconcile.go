@@ -266,7 +266,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				name := VMName(pool.Name, worker.Name, n)
 				desired[name] = true
 
-				spec := r.vmSpec(pool, worker.Name, name)
+				spec := r.vmSpec(pool, worker, name)
 
 				existing, ok := findVM(vms, name)
 				reason := "spec changed"
@@ -579,8 +579,10 @@ func (r *Reconciler) Run(ctx context.Context, interval time.Duration) error {
 // Labels are pool.Labels verbatim (nothing derived is added — see Pool.Labels' doc comment) plus
 // the worker pin vmToV1 applies from Worker; pool/host bookkeeping lives in the VM's *name* and
 // in Worker, not in labels.
-func (r *Reconciler) vmSpec(pool Pool, worker, name string) orchard.VMSpec {
-	startup := buildStartupScript(pool, worker, name, r.Options)
+func (r *Reconciler) vmSpec(pool Pool, w orchard.Worker, name string) orchard.VMSpec {
+	worker := w.Name
+	xcode := hostXcodeBuild(pool, w.Labels)
+	startup := buildStartupScriptFor(pool, worker, name, r.Options, xcode)
 	shutdown, shutdownTimeout := buildShutdownScript(pool, r.Options.NodeTokens != nil)
 	if r.Options.NodeTLS != nil && !pool.Isolated() {
 		shutdown = withUnenrolledShutdownExit(shutdown)
@@ -602,7 +604,7 @@ func (r *Reconciler) vmSpec(pool Pool, worker, name string) orchard.VMSpec {
 		ShutdownScript:  shutdown,
 		ShutdownTimeout: shutdownTimeout,
 		TTL:             pool.TTL.Std(),
-		HostDirs:        hostDirsForPool(pool),
+		HostDirs:        hostDirsFor(xcode),
 	}
 
 	if pool.Isolated() {
@@ -631,12 +633,31 @@ func NomadRPCAddressFromHTTPURL(raw string) (string, error) {
 	return net.JoinHostPort(u.Hostname(), "4647"), nil
 }
 
-func hostDirsForPool(pool Pool) []orchard.HostDir {
-	if pool.HostXcode == nil {
+// hostXcodeBuild is the build of the Xcode pool's VMs on a worker with these labels get shared
+// from it, or "" when they get none: the pool has no hostXcode, the Mac advertises no (or no
+// well-formed) WorkerLabelXcode label, or hostXcode.buildVersion names another build. Such a Mac
+// still runs the pool's VMs.
+func hostXcodeBuild(pool Pool, labels map[string]string) string {
+	if pool.HostXcode == nil || !pool.MacOS() {
+		return ""
+	}
+	build := labels[WorkerLabelXcode]
+	if !hostXcodeBuildVersionRE.MatchString(build) {
+		return ""
+	}
+	if want := pool.HostXcode.BuildVersion; want != "" && want != build {
+		return ""
+	}
+	return build
+}
+
+// hostDirsFor is the host directory list of a VM sharing the Xcode of build (hostXcodeBuild).
+func hostDirsFor(build string) []orchard.HostDir {
+	if build == "" {
 		return nil
 	}
 
-	return []orchard.HostDir{{Name: "grove-xcode.app", Path: pool.HostXcode.Path, ReadOnly: true}}
+	return []orchard.HostDir{{Name: "grove-xcode.app", Path: DefaultHostXcodePath, ReadOnly: true}}
 }
 
 func findVM(vms []orchard.VM, name string) (orchard.VM, bool) {

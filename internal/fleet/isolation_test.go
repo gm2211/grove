@@ -126,7 +126,7 @@ func TestPlan_SharedPool_NoSoftnet(t *testing.T) {
 	for _, network := range []string{"", NetworkShared} {
 		pool := basePool()
 		pool.Network = network
-		spec := (&Reconciler{Options: isolatedOptions()}).vmSpec(pool, "mac1", "linux-mac1-0")
+		spec := (&Reconciler{Options: isolatedOptions()}).vmSpec(pool, testWorker("mac1"), "linux-mac1-0")
 		if spec.Softnet || len(spec.SoftnetBlock) != 0 {
 			t.Fatalf("network %q: shared pool must keep Tart's default NAT, got Softnet=%v SoftnetBlock=%q", network, spec.Softnet, spec.SoftnetBlock)
 		}
@@ -138,7 +138,7 @@ func TestPlan_SharedPool_NoSoftnet(t *testing.T) {
 	// Writing `network: shared` explicitly must not recreate VMs built before the field existed.
 	explicit := basePool()
 	explicit.Network = NetworkShared
-	if a, b := (&Reconciler{}).vmSpec(basePool(), "mac1", "linux-mac1-0"), (&Reconciler{}).vmSpec(explicit, "mac1", "linux-mac1-0"); a.StartupScript != b.StartupScript {
+	if a, b := (&Reconciler{}).vmSpec(basePool(), testWorker("mac1"), "linux-mac1-0"), (&Reconciler{}).vmSpec(explicit, testWorker("mac1"), "linux-mac1-0"); a.StartupScript != b.StartupScript {
 		t.Fatal(`network: shared changed the startup script relative to an unset network`)
 	}
 }
@@ -166,7 +166,7 @@ func TestIsolationProblem_EveryPoolCanBeSealed(t *testing.T) {
 }
 
 func TestPlan_SwitchingPoolToIsolated_RecreatesVM(t *testing.T) {
-	existingSpec := (&Reconciler{}).vmSpec(basePool(), "mac1", "linux-mac1-0")
+	existingSpec := (&Reconciler{}).vmSpec(basePool(), testWorker("mac1"), "linux-mac1-0")
 	client := &fakeOrchardClient{
 		workers: []orchard.Worker{onlineWorker("mac1")},
 		vms: []orchard.VM{{
@@ -197,7 +197,7 @@ func TestPlan_SwitchingPoolToIsolated_RecreatesVM(t *testing.T) {
 }
 
 func TestSpecDrifted_Softnet(t *testing.T) {
-	desired := (&Reconciler{Options: isolatedOptions()}).vmSpec(isolatedPool(), "mac1", "linux-mac1-0")
+	desired := (&Reconciler{Options: isolatedOptions()}).vmSpec(isolatedPool(), testWorker("mac1"), "linux-mac1-0")
 	observed := orchard.VM{
 		Status:          "running",
 		Image:           desired.Image,
@@ -515,7 +515,7 @@ func TestPlan_IsolatedMacOSPool_CreatesSealedVM(t *testing.T) {
 func TestPlan_SealedMacOSVMDeletedAfterItsJob_IsRecreated(t *testing.T) {
 	pool := isolatedMacOSPool()
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}}
-	want := r.vmSpec(pool, "mac1", "macos-mac1-0")
+	want := r.vmSpec(pool, testWorker("mac1"), "macos-mac1-0")
 	running := orchard.VM{
 		Name: want.Name, Status: "running", Image: want.Image, CPU: want.CPU, Memory: want.Memory,
 		RestartPolicy: want.RestartPolicy, StartupScript: want.StartupScript, ShutdownScript: want.ShutdownScript,
@@ -571,9 +571,9 @@ func TestBuildStartupScript_IsolatedMacOS(t *testing.T) {
 	}
 
 	pool := isolatedMacOSPool()
-	pool.HostXcode = &HostXcodeConfig{Path: "/Applications/Xcode.app", BuildVersion: "27A266a"}
+	pool.HostXcode = &HostXcodeConfig{BuildVersion: "27A266a"}
 	pool.StartupScript = "echo custom"
-	script = buildStartupScript(pool, "mac1", "macos-mac1-0", Options{})
+	script = buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, "27A266a")
 	if !strings.Contains(script, "xcrun --sdk macosx --show-sdk-path") || strings.Contains(script, "launchctl bootstrap") {
 		t.Errorf("a sealed pool with hostXcode checks Xcode but never brings Nomad back:\n%s", script)
 	}

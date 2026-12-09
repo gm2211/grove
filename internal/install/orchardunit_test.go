@@ -17,9 +17,7 @@ const hostXcodeFleet = `pools:
   - name: macos
     image: ghcr.io/example/macos:latest
     perWorker: 1
-    hostXcode:
-      path: /Applications/Xcode_27.0.app
-      buildVersion: 17A123
+    hostXcode: {}
 `
 
 func TestOrchardControllerArgs(t *testing.T) {

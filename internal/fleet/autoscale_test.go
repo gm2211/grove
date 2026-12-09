@@ -24,7 +24,7 @@ func mac(name string, slots uint64) orchard.Worker {
 }
 
 func runningVM(r *Reconciler, pool Pool, worker string, n int, created time.Time) orchard.VM {
-	vm := existingFrom(r.vmSpec(pool, worker, VMName(pool.Name, worker, n)))
+	vm := existingFrom(r.vmSpec(pool, testWorker(worker), VMName(pool.Name, worker, n)))
 	vm.Status = "running"
 	vm.CreatedAt = created
 	return vm

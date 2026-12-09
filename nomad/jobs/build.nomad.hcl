@@ -8,7 +8,7 @@
 ## sealed pool `grove sandbox run` copies it out of the VM; on a shared pool `grove serve` reads it
 ## out of the finished allocation's directory through Nomad (internal/dispatch/shared_artifacts.go).
 
-job "grove-{{.Kind}}-{{.Pool}}" {
+job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
   datacenters = ["dc1"]
   type        = "batch"
 
@@ -26,7 +26,14 @@ job "grove-{{.Kind}}-{{.Pool}}" {
     attribute = "${meta.pool}"
     value     = "{{.Pool}}"
   }
-{{if .NodePool}}
+{{if .Xcode}}
+  # The Xcode variant (JobRequest.Xcode): only VMs that have the Mac's Xcode shared into them, which
+  # the fleet startup script says with meta.xcode (internal/fleet/scripts.go nomadMetaScriptFor).
+  constraint {
+    attribute = "${meta.xcode}"
+    value     = "true"
+  }
+{{end}}{{if .NodePool}}
   # The pool's VMs register in a node pool of its name, which their introduction tokens bind
   # them to (see internal/fleet's enrol.go): unlike meta.pool, which a node sets for itself, a VM
   # can't claim another pool's node pool, so it is never handed that pool's jobs.

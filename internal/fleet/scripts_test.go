@@ -62,8 +62,8 @@ func TestBuildStartupScript_MacOSNomadRPCServer(t *testing.T) {
 }
 
 func TestBuildStartupScript_MacOSExplicitLoopbackAdvertisement(t *testing.T) {
-	for _, pool := range []Pool{{Name: "macos"}, {Name: "macos", HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode.app", BuildVersion: "27A266a"}}} {
-		script := buildStartupScript(pool, "mac1", "macos-mac1-0", Options{})
+	for _, build := range []string{"", "27A266a"} {
+		script := buildStartupScriptFor(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{}, build)
 		restartAt := strings.Index(script, "launchctl kickstart -k system/com.grove.nomad")
 		for _, line := range []string{`http = "127.0.0.1:4646"`, `rpc = "127.0.0.1:4647"`, `serf = "127.0.0.1:4648"`} {
 			at := strings.Index(script, line)
@@ -257,14 +257,8 @@ func TestBuildStartupScript_ARM64LinuxCPUTotalCompute(t *testing.T) {
 
 func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) {
 	const expectedBuild = "27A266a"
-	pool := Pool{
-		Name: "macos",
-		HostXcode: &HostXcodeConfig{
-			Path:         "/Applications/Xcode_27.app",
-			BuildVersion: expectedBuild,
-		},
-	}
-	script := BuildStartupScript(pool, "mac1", "macos-mac1-0", "")
+	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}
+	script := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, expectedBuild)
 	for _, want := range []string{
 		"launchctl bootout system/com.grove.nomad",
 		"/Volumes/My Shared Files/grove-xcode.app",
@@ -282,7 +276,7 @@ func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) 
 			t.Errorf("host Xcode startup script missing %q", want)
 		}
 	}
-	if strings.Contains(script, pool.HostXcode.Path) {
+	if strings.Contains(script, DefaultHostXcodePath) {
 		t.Errorf("host-only Xcode path leaked into the guest startup script")
 	}
 	ordered := []string{
@@ -331,9 +325,11 @@ func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) 
 		t.Run(tt.name, func(t *testing.T) {
 			script := script
 			if tt.noPin {
-				unpinned := pool
-				unpinned.HostXcode = &HostXcodeConfig{Path: pool.HostXcode.Path}
-				script = BuildStartupScript(unpinned, "mac1", "macos-mac1-0", "")
+				// No pin: the expected build is the one the worker's label reported, which is
+				// what the host actually shares (a garbled build can't be a label, so the
+				// script is checked against its well-formed prefix and must still refuse).
+				label, _, _ := strings.Cut(tt.build, ";")
+				script = buildStartupScriptFor(Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, label)
 			}
 			fakeBin := newFakeBin(t)
 			logPath := filepath.Join(t.TempDir(), "commands.log")
@@ -907,8 +903,8 @@ func TestBuildStartupScript_LinuxEndsSafeFromTheLoginShellsLogout(t *testing.T) 
 			t.Errorf("%s: startup script does not end with the login-shell exit guard:\n%s", name, script)
 		}
 	}
-	for _, pool := range []Pool{{Name: "macos"}, {Name: "macos", HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode.app", BuildVersion: "27A266a"}}} {
-		if script := buildStartupScript(pool, "mac1", "macos-mac1-0", Options{}); strings.Contains(script, loginShellExitScript) {
+	for _, build := range []string{"", "27A266a"} {
+		if script := buildStartupScriptFor(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{}, build); strings.Contains(script, loginShellExitScript) {
 			t.Errorf("a macOS guest's shell is zsh: its script (and spec) must not change:\n%s", script)
 		}
 	}
@@ -949,5 +945,45 @@ func TestLoginShellExitScript_KeepsAFinishedScriptSuccessful(t *testing.T) {
 	}
 	if code := run("#!/bin/sh\nset -eu\nexit 1\n" + loginShellExitScript); code != 1 {
 		t.Fatalf("a script that fails exits %d with the guard, want 1", code)
+	}
+}
+
+// Only a VM whose Mac shares an Xcode gets the shared-Xcode section, its checks and the Nomad
+// restart that follows them; every macOS VM of the pool says whether it has Xcode in its Nomad meta.
+func TestBuildStartupScript_HostXcodeSectionOnlyWhenMounted(t *testing.T) {
+	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}
+
+	with := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, "17A123")
+	for _, want := range []string{
+		"xcode-select --switch",
+		"grove_xcode_expected_build='17A123'",
+		"launchctl bootout system/com.grove.nomad",
+		nomadRestartWithHostXcodeScript,
+		"    xcode = \"true\"\n    xcode_build = \"17A123\"\n  }\n",
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("a VM sharing Xcode is missing %q", want)
+		}
+	}
+
+	without := buildStartupScriptFor(pool, "mac2", "macos-mac2-0", Options{}, "")
+	for _, unwanted := range []string{"xcode-select", "grove-xcode.app", "launchctl bootout system/com.grove.nomad", nomadRestartWithHostXcodeScript} {
+		if strings.Contains(without, unwanted) {
+			t.Errorf("a VM on a Mac with no Xcode must not carry %q:\n%s", unwanted, without)
+		}
+	}
+	if !strings.Contains(without, "    xcode = \"false\"\n    xcode_build = \"\"\n  }\n") {
+		t.Errorf("a VM with no Xcode must say so in its Nomad meta:\n%s", without)
+	}
+	if !strings.Contains(without, "grove_priv launchctl kickstart -k system/com.grove.nomad") {
+		t.Errorf("a VM with no Xcode restarts Nomad the ordinary way:\n%s", without)
+	}
+
+	// Pools without hostXcode, and Linux pools, say it too (macOS) or nothing (Linux).
+	if plain := buildStartupScript(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{}); !strings.Contains(plain, `xcode = "false"`) {
+		t.Errorf("every macOS VM advertises meta.xcode:\n%s", plain)
+	}
+	if linux := buildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", Options{}); strings.Contains(linux, "xcode") {
+		t.Errorf("a Linux VM has no Xcode meta:\n%s", linux)
 	}
 }

@@ -81,6 +81,12 @@ type JobRequest struct {
 	// pool (see PoolConfig.Fallback). For a job that needs the pool's OS, e.g. one that runs
 	// docker or apt-get.
 	PinPool bool `json:"pinPool,omitempty"`
+	// Xcode asks for a macOS VM that has the Mac's Xcode shared into it (fleet.yaml hostXcode):
+	// the job is dispatched to an Xcode variant of the pool's job, which only places on VMs whose
+	// Nomad meta says xcode = "true". Macs with no Xcode still run the pool's other jobs. Only for
+	// a shared macOS pool whose fleet.yaml has hostXcode; Submit refuses it anywhere else with a
+	// 400, and an Xcode job stays in its pool (like PinPool). See docs/JOBS.md "Jobs that need Xcode".
+	Xcode bool `json:"xcode,omitempty"`
 	// Environment asks for the image the job's script runs in (kind build only, for now). The
 	// control plane decides: the image must be pinned by digest and allowed by the pool's
 	// fleet.yaml `environments.allow`, or Submit refuses with a 400. A job with an environment

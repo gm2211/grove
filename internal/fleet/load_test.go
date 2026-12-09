@@ -93,7 +93,7 @@ pools:
     image: ghcr.io/example/macos:latest
     perWorker: 1
     hostXcode:
-      path: /Applications/Xcode_27.0.app
+      path: /Applications/Xcode.app
       buildVersion: 17A123
 `)
 
@@ -102,8 +102,37 @@ pools:
 		t.Fatalf("Load: %v", err)
 	}
 	got := spec.Pools[0].HostXcode
-	if got == nil || got.Path != "/Applications/Xcode_27.0.app" || got.BuildVersion != "17A123" {
+	if got == nil || got.Path != "/Applications/Xcode.app" || got.BuildVersion != "17A123" {
 		t.Fatalf("unexpected hostXcode config: %+v", got)
+	}
+}
+
+// hostXcode needs neither a path nor a build: each Mac shares the Xcode it has.
+func TestLoad_HostXcodeNeedsNoPathOrBuild(t *testing.T) {
+	path := writeTempSpec(t, `
+pools:
+  - name: macos
+    image: ghcr.io/example/macos:latest
+    perWorker: 1
+    hostXcode: {}
+`)
+	spec, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := spec.Pools[0].HostXcode; got == nil || got.Path != "" || got.BuildVersion != "" {
+		t.Fatalf("unexpected hostXcode config: %+v", got)
+	}
+}
+
+// Workers advertise the build of /Applications/Xcode.app only, so no other app may be shared.
+func TestSpecValidate_HostXcodePathMustBeTheAdvertisedXcode(t *testing.T) {
+	spec := Spec{Pools: []Pool{{
+		Name: "macos", Image: "image", PerWorker: 1,
+		HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode_27.app"},
+	}}}
+	if err := spec.Validate(); err == nil || !strings.Contains(err.Error(), "/Applications/Xcode.app") {
+		t.Fatalf("Validate() error = %v, want the path restriction", err)
 	}
 }
 

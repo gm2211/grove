@@ -715,6 +715,7 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 			pc.AllowedImages = p.Environments.Allow
 		}
 		pc.Toolchains = p.Toolchains != nil && p.Toolchains.Enabled
+		pc.Xcode = p.HostXcode != nil && p.MacOS() && !p.Isolated()
 		pools = append(pools, pc)
 	}
 	return pools, nil
