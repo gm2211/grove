@@ -314,8 +314,13 @@ func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) 
 		launchctlPrintStatus string
 		sudoFails            bool
 		expectXcodeCommands  bool
+		noPin                bool
 		wantOK               bool
 	}{
+		// With no pin a host on another Xcode build still serves the pool.
+		{name: "no pin, another build", build: "27B52", guestOS: "26.6.2", minOS: "26.6", sdkExists: true, launchctlPrintStatus: "0", noPin: true, wantOK: true},
+		{name: "no pin, guest too old", build: "27B52", guestOS: "26.5", minOS: "26.6", sdkExists: true, launchctlPrintStatus: "0", noPin: true},
+		{name: "no pin, unreadable build", build: "27B52;x", guestOS: "26.6.2", minOS: "26.6", sdkExists: true, launchctlPrintStatus: "0", noPin: true},
 		{name: "matching image", build: expectedBuild, guestOS: "26.6.2", minOS: "26.6", sdkExists: true, launchctlPrintStatus: "0", wantOK: true},
 		{name: "host updated", build: "27A266b", guestOS: "26.6.2", minOS: "26.6", sdkExists: true, launchctlPrintStatus: "0"},
 		{name: "guest too old", build: expectedBuild, guestOS: "26.5", minOS: "26.6", sdkExists: true, launchctlPrintStatus: "0"},
@@ -324,6 +329,12 @@ func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) 
 		{name: "sudo unavailable", build: expectedBuild, guestOS: "26.6.2", minOS: "26.6", launchctlPrintStatus: "0", sudoFails: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			script := script
+			if tt.noPin {
+				unpinned := pool
+				unpinned.HostXcode = &HostXcodeConfig{Path: pool.HostXcode.Path}
+				script = BuildStartupScript(unpinned, "mac1", "macos-mac1-0", "")
+			}
 			fakeBin := newFakeBin(t)
 			logPath := filepath.Join(t.TempDir(), "commands.log")
 			shareRoot := filepath.Join(t.TempDir(), "Shared Files")

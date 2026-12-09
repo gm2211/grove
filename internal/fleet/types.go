@@ -161,8 +161,12 @@ func (p Pool) MacOS() bool { return p.Name == MacOSPool }
 // HostXcodeConfig describes an Xcode application that Orchard mounts from the host into a
 // macOS guest at /Volumes/My Shared Files/grove-xcode.app.
 type HostXcodeConfig struct {
-	Path         string `yaml:"path" json:"path"`
-	BuildVersion string `yaml:"buildVersion" json:"buildVersion"`
+	Path string `yaml:"path" json:"path"`
+	// BuildVersion pins every host of the pool to one Xcode build (ProductBuildVersion): a guest
+	// whose host shares another build refuses to start. Empty accepts whatever build each host
+	// has, so Macs on different Xcode versions can serve one pool; the guest still checks that
+	// its macOS is new enough for the shared app, and that the app selected is the one shared.
+	BuildVersion string `yaml:"buildVersion,omitempty" json:"buildVersion,omitempty"`
 }
 
 // Built-in per-job Nomad resource defaults (MHz / MiB) used when a pool doesn't set
