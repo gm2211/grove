@@ -179,6 +179,14 @@ func TestSpecValidate_HostXcodePath(t *testing.T) {
 }
 
 func TestSpecValidate_HostXcodeBuildVersion(t *testing.T) {
+	// No pin is allowed: each host then shares whatever build it has.
+	unpinned := Spec{Pools: []Pool{{
+		Name: "macos", Image: "image", PerWorker: 1,
+		HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode.app"},
+	}}}
+	if err := unpinned.Validate(); err != nil {
+		t.Fatalf("Validate() refused a hostXcode with no build pin: %v", err)
+	}
 	for _, buildVersion := range []string{"17A.123", "17A:123", "17A123\n"} {
 		t.Run(buildVersion, func(t *testing.T) {
 			spec := Spec{Pools: []Pool{{

@@ -12,7 +12,8 @@ All notable changes to grove are documented here.
   `/Applications/Xcode.app` (or omitted). Jobs that need Xcode send `"xcode": true`
   (`grove dispatch --xcode`) and run only on VMs that have it. Every macOS VM now writes `xcode` and
   `xcode_build` Nomad meta, so the pool's VMs are rebuilt once on upgrade. See docs/IMAGES.md and
-  docs/JOBS.md.
+  docs/JOBS.md. Builds on the earlier change that made `buildVersion` optional: its guest
+  checks stay (an invalid build is refused, and `xcodebuild -version` must report the shared build).
 - **`grove doctor` no longer says all green on a worker Mac whose worker isn't running.** Run from
   an account that isn't the worker's (your own, with the worker installed for argos), doctor used to
   skip every worker check. It now sees the Mac is a worker (the VM firewall is installed), looks for
