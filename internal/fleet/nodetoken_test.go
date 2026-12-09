@@ -54,6 +54,7 @@ func existingFrom(spec orchard.VMSpec) orchard.VM {
 		StartupScript:   spec.StartupScript,
 		ShutdownScript:  spec.ShutdownScript,
 		ShutdownTimeout: spec.ShutdownTimeout,
+		HostDirs:        spec.HostDirs,
 		Labels:          map[string]string{LabelWorkerPin: spec.Worker},
 	}
 }
@@ -117,7 +118,7 @@ func TestNodeTokens_PlanHoldsNoSecretApplyMintsOne(t *testing.T) {
 func TestNodeTokens_TurningACLsOnRecreatesVMsThatDrainThemselves(t *testing.T) {
 	pool := basePool()
 	name := VMName(pool.Name, "mac1", 0)
-	before := (&Reconciler{}).vmSpec(pool, "mac1", name)
+	before := (&Reconciler{}).vmSpec(pool, testWorker("mac1"), name)
 
 	client := &fakeOrchardClient{
 		workers: []orchard.Worker{onlineWorker("mac1")},
@@ -138,7 +139,7 @@ func TestNodeTokens_TurningACLsOnRecreatesVMsThatDrainThemselves(t *testing.T) {
 func TestNodeTokens_OtherShutdownChangesStillDrift(t *testing.T) {
 	pool := basePool()
 	r := &Reconciler{Options: Options{NodeTokens: &fakeNodeTokens{}}}
-	desired := r.vmSpec(pool, "mac1", VMName(pool.Name, "mac1", 0))
+	desired := r.vmSpec(pool, testWorker("mac1"), VMName(pool.Name, "mac1", 0))
 	existing := existingFrom(desired)
 	existing.ShutdownScript = strings.Replace(existing.ShutdownScript, "sleep 5", "sleep 50", 1)
 	if !specDrifted(desired, existing) {

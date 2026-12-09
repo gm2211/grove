@@ -266,6 +266,17 @@ func jobName(kind Kind, pool string) string {
 	return fmt.Sprintf("grove-%s-%s", kind, pool)
 }
 
+// jobNameFor is the parameterized job req is dispatched to in pool: jobName, or for a job that
+// needs Xcode its variant "grove-<kind>-<pool>-xcode", registered with a constraint on the Nomad
+// meta xcode. Nomad fixes a parameterized job's constraints at registration, so the request picks
+// a job rather than a dispatch-time constraint.
+func jobNameFor(req JobRequest, pool string) string {
+	if req.Xcode {
+		return jobName(req.Kind, pool) + "-xcode"
+	}
+	return jobName(req.Kind, pool)
+}
+
 // envKeyPattern is what a JobRequest.Env key must look like: run.sh turns each one into a bash
 // `export KEY=...`, so anything else would be shell syntax rather than a name.
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -352,6 +363,24 @@ func (s *service) validateResources(req JobRequest) error {
 	}
 	if pc.Memory > 0 && req.Resources.Memory > pc.Memory {
 		return fmt.Errorf("dispatch: requested memory=%dMiB exceeds pool %q's job default memory=%dMiB (per-dispatch sizing isn't supported yet — see docs/JOBS.md)", req.Resources.Memory, req.Pool, pc.Memory)
+	}
+	return nil
+}
+
+// validateXcode refuses an Xcode request on a pool that can't honour it: a Linux or sealed pool
+// runs no shared Xcode, and a macOS pool without fleet.yaml hostXcode shares none.
+func (s *service) validateXcode(req JobRequest) error {
+	if !req.Xcode {
+		return nil
+	}
+	pc := s.pools[req.Pool]
+	switch {
+	case pc.Isolated:
+		return fmt.Errorf("dispatch: pool %s is sealed and has no Xcode to share; xcode jobs run on the shared macOS pool", req.Pool)
+	case pc.OS != "darwin":
+		return fmt.Errorf("dispatch: pool %s is not a macOS pool, so a job can't ask it for Xcode", req.Pool)
+	case !pc.Xcode:
+		return fmt.Errorf("dispatch: pool %s has no hostXcode in fleet.yaml, so none of its VMs carry Xcode", req.Pool)
 	}
 	return nil
 }
@@ -464,6 +493,9 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		req.Pool = pool
 	}
 	if err := s.validateResources(req); err != nil {
+		return nil, false, err
+	}
+	if err := s.validateXcode(req); err != nil {
 		return nil, false, err
 	}
 	// A tag becomes a digest here, before anything else looks at the image: from this line on the
@@ -600,7 +632,7 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		meta["toolchain_hash"] = req.Environment.Toolchain.hash()
 	}
 
-	name := jobName(req.Kind, req.Pool)
+	name := jobNameFor(req, req.Pool)
 	res, err := s.dispatchNew(ctx, name, meta, payload, id)
 	if err != nil {
 		s.creds.RemoveJob(id)
@@ -698,7 +730,7 @@ func (s *service) sweepNotDispatched(ctx context.Context, now time.Time) {
 			if !ok || rec.SweepUntil == nil {
 				return
 			}
-			name := jobName(rec.Request.Kind, rec.Request.Pool)
+			name := jobNameFor(rec.Request, rec.Request.Pool)
 			n, err := td.StopDispatched(ctx, name, rec.ID)
 			if err != nil {
 				slog.Warn("dispatch: checking for a copy of a refused dispatch failed", "id", rec.ID, "job", name, "err", err)

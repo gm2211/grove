@@ -1187,8 +1187,8 @@ and after step 5:
 - **Timeouts** are kept by the job's own `run.sh` in the VM (macOS has no `timeout(1)`), with the
   control plane as a backstop: a job past its timeout is stopped (TERM, then KILL after 10
   seconds) and reports 124 as usual.
-- `hostXcode` works as on a shared macOS pool: the shared Xcode is checked at boot, and Nomad
-  stays off.
+- `hostXcode` works as on a shared macOS pool, per Mac: a VM on a Mac that reports an Xcode gets
+  it shared and checked at boot (Nomad stays off); one on a Mac without gets a plain sealed VM.
 - There is no in-guest packet fence like Linux's `grove-egress-fence`: Softnet's host block is
   what keeps the guest (and so the job) off home addresses.
 

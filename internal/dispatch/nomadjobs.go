@@ -52,6 +52,10 @@ type PoolConfig struct {
 	// and run the native Toolchain of a job's Environment, so such a job may be submitted to it or
 	// fall back to it. Never set on a Linux or sealed pool.
 	Toolchains bool
+	// Xcode is fleet.yaml `hostXcode` on the shared macOS pool: its VMs may carry the Mac's Xcode,
+	// so EnsureJobs also registers an Xcode variant of every kind (see jobNameFor) for jobs with
+	// JobRequest.Xcode. Never set on a Linux or sealed pool.
+	Xcode bool
 }
 
 // templateData is what a nomad/jobs/<kind>.nomad.hcl template is rendered with — see
@@ -72,6 +76,9 @@ type templateData struct {
 	OS string
 	// NodePool is the Nomad node pool the job is pinned to, "" for none.
 	NodePool string
+	// Xcode makes the job the Xcode variant: it is named grove-<kind>-<pool>-xcode and adds a
+	// constraint on the client node meta xcode = "true".
+	Xcode bool
 }
 
 // DefaultRunnerImage is the container a Linux job runs in when its pool names no runnerImage, and
@@ -146,24 +153,30 @@ func EnsureJobs(ctx context.Context, nc nomad.Client, pools []PoolConfig) error 
 
 	for _, kind := range allKinds {
 		for _, pool := range normalizedPools {
-			file := fmt.Sprintf("%s.nomad.hcl", kind)
-			if pool.Isolated {
-				file = sandboxJobFile
+			variants := []bool{false}
+			if pool.Xcode && !pool.Isolated && pool.OS == "darwin" {
+				variants = append(variants, true)
 			}
-			tmpl, err := template.New(file).ParseFS(nomadjobs.FS, file)
-			if err != nil {
-				return fmt.Errorf("nomadjobs: parse template %s: %w", file, err)
-			}
-			var buf bytes.Buffer
-			data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS}
-			if !pool.Isolated {
-				data.NodePool = pool.NodePool
-			}
-			if err := tmpl.ExecuteTemplate(&buf, file, data); err != nil {
-				return fmt.Errorf("nomadjobs: render %s/%s: %w", kind, pool.Name, err)
-			}
-			if err := nc.RegisterJobFile(ctx, buf.String()); err != nil {
-				return fmt.Errorf("nomadjobs: register grove-%s-%s: %w", kind, pool.Name, err)
+			for _, xcode := range variants {
+				file := fmt.Sprintf("%s.nomad.hcl", kind)
+				if pool.Isolated {
+					file = sandboxJobFile
+				}
+				tmpl, err := template.New(file).ParseFS(nomadjobs.FS, file)
+				if err != nil {
+					return fmt.Errorf("nomadjobs: parse template %s: %w", file, err)
+				}
+				var buf bytes.Buffer
+				data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS, Xcode: xcode}
+				if !pool.Isolated {
+					data.NodePool = pool.NodePool
+				}
+				if err := tmpl.ExecuteTemplate(&buf, file, data); err != nil {
+					return fmt.Errorf("nomadjobs: render %s/%s: %w", kind, pool.Name, err)
+				}
+				if err := nc.RegisterJobFile(ctx, buf.String()); err != nil {
+					return fmt.Errorf("nomadjobs: register %s: %w", jobNameFor(JobRequest{Kind: kind, Xcode: xcode}, pool.Name), err)
+				}
 			}
 		}
 	}

@@ -27,6 +27,13 @@ func BuildStartupScript(pool Pool, worker, vmName, tailscaleAuthKey string) stri
 // (sealed) pool's VMs get sealedStartupScript instead of any Nomad or Tailscale setup: they run no
 // Nomad client and never join the tailnet.
 func buildStartupScript(pool Pool, worker, vmName string, opts Options) string {
+	return buildStartupScriptFor(pool, worker, vmName, opts, "")
+}
+
+// buildStartupScriptFor is buildStartupScript for a VM sharing the host Xcode of xcodeBuild
+// (hostXcodeBuild), or none when it is "": only a VM that does gets the shared-Xcode setup and
+// checks, and the Nomad restart that goes with it.
+func buildStartupScriptFor(pool Pool, worker, vmName string, opts Options, xcodeBuild string) string {
 	var b strings.Builder
 
 	b.WriteString("#!/bin/sh\nset -eu\n\n")
@@ -39,22 +46,22 @@ func buildStartupScript(pool Pool, worker, vmName string, opts Options) string {
 	}
 	if pool.Isolated() {
 		b.WriteString(sealedStartupScript(pool))
-		if pool.MacOS() && pool.HostXcode != nil {
+		if pool.MacOS() && xcodeBuild != "" {
 			// The shared Xcode check boots Nomad out itself and expects it to stay out, which it
 			// does here: nothing brings it back.
 			b.WriteString("\n")
-			b.WriteString(buildHostXcodeStartupScript(*pool.HostXcode))
+			b.WriteString(buildHostXcodeStartupScript(xcodeBuild))
 		}
 		appendUserScript(&b, "pool.startupScript", pool.StartupScript)
 		appendLoginShellExit(&b, pool)
 		return b.String()
 	}
-	if pool.HostXcode != nil {
-		b.WriteString(buildHostXcodeStartupScript(*pool.HostXcode))
+	if xcodeBuild != "" {
+		b.WriteString(buildHostXcodeStartupScript(xcodeBuild))
 		b.WriteString("\n")
 	}
 
-	b.WriteString(nomadMetaScript)
+	b.WriteString(nomadMetaScriptFor(pool, xcodeBuild))
 	b.WriteString("\n")
 	if opts.NodeTokens != nil {
 		b.WriteString(nomadClientACLScript)
@@ -99,7 +106,7 @@ func buildStartupScript(pool Pool, worker, vmName string, opts Options) string {
 		b.WriteString("\n")
 	}
 
-	if pool.HostXcode != nil {
+	if xcodeBuild != "" {
 		b.WriteString(nomadRestartWithHostXcodeScript)
 	} else if pool.Name == "macos" {
 		b.WriteString(nomadRestartScript)
@@ -164,10 +171,12 @@ advertise {
 GROVE_NOMAD_ADVERTISE
 `
 
-func buildHostXcodeStartupScript(config HostXcodeConfig) string {
+// buildHostXcodeStartupScript is the shared-Xcode setup for a VM whose host's Xcode is build: the
+// guest refuses to come up unless the mounted app is exactly that build.
+func buildHostXcodeStartupScript(build string) string {
 	return strings.NewReplacer(
 		"@GUEST_XCODE_MOUNT@", shQuote(guestHostXcodeMountPath),
-		"@XCODE_BUILD_VERSION@", shQuote(config.BuildVersion),
+		"@XCODE_BUILD_VERSION@", shQuote(build),
 	).Replace(hostXcodeStartupScript)
 }
 
@@ -483,6 +492,23 @@ until grove_priv test -f "$grove_nomad_tls/enrolled"; do
 done
 `
 
+// nomadMetaScriptFor is nomadMetaScript for pool's VM sharing the host Xcode of xcodeBuild ("" if
+// it shares none). Every macOS VM of the shared macos pool also advertises whether it has Xcode:
+// meta.xcode "true"/"false" (what a job asking for Xcode constrains on, nomad/jobs/*.nomad.hcl)
+// and meta.xcode_build, the build or "". xcodeBuild is letters and digits only (hostXcodeBuild),
+// so it is safe inside the unquoted heredoc.
+func nomadMetaScriptFor(pool Pool, xcodeBuild string) string {
+	extra := ""
+	if pool.MacOS() {
+		has := "false"
+		if xcodeBuild != "" {
+			has = "true"
+		}
+		extra = "    xcode = \"" + has + "\"\n    xcode_build = \"" + xcodeBuild + "\"\n"
+	}
+	return strings.Replace(nomadMetaScriptTemplate, "@GROVE_META_EXTRA@\n", extra, 1)
+}
+
 // nomadMetaScript writes the Nomad client meta file naming this VM's pool/host/vm, at the path
 // appropriate for the guest OS. On macOS and arm64 Linux it also overrides cpu_total_compute — see docs/IMAGES.md
 // "The two-file config contract" and docs/OPERATIONS.md "jobs pending with DimensionExhausted cpu
@@ -585,7 +611,7 @@ grove_priv tee /etc/nomad.d/grove-docker.hcl >/dev/null <<'GROVE_NOMAD_DOCKER'
 # grove:docker-auth end
 `
 
-const nomadMetaScript = `if [ "$(uname -s)" = "Darwin" ]; then
+const nomadMetaScriptTemplate = `if [ "$(uname -s)" = "Darwin" ]; then
   grove_meta_file="/usr/local/etc/nomad.d/grove-meta.hcl"
   # Apple Silicon's stock Nomad fingerprinter reports cpu.totalcompute in the single digits of MHz
   # (a real M5 Max fingerprinted cpu.totalcompute=24, cpu.frequency=4, cpu.numcores=18 — it's
@@ -621,6 +647,7 @@ client {
     pool = "$grove_pool"
     host = "$grove_host"
     vm = "$grove_vm"
+@GROVE_META_EXTRA@
   }
 GROVE_META
 if [ -n "$grove_cpu_total_compute" ]; then

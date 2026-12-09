@@ -48,6 +48,7 @@ type runArgs struct {
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty" jsonschema:"job timeout in seconds; 0 uses the server default"`
 	Kind           string            `json:"kind,omitempty" jsonschema:"job kind: shell (default), build, or agent"`
 	Wait           *bool             `json:"wait,omitempty" jsonschema:"poll until the job reaches a terminal state and return its result; default true"`
+	Xcode          bool              `json:"xcode,omitempty" jsonschema:"run in a macOS VM that has Xcode; only on a pool that shares one (fleet.yaml hostXcode)"`
 	TailLines      int               `json:"tail_lines,omitempty" jsonschema:"trailing log lines to include in the result when wait is true; default 200"`
 }
 
@@ -103,6 +104,7 @@ func (h *handlers) run(ctx context.Context, req *mcpsdk.CallToolRequest, args ru
 		Env:       args.Env,
 		Timeout:   dispatch.Duration(timeout),
 		Requester: requester,
+		Xcode:     args.Xcode,
 	}
 
 	jobID, err := h.client.SubmitJob(ctx, jobReq)

@@ -111,7 +111,7 @@ func TestGuestPassword_RefusesWorkersThatCantRotate(t *testing.T) {
 	pool := macosPool()
 	name := VMName(pool.Name, "mac1", 0)
 	// A VM made before the swap existed, still on admin/admin.
-	old := (&Reconciler{}).vmSpec(pool, "mac1", name)
+	old := (&Reconciler{}).vmSpec(pool, testWorker("mac1"), name)
 	old.StartupScript = guestPasswordBlockRE.ReplaceAllString(old.StartupScript, "")
 	client := &fakeOrchardClient{
 		workers: []orchard.Worker{legacyWorker("mac1"), onlineWorker("mac2")},
@@ -140,7 +140,7 @@ func TestGuestPassword_RefusesWorkersThatCantRotate(t *testing.T) {
 func TestGuestPassword_VMsWithoutTheSwapAreRecreated(t *testing.T) {
 	pool := macosPool()
 	name := VMName(pool.Name, "mac1", 0)
-	before := (&Reconciler{}).vmSpec(pool, "mac1", name)
+	before := (&Reconciler{}).vmSpec(pool, testWorker("mac1"), name)
 	before.StartupScript = guestPasswordBlockRE.ReplaceAllString(before.StartupScript, "")
 	client := &fakeOrchardClient{
 		workers: []orchard.Worker{onlineWorker("mac1")},

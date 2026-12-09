@@ -220,6 +220,22 @@ would fail there anyway.
   or take fallback jobs. When the last 3 fallback runs of a kind, pool and repo all failed, that
   group stops falling back for 7 days and waits for its own pool, with `pendingReason` saying why.
 
+## Jobs that need Xcode
+
+A `macos` pool with `hostXcode` in fleet.yaml (docs/IMAGES.md "Optional host Xcode sharing") shares
+each Mac's own Xcode with that Mac's VMs; a Mac without one still runs the pool's VMs. A job that
+needs Xcode sets `"xcode": true` on its `JobRequest` (`grove dispatch --xcode`, MCP `grove_run`'s
+`xcode`):
+
+- It is dispatched to the pool's Xcode variant of its kind, `grove-<kind>-macos-xcode`, which
+  constrains on the Nomad client meta `xcode = "true"` that VMs with the shared Xcode write (Nomad
+  fixes a parameterized job's constraints at registration, so the request picks a job rather than a
+  dispatch-time constraint). Other jobs of the pool run on any of its VMs.
+- With no pool named, the job is placed on a shared macOS pool that shares Xcode.
+- Submit refuses it with a 400 on a Linux pool, a sealed pool, or a macOS pool with no `hostXcode`.
+- It stays in its pool like `pinPool` and waits for a VM with Xcode if none is up. There is no
+  request for one particular build; the node's `xcode_build` meta names it.
+
 ## Per-job resource sizing
 
 Every `nomad/jobs/*.nomad.hcl` template's `resources { cpu = ...; memory = ... }` block is rendered

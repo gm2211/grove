@@ -45,8 +45,15 @@ This creates `grove-macos-xcode-worker`; the default creates `grove-macos-worker
 
 ## Optional host Xcode sharing
 
-A `macos` pool can share one host-installed Xcode app read-only instead of storing a separate
-copy inside each guest. This is opt-in; omit `hostXcode` to retain the existing behavior.
+A `macos` pool can share each Mac's own Xcode app read-only with that Mac's VMs instead of storing
+a separate copy inside every guest. This is opt-in; omit `hostXcode` to retain the existing
+behavior.
+
+Each Mac shares whatever Xcode it has. Macs may differ (a different build, or none at all): a Mac
+with no Xcode still runs the pool's ordinary macOS VMs, with only the Command Line Tools, and a job
+that needs Xcode asks for it and lands only on a VM that has it (see below). No Mac has to match
+another.
+
 The default and host-sharing profiles use the same minimal Tahoe base and provisioning; only the local output name differs. Publish one `lean-<git-sha>` image and reuse it for both ordinary CLT workers and host-sharing workers; there is no need to build or download two image variants. Sharing needs **both** an Xcode-free image and `hostXcode` in the pool. Enabling `hostXcode` does not strip Xcode from an already bundled image or change the pool image automatically. Build a lean guest with a compatible macOS version:
 
 ```console
@@ -60,28 +67,54 @@ Add this to the existing `macos` pool, retaining its other settings:
 ```yaml
 name: macos
 image: ghcr.io/gm2211/grove-macos-worker:lean-<git-sha>
-workerSelector:
-  host: your-xcode-host
-hostXcode:
-  path: /Applications/Xcode.app
-  buildVersion: 27A266a # Example: use the installed app's ProductBuildVersion.
+hostXcode: {}
 ```
 
-Find the build pin and required guest OS on the host:
+`hostXcode` takes two optional fields:
 
-```console
-$ plutil -extract ProductBuildVersion raw /Applications/Xcode.app/Contents/version.plist
-$ plutil -extract LSMinimumSystemVersion raw /Applications/Xcode.app/Contents/Info.plist
-```
+- `path`: the app to share. Only `/Applications/Xcode.app` is accepted, which is also the default:
+  it is the app a Mac advertises (next section), so sharing another would run guests on a build the
+  Mac never reported. An older `fleet.yaml` that names another app must drop `path` (or move the
+  app to `/Applications/Xcode.app`).
+- `buildVersion`: when set, only Macs whose Xcode is exactly this `ProductBuildVersion` share it;
+  the other Macs run the pool's VMs without Xcode. Unset, every Mac shares the one it has. Find a
+  Mac's build with `plutil -extract ProductBuildVersion raw /Applications/Xcode.app/Contents/version.plist`.
 
-Use actual Orchard worker labels for `workerSelector`. Every matching host must provide the same
-path and pinned Xcode build. Keep the pool name `macos`: this option does not add job routing or
-an additional macOS pool class. A build pin change triggers the normal drain/recycle flow.
+### How a Mac says it has Xcode
+
+The worker wrapper (`run-orchard-worker.zsh`) reads
+`/Applications/Xcode.app/Contents/version.plist` each time the worker starts and adds the Orchard
+worker label `xcode=<ProductBuildVersion>`; with no readable build it adds none. So after an Xcode
+update, restart the worker to report the new build. The label is computed, never stored:
+`grove install` keeps only the labels you configured (`--labels`) in the worker's identity record.
+
+Placement is not affected: the pool's `workerSelector` still decides which Macs run its VMs, and an
+Xcode label neither adds nor removes a Mac. For each VM, grove mounts the Mac's Xcode only when
+that Mac carries a well-formed `xcode` label (and, if `buildVersion` is set, it equals it). A Mac
+whose Xcode changes (or appears, or goes away) is the only one whose VM is rebuilt by the normal
+drift check, because the VM's mount and startup script changed. Others are not touched.
+
+### What a VM tells Nomad, and how a job asks for Xcode
+
+Every VM of the `macos` pool writes two client meta keys: `xcode = "true"` or `"false"`, and
+`xcode_build = "<build>"` (empty without Xcode). A job asks for Xcode with `"xcode": true` in the
+`JobRequest` (`grove dispatch --xcode`, the MCP `grove_run` `xcode` argument); grove then
+dispatches it to the Xcode variant of the pool's job, `grove-<kind>-macos-xcode`, which constrains
+on `${meta.xcode} = "true"`. The variants exist only for a shared macOS pool with `hostXcode`;
+`xcode` on a Linux, sealed or `hostXcode`-less pool is refused with a 400. An Xcode job stays in its pool (no
+fallback) and waits if no VM with Xcode is up. Asking for a particular build is not supported: use
+`buildVersion` to keep a pool's Xcode VMs on one build, and read `xcode_build` from the job's node if it
+matters.
+
+Upgrade note: every macOS VM now writes `xcode` meta, so the first reconcile after upgrading grove
+rebuilds the pool's VMs once (the drift check notices the new startup script).
+
+### Controller flag and policy
 
 Orchard disables host sharing by default. An administrator must explicitly add
 `--insecure-allow-host-dirs` to the controller's `controller run` service arguments and restart
-that controller. Grove's installer does not enable this flag. Configure a narrow read-only
-allowlist through the existing authenticated Orchard CLI:
+that controller (`grove install` adds it when a pool has `hostXcode`). Configure a narrow
+read-only allowlist through the existing authenticated Orchard CLI:
 
 ```console
 $ orchard get cluster-settings
@@ -92,15 +125,16 @@ The `set` command appends a policy. Policies are alternatives: a broader writabl
 `/Applications` still permits writable requests even after adding this narrower read-only policy.
 Ensure no existing writable policy covers the app before enabling host sharing.
 Grove always requests only this app as read-only, under the fixed share name `grove-xcode.app`.
-No worker-side flag is required. The host Xcode app must remain installed and unchanged while
-workers use it; drain those workers before replacing or updating the host app.
+No worker-side flag is required. A Mac's Xcode app must remain installed and unchanged while its
+VMs use it; replacing or updating it changes the label at the next worker restart, and that Mac's
+VMs are then rebuilt.
 
 The guest selects `/Volumes/My Shared Files/grove-xcode.app/Contents/Developer`. Startup checks
-the pinned build and Xcode's minimum macOS version, then performs guest first-launch setup
-before starting Nomad. Missing shares, changed builds, incompatible guest OS versions, or failed
-Xcode setup stop startup. For example, an Xcode build requiring macOS 26.6 cannot run in the
-Sequoia guest. Override the base image if the Tahoe profile does not meet your selected Xcode's
-minimum version.
+the mounted build against the one its Mac reported (and `buildVersion` when set) and Xcode's
+minimum macOS version, then performs guest first-launch setup before starting Nomad. Missing
+shares, changed builds, incompatible guest OS versions, or failed Xcode setup stop startup. For
+example, an Xcode build requiring macOS 26.6 cannot run in the Sequoia guest. Override the base
+image if the Tahoe profile does not meet your selected Xcode's minimum version.
 
 Only the Xcode app is shared. DerivedData, package caches, simulator runtimes, signing identities,
 and job outputs remain guest-local and can still consume disk. Host Keychain and developer home

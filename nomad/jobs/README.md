@@ -17,6 +17,7 @@ type Data struct {
     CPU    int    // MHz; 0 uses the template default (2000)
     Memory int    // MiB; 0 uses the template default (4096)
     RunnerImage string // validated fixed Linux outer image for this pool
+    Xcode  bool   // true renders the Xcode variant of a macOS job: name suffix -xcode, constraint meta.xcode = "true"
 }
 ```
 

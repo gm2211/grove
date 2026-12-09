@@ -224,3 +224,37 @@ func TestEnsureJobs_NodePoolNeedsAClientThatCanCreateOne(t *testing.T) {
 		t.Fatal("a job pinned to a node pool nobody can create would never be placed")
 	}
 }
+
+// A shared macOS pool with hostXcode also gets an Xcode variant of every kind; no other pool does.
+func TestEnsureJobs_RegistersXcodeVariantsOnlyForMacOSPoolsWithXcode(t *testing.T) {
+	nc := &fakeNomad{}
+	pools := []PoolConfig{
+		{Name: "linux", OS: "linux"},
+		{Name: "macos", OS: "darwin", Xcode: true},
+		{Name: "other", OS: "darwin"},
+		// Misconfigured: Xcode on a Linux pool registers nothing extra.
+		{Name: "odd", OS: "linux", Xcode: true},
+	}
+	if err := EnsureJobs(context.Background(), nc, pools); err != nil {
+		t.Fatalf("EnsureJobs: %v", err)
+	}
+	if want := len(allKinds)*len(pools) + len(allKinds); len(nc.registerCalls) != want {
+		t.Fatalf("registered %d jobs, want %d", len(nc.registerCalls), want)
+	}
+	count := 0
+	for _, hcl := range nc.registerCalls {
+		if !strings.Contains(hcl, "-xcode\" {") {
+			if strings.Contains(hcl, "meta.xcode") {
+				t.Errorf("an ordinary job constrains on meta.xcode:\n%s", hcl)
+			}
+			continue
+		}
+		count++
+		if !strings.Contains(hcl, `job "grove-`) || !strings.Contains(hcl, "-macos-xcode\" {") || !strings.Contains(hcl, `attribute = "${meta.xcode}"`) {
+			t.Errorf("unexpected Xcode variant:\n%s", hcl)
+		}
+	}
+	if count != len(allKinds) {
+		t.Errorf("registered %d Xcode variants, want %d", count, len(allKinds))
+	}
+}

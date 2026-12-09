@@ -113,12 +113,13 @@ func ParseTagRef(ref string) (repo string, ok bool) {
 	return ref[:i], true
 }
 
-// effectivePin is whether req's job must stay in its pool: it said so, or it has an environment
+// effectivePin is whether req's job must stay in its pool: it said so, it needs Xcode (only the
+// macOS pool shares one), or it has an environment
 // with no native toolchain, since the pools it could fall back to (macOS) have no containers to run
 // the image in. An environment with a toolchain can run natively on a macOS pool with toolchains
 // enabled; fallbackTarget checks the target is one.
 func effectivePin(req JobRequest) bool {
-	return req.PinPool || (req.Environment != nil && req.Environment.Toolchain == nil)
+	return req.PinPool || req.Xcode || (req.Environment != nil && req.Environment.Toolchain == nil)
 }
 
 // acceptsToolchain is whether pc is a shared macOS pool with toolchains enabled: the only kind of

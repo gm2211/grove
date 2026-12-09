@@ -28,6 +28,7 @@ type renderData struct {
 	Slots       int
 	OS          string
 	NodePool    string
+	Xcode       bool
 }
 
 func render(t *testing.T, file string, data renderData) string {
@@ -1144,5 +1145,34 @@ func TestRenderedDockerTasksCarryNoRegistryAuth(t *testing.T) {
 				t.Errorf("%s mentions %q", file, leak)
 			}
 		}
+	}
+}
+
+// The Xcode variant of a macOS job is its own job, constrained to VMs that carry Xcode; the
+// ordinary job carries no such constraint, so Macs without Xcode still run it.
+func TestRenderXcodeVariantConstrainsOnMetaXcode(t *testing.T) {
+	for kind, file := range map[string]string{"build": "build.nomad.hcl", "agent": "agent.nomad.hcl", "shell": "shell.nomad.hcl"} {
+		t.Run(kind, func(t *testing.T) {
+			plain := render(t, file, renderData{Kind: kind, Pool: "macos"})
+			if strings.Contains(plain, "meta.xcode") || strings.Contains(plain, "-xcode") {
+				t.Errorf("the ordinary %s job must not mention Xcode:\n%s", kind, plain)
+			}
+
+			hcl := render(t, file, renderData{Kind: kind, Pool: "macos", Xcode: true})
+			job, err := jobspec2.ParseWithConfig(&jobspec2.ParseConfig{Path: "job.hcl", Body: []byte(hcl)})
+			if err != nil {
+				t.Fatalf("parse: %v\n%s", err, hcl)
+			}
+			if want := "grove-" + kind + "-macos-xcode"; job.ID == nil || *job.ID != want {
+				t.Errorf("job ID = %v, want %q", job.ID, want)
+			}
+			got := map[string]string{}
+			for _, c := range job.Constraints {
+				got[c.LTarget] = c.RTarget
+			}
+			if got["${meta.pool}"] != "macos" || got["${meta.xcode}"] != "true" || len(got) != 2 {
+				t.Errorf("constraints = %v, want meta.pool=macos and meta.xcode=true", got)
+			}
+		})
 	}
 }

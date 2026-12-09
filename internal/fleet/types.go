@@ -65,8 +65,10 @@ type Pool struct {
 	// Toolchains lets a job's native toolchain (JobRequest.Environment.Toolchain) run on this pool,
 	// and lets such a job fall back to it from a Linux pool. Only for the shared macOS pool.
 	Toolchains *PoolToolchains `yaml:"toolchains,omitempty" json:"toolchains,omitempty"`
-	// HostXcode shares one host-installed Xcode application read-only with guests in this pool.
-	// It is intentionally limited to the macos pool and pinned to the host app's build version.
+	// HostXcode shares each worker Mac's own Xcode (/Applications/Xcode.app) read-only with that
+	// Mac's guests in this pool. It is limited to the macos pool. A Mac advertises its Xcode as the
+	// Orchard worker label WorkerLabelXcode; one without Xcode still runs the pool's VMs, just
+	// without it. BuildVersion, when set, narrows sharing to Macs whose Xcode is that build.
 	HostXcode *HostXcodeConfig `yaml:"hostXcode,omitempty" json:"hostXcode,omitempty"`
 	// JobCPU/JobMemory are this pool's per-JOB Nomad resource defaults (MHz / MiB) — they size the
 	// `resources` block of every build/agent/shell job dispatched against this pool (see
@@ -158,12 +160,24 @@ const MacOSPool = "macos"
 // MacOS reports whether p's VMs are macOS guests (the macos pool).
 func (p Pool) MacOS() bool { return p.Name == MacOSPool }
 
-// HostXcodeConfig describes an Xcode application that Orchard mounts from the host into a
-// macOS guest at /Volumes/My Shared Files/grove-xcode.app.
+// HostXcodeConfig describes the Xcode application that Orchard mounts from a host into a macOS
+// guest at /Volumes/My Shared Files/grove-xcode.app.
 type HostXcodeConfig struct {
-	Path         string `yaml:"path" json:"path"`
-	BuildVersion string `yaml:"buildVersion" json:"buildVersion"`
+	// Path is the app to share. Optional: unset it is DefaultHostXcodePath, the only value
+	// accepted, because that is the app a worker's xcode label (WorkerLabelXcode) describes.
+	Path string `yaml:"path,omitempty" json:"path,omitempty"`
+	// BuildVersion, optional, shares Xcode only from Macs whose Xcode is exactly this
+	// ProductBuildVersion; other Macs run the pool's VMs without Xcode.
+	BuildVersion string `yaml:"buildVersion,omitempty" json:"buildVersion,omitempty"`
 }
+
+// DefaultHostXcodePath is the Xcode a worker Mac shares with its VMs, and the one its
+// WorkerLabelXcode label reports.
+const DefaultHostXcodePath = "/Applications/Xcode.app"
+
+// WorkerLabelXcode is the Orchard worker label (key) whose value is the ProductBuildVersion of the
+// Xcode installed on that Mac, set by the worker wrapper each time it starts. Absent: no Xcode.
+const WorkerLabelXcode = "xcode"
 
 // Built-in per-job Nomad resource defaults (MHz / MiB) used when a pool doesn't set
 // jobCPU/jobMemory in fleet.yaml. Deliberately modest — enough for a typical CI/agent script

@@ -110,7 +110,7 @@ func TestEnrol_RegistryLoginIsWrittenRootOnlyWhenTheCredentialCoversThePoolsImag
 			t.Error("a VM's startup script holds the registry token")
 		}
 	}
-	planned := (&Reconciler{Options: f.r.Options}).vmSpec(f.r.Spec.Pools[0], "mac1", "linux-mac1-0")
+	planned := (&Reconciler{Options: f.r.Options}).vmSpec(f.r.Spec.Pools[0], testWorker("mac1"), "linux-mac1-0")
 	if strings.Contains(planned.StartupScript, registryTestToken) {
 		t.Error("a planned spec holds the registry token")
 	}

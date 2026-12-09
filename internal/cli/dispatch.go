@@ -19,6 +19,7 @@ func init() {
 		envs    []string
 		timeout time.Duration
 		follow  bool
+		xcode   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "dispatch --pool <pool> [flags] -- <script...>",
@@ -65,6 +66,7 @@ the task's working directory (shell). Example:
 				Env:       env,
 				Timeout:   dispatch.Duration(timeout),
 				Requester: "cli",
+				Xcode:     xcode,
 			}
 			id, err := client.SubmitJob(cmd.Context(), req)
 			if err != nil {
@@ -84,6 +86,7 @@ the task's working directory (shell). Example:
 	cmd.Flags().StringVar(&ref, "ref", "", "git ref: branch, tag or commit SHA")
 	cmd.Flags().StringArrayVar(&envs, "env", nil, "environment variable KEY=VALUE (repeatable)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "job timeout, e.g. 30m")
+	cmd.Flags().BoolVar(&xcode, "xcode", false, "run in a macOS VM that has Xcode (pools with hostXcode only)")
 	cmd.Flags().BoolVar(&follow, "follow", false, "stream logs until the job finishes")
 	Root.AddCommand(cmd)
 }

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/gm2211/grove/internal/fleet"
 )
 
 // The worker runs Orchard from an app bundle so macOS attributes it to a stable, named
@@ -403,6 +405,10 @@ func installedWorkerController(opts Options) string {
 // Mac's hostname.
 func installedWorkerName(opts Options) string { return detectWorkerIdentity(opts).Name }
 
+// workerXcodeVersionPlist is the file the worker wrapper reads its Xcode's build from: the Xcode
+// fleet's hostXcode shares (fleet.DefaultHostXcodePath).
+const workerXcodeVersionPlist = fleet.DefaultHostXcodePath + "/Contents/version.plist"
+
 // workerWrapperTartPathPrefix is how the wrapper's PATH starts: the Grove Tart shim, ahead of Homebrew.
 const workerWrapperTartPathPrefix = `export PATH="$grove_tart_bin:`
 
@@ -436,9 +442,19 @@ else
   export TART_REGISTRY_USERNAME TART_REGISTRY_PASSWORD
 fi
 print -r -- "$registry_source" > %q 2>/dev/null || true
-%sexec %q worker run --name %q --labels %q --guest-agent-transport --bootstrap-token-stdin %q < %q
+# This Mac's Xcode, read at every start so an update shows on the next restart: the xcode label
+# (fleet.WorkerLabelXcode) carries its build, and is left off when there is none. It is added as a
+# second --labels beside the configured ones, never merged into them.
+grove_xcode_labels=()
+grove_xcode_build=$(/usr/bin/plutil -extract ProductBuildVersion raw %q 2>/dev/null) || grove_xcode_build=""
+case "$grove_xcode_build" in
+  ""|*[!A-Za-z0-9]*) ;;
+  *) grove_xcode_labels=(--labels "xcode=$grove_xcode_build") ;;
+esac
+%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
 `, groveTartBinDir(opts), credentialPath(opts, registryCredentialName),
 		groveExecutable(opts), brokerServerArg(opts), registrySourcePath(opts),
+		workerXcodeVersionPlist,
 		workerWrapperUnlockScript(credentialPath(opts, legacyLoginKeychainCredentialName), credentialPath(opts, KeychainUnlockFIFOName)), orchardBin, opts.hostname(), opts.workerLabels(), opts.Controller,
 		credentialPath(opts, workerBootstrapCredentialName))
 }
