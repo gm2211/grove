@@ -165,6 +165,14 @@ func signInTailscale(ctx context.Context, ts tailscaleSetup, bin string) (*insta
 				}
 			}
 		}
+		if upErr != nil && upErr.err != nil && wctx.Err() != nil {
+			// The wait ran out (or the caller stopped) and took `tailscale up` with it: that is
+			// a sign-in that never came, not a failure of the command.
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("Tailscale was not signed in within %s; run `grove setup` again to retry", ts.loginWait)
+		}
 		if upErr != nil && upErr.err != nil {
 			// `tailscale up` gave up (e.g. it wants every non-default flag restated) and the
 			// backend isn't running: say why.
