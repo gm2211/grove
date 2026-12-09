@@ -258,8 +258,9 @@ func validateHostXcode(config HostXcodeConfig) error {
 			return fmt.Errorf("hostXcode.path must not contain colons, commas, or control characters")
 		}
 	}
-	if config.BuildVersion == "" || !hostXcodeBuildVersionRE.MatchString(config.BuildVersion) {
-		return fmt.Errorf("hostXcode.buildVersion is required and must contain only ASCII letters and digits")
+	// No pin means every host shares whatever Xcode it has; a pin holds them all to one build.
+	if config.BuildVersion != "" && !hostXcodeBuildVersionRE.MatchString(config.BuildVersion) {
+		return fmt.Errorf("hostXcode.buildVersion must contain only ASCII letters and digits")
 	}
 	return nil
 }

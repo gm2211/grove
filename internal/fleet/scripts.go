@@ -230,7 +230,11 @@ if ! grove_xcode_build=$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion'
   echo "grove: could not read ProductBuildVersion from shared Xcode" >&2
   exit 1
 fi
-if [ "$grove_xcode_build" != "$grove_xcode_expected_build" ]; then
+case "$grove_xcode_build" in
+  ''|*[!A-Za-z0-9]*) echo "grove: shared Xcode reported an invalid ProductBuildVersion" >&2; exit 1 ;;
+esac
+# An empty pin accepts whatever build this host shares.
+if [ -n "$grove_xcode_expected_build" ] && [ "$grove_xcode_build" != "$grove_xcode_expected_build" ]; then
   echo "grove: shared Xcode build mismatch: expected $grove_xcode_expected_build, found $grove_xcode_build" >&2
   exit 1
 fi
@@ -275,7 +279,7 @@ grove_priv xcodebuild -license accept
 grove_priv xcodebuild -runFirstLaunch
 grove_xcode_version_output=$(grove_priv xcodebuild -version)
 case "$grove_xcode_version_output" in
-  *"Build version $grove_xcode_expected_build"*) ;;
+  *"Build version $grove_xcode_build"*) ;;
   *) echo "grove: selected Xcode reported an unexpected build version" >&2; exit 1 ;;
 esac
 grove_macos_sdk=$(grove_priv xcrun --sdk macosx --show-sdk-path)

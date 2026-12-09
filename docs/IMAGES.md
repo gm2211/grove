@@ -64,8 +64,15 @@ workerSelector:
   host: your-xcode-host
 hostXcode:
   path: /Applications/Xcode.app
-  buildVersion: 27A266a # Example: use the installed app's ProductBuildVersion.
+  buildVersion: 27A266a # Optional pin: the installed app's ProductBuildVersion.
 ```
+
+`buildVersion` is optional. With it, every matching host must share exactly that build, and a guest
+whose host has another one refuses to start. Without it, each host shares whatever Xcode it has at
+`path`, so Macs on different Xcode versions serve the same pool and a host's Xcode update needs no
+change to `fleet.yaml`; a job may then get a different Xcode from one Mac to the next. Either way a
+guest checks at boot that its macOS is new enough for the shared app and that the app it selected
+is the one shared. A host with no app at `path` cannot start a guest of this pool.
 
 Find the build pin and required guest OS on the host:
 
@@ -74,8 +81,8 @@ $ plutil -extract ProductBuildVersion raw /Applications/Xcode.app/Contents/versi
 $ plutil -extract LSMinimumSystemVersion raw /Applications/Xcode.app/Contents/Info.plist
 ```
 
-Use actual Orchard worker labels for `workerSelector`. Every matching host must provide the same
-path and pinned Xcode build. Keep the pool name `macos`: this option does not add job routing or
+Use actual Orchard worker labels for `workerSelector`. Every matching host must provide Xcode at the same
+path, and the same build when `buildVersion` pins one. Keep the pool name `macos`: this option does not add job routing or
 an additional macOS pool class. A build pin change triggers the normal drain/recycle flow.
 
 Orchard disables host sharing by default. An administrator must explicitly add

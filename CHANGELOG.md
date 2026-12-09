@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Macs on different Xcode versions can share one `hostXcode` pool.** `hostXcode.buildVersion` is
+  now optional. Leave it out and each Mac shares whatever Xcode it has at `path`; the guest still
+  checks that its macOS is new enough for it. Keep it to hold every Mac to one build, as before.
 - **`grove doctor` no longer says all green on a worker Mac whose worker isn't running.** Run from
   an account that isn't the worker's (your own, with the worker installed for argos), doctor used to
   skip every worker check. It now sees the Mac is a worker (the VM firewall is installed), looks for
