@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gm2211/grove/internal/broker"
 )
 
 func TestBuildStartupScript_Basic(t *testing.T) {
@@ -985,5 +987,42 @@ func TestBuildStartupScript_HostXcodeSectionOnlyWhenMounted(t *testing.T) {
 	}
 	if linux := buildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", Options{}); strings.Contains(linux, "xcode") {
 		t.Errorf("a Linux VM has no Xcode meta:\n%s", linux)
+	}
+}
+
+func TestBuildStartupScript_HostXcodeComponentsDownloadThroughTheBroker(t *testing.T) {
+	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{Components: []string{"MetalToolchain"}}}
+
+	with := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, "17A123")
+	for _, want := range []string{
+		"for grove_xcode_component in 'MetalToolchain'; do",
+		`xcodebuild -downloadComponent "$grove_xcode_component"`,
+		fmt.Sprintf(`grove_xcode_proxy="http://$grove_xcode_gateway:%d"`, broker.Port),
+		"jobs that need it will fail",
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("startup script is missing %q", want)
+		}
+	}
+	// Best effort: no component failure may stop the guest from coming up.
+	section := with[strings.Index(with, "# Xcode components that live outside Xcode.app"):]
+	section = section[:strings.Index(section, "\ndone\n")]
+	if strings.Contains(section, "exit 1") {
+		t.Errorf("a component download must never fail the startup script:\n%s", section)
+	}
+	// The download comes after Xcode is selected and verified.
+	if strings.Index(with, "xcode-select --switch") > strings.Index(with, "-downloadComponent") {
+		t.Error("components are downloaded before Xcode is selected")
+	}
+
+	// Not without the mount, not without components, and never on a sealed VM (no broker there).
+	for name, script := range map[string]string{
+		"no Xcode on this Mac": buildStartupScriptFor(pool, "mac2", "macos-mac2-0", Options{}, ""),
+		"no components":        buildStartupScriptFor(Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, "17A123"),
+		"sealed":               buildStartupScriptFor(Pool{Name: "macos", Network: NetworkIsolated, HostXcode: pool.HostXcode}, "mac1", "macos-mac1-0", Options{}, "17A123"),
+	} {
+		if strings.Contains(script, "-downloadComponent") {
+			t.Errorf("%s: startup script downloads components", name)
+		}
 	}
 }

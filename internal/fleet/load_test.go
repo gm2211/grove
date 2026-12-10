@@ -448,3 +448,27 @@ func TestLoad_ToolchainsRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestSpecValidate_HostXcodeComponents(t *testing.T) {
+	spec := func(components ...string) Spec {
+		return Spec{Pools: []Pool{{
+			Name: "macos", Image: "image", PerWorker: 1,
+			HostXcode: &HostXcodeConfig{Components: components},
+		}}}
+	}
+	ok := spec("MetalToolchain")
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("Validate() refused components: %v", err)
+	}
+	// A name reaches the guest's startup script and xcodebuild's command line.
+	for _, bad := range [][]string{
+		{"Metal Toolchain"}, {"$(id)"}, {"-downloadAllPlatforms"}, {""}, {"a;b"},
+		{"MetalToolchain", "MetalToolchain"},
+		{"a", "b", "c", "d", "e", "f", "g", "h", "i"},
+	} {
+		refused := spec(bad...)
+		if err := refused.Validate(); err == nil {
+			t.Errorf("Validate() accepted components %q", bad)
+		}
+	}
+}

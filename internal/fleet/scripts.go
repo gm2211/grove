@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gm2211/grove/internal/broker"
 )
 
 // defaultShutdownTimeout is used when a Pool doesn't set ShutdownTimeout.
@@ -48,16 +50,21 @@ func buildStartupScriptFor(pool Pool, worker, vmName string, opts Options, xcode
 		b.WriteString(sealedStartupScript(pool))
 		if pool.MacOS() && xcodeBuild != "" {
 			// The shared Xcode check boots Nomad out itself and expects it to stay out, which it
-			// does here: nothing brings it back.
+			// does here: nothing brings it back. No components: a sealed VM has no broker to
+			// download them through.
 			b.WriteString("\n")
-			b.WriteString(buildHostXcodeStartupScript(xcodeBuild))
+			b.WriteString(buildHostXcodeStartupScript(xcodeBuild, nil))
 		}
 		appendUserScript(&b, "pool.startupScript", pool.StartupScript)
 		appendLoginShellExit(&b, pool)
 		return b.String()
 	}
 	if xcodeBuild != "" {
-		b.WriteString(buildHostXcodeStartupScript(xcodeBuild))
+		var components []string
+		if pool.HostXcode != nil {
+			components = pool.HostXcode.Components
+		}
+		b.WriteString(buildHostXcodeStartupScript(xcodeBuild, components))
 		b.WriteString("\n")
 	}
 
@@ -172,13 +179,67 @@ GROVE_NOMAD_ADVERTISE
 `
 
 // buildHostXcodeStartupScript is the shared-Xcode setup for a VM whose host's Xcode is build: the
-// guest refuses to come up unless the mounted app is exactly that build.
-func buildHostXcodeStartupScript(build string) string {
-	return strings.NewReplacer(
+// guest refuses to come up unless the mounted app is exactly that build. components
+// (hostXcode.components, validated letters and digits) are downloaded afterwards, best effort.
+func buildHostXcodeStartupScript(build string, components []string) string {
+	script := strings.NewReplacer(
 		"@GUEST_XCODE_MOUNT@", shQuote(guestHostXcodeMountPath),
 		"@XCODE_BUILD_VERSION@", shQuote(build),
 	).Replace(hostXcodeStartupScript)
+	if len(components) == 0 {
+		return script
+	}
+	quoted := make([]string, len(components))
+	for i, c := range components {
+		quoted[i] = shQuote(c)
+	}
+	return script + strings.NewReplacer(
+		"@COMPONENTS@", strings.Join(quoted, " "),
+		"@PORT@", fmt.Sprint(broker.Port),
+		"@TRIES@", fmt.Sprint(hostXcodeComponentTries),
+	).Replace(hostXcodeComponentsScript)
 }
+
+// hostXcodeComponentTries is how many times, ten seconds apart, a booting VM tries to download
+// one Xcode component: a minute, for a worker whose broker starts after its VMs.
+var hostXcodeComponentTries = 6
+
+// hostXcodeComponentsScript downloads the Xcode components Apple ships outside Xcode.app (the
+// Metal Toolchain is a MobileAsset mounted by cryptexd, not a part of the app), which a shared,
+// read-only Xcode therefore lacks. The VM's fence lets it reach only the broker on its gateway,
+// so the download goes through that proxy; it carries no credential. A component that cannot be
+// had is logged and the VM still comes up: a job that needs it fails saying which tool is missing.
+const hostXcodeComponentsScript = `
+# Xcode components that live outside Xcode.app (hostXcode.components).
+grove_xcode_gateway=$(route -n get default 2>/dev/null | awk '$1 == "gateway:" { print $2; exit }')
+case "$grove_xcode_gateway" in
+  "" | *[!0-9.]*) grove_xcode_gateway="" ;;
+esac
+for grove_xcode_component in @COMPONENTS@; do
+  if xcodebuild -showComponent "$grove_xcode_component" 2>/dev/null | grep -q 'Status: installed'; then
+    continue
+  fi
+  if [ -z "$grove_xcode_gateway" ]; then
+    echo "grove: no gateway to download Xcode component $grove_xcode_component through; jobs that need it will fail" >&2
+    continue
+  fi
+  grove_xcode_proxy="http://$grove_xcode_gateway:@PORT@"
+  grove_xcode_try=0
+  while :; do
+    grove_xcode_try=$((grove_xcode_try + 1))
+    if env https_proxy="$grove_xcode_proxy" HTTPS_PROXY="$grove_xcode_proxy" http_proxy="$grove_xcode_proxy" HTTP_PROXY="$grove_xcode_proxy" \
+        xcodebuild -downloadComponent "$grove_xcode_component" >/dev/null 2>&1; then
+      echo "grove: downloaded Xcode component $grove_xcode_component" >&2
+      break
+    fi
+    if [ "$grove_xcode_try" -ge @TRIES@ ]; then
+      echo "grove: could not download Xcode component $grove_xcode_component; jobs that need it will fail" >&2
+      break
+    fi
+    sleep 10
+  done
+done
+`
 
 const hostXcodeStartupScript = `# Shared host Xcode must be ready before this guest can accept Nomad jobs.
 if [ "$(uname -s)" != "Darwin" ]; then

@@ -240,7 +240,7 @@ func (s *Spec) Validate() error {
 
 func validateHostXcode(config HostXcodeConfig) error {
 	if config.Path == "" {
-		return validateHostXcodeBuild(config.BuildVersion)
+		return validateHostXcodeExtras(config)
 	}
 	if !filepath.IsAbs(config.Path) || filepath.Clean(config.Path) != config.Path {
 		return fmt.Errorf("hostXcode.path must be a clean absolute .app path")
@@ -262,6 +262,29 @@ func validateHostXcode(config HostXcodeConfig) error {
 	// run guests on a build the label doesn't describe.
 	if config.Path != DefaultHostXcodePath {
 		return fmt.Errorf("hostXcode.path must be %s (the Xcode each Mac advertises with its %q worker label), or omitted", DefaultHostXcodePath, WorkerLabelXcode)
+	}
+	return validateHostXcodeExtras(config)
+}
+
+// maxHostXcodeComponents bounds hostXcode.components: each is a download at every VM start.
+const maxHostXcodeComponents = 8
+
+// validateHostXcodeExtras checks hostXcode's optional buildVersion and components. A component
+// name goes into the guest's startup script and onto xcodebuild's command line there, so it is
+// letters and digits only, like the build version.
+func validateHostXcodeExtras(config HostXcodeConfig) error {
+	if len(config.Components) > maxHostXcodeComponents {
+		return fmt.Errorf("hostXcode.components lists more than %d components", maxHostXcodeComponents)
+	}
+	seen := map[string]bool{}
+	for _, c := range config.Components {
+		if !hostXcodeBuildVersionRE.MatchString(c) {
+			return fmt.Errorf("hostXcode.components entries must contain only ASCII letters and digits (e.g. MetalToolchain)")
+		}
+		if seen[c] {
+			return fmt.Errorf("hostXcode.components lists %q twice", c)
+		}
+		seen[c] = true
 	}
 	return validateHostXcodeBuild(config.BuildVersion)
 }

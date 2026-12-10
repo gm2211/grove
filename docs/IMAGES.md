@@ -70,7 +70,7 @@ image: ghcr.io/gm2211/grove-macos-worker:lean-<git-sha>
 hostXcode: {}
 ```
 
-`hostXcode` takes two optional fields:
+`hostXcode` takes three optional fields:
 
 - `path`: the app to share. Only `/Applications/Xcode.app` is accepted, which is also the default:
   it is the app a Mac advertises (next section), so sharing another would run guests on a build the
@@ -79,6 +79,14 @@ hostXcode: {}
 - `buildVersion`: when set, only Macs whose Xcode is exactly this `ProductBuildVersion` share it;
   the other Macs run the pool's VMs without Xcode. Unset, every Mac shares the one it has. Find a
   Mac's build with `plutil -extract ProductBuildVersion raw /Applications/Xcode.app/Contents/version.plist`.
+- `components`: Xcode components Apple ships outside `Xcode.app`, which sharing the app therefore
+  does not bring, e.g. `components: [MetalToolchain]` (without it `xcodebuild` fails a Metal
+  shader build with "cannot execute tool 'metal' due to missing Metal Toolchain"). A shared VM
+  that mounts Xcode downloads each one it lacks as it starts, with `xcodebuild -downloadComponent`
+  through its worker's broker proxy (about 840 MB and half a minute for the Metal Toolchain), and
+  keeps it until the VM is rebuilt. Best effort: a download that fails is logged in the guest and
+  the VM still takes jobs. Names are letters and digits only, at most eight. Sealed VMs have no
+  broker and get none.
 
 ### How a Mac says it has Xcode
 

@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **`hostXcode.components` fetches what Xcode.app does not carry.** The Metal Toolchain is a
+  separate Apple download outside `Xcode.app`, so a VM sharing a Mac's Xcode failed shader builds
+  with "missing Metal Toolchain". List it (`components: [MetalToolchain]`) and each shared VM that
+  mounts Xcode downloads it at start through the worker's broker proxy.
 - **Each Mac shares its own Xcode with its macOS VMs.** `hostXcode` no longer needs every Mac of
   the pool to have the same Xcode at the same path. A worker advertises the Xcode it has as the
   Orchard label `xcode=<build>` (read when the worker starts), and a VM gets the share only on a Mac
