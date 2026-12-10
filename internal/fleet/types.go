@@ -169,6 +169,11 @@ type HostXcodeConfig struct {
 	// BuildVersion, optional, shares Xcode only from Macs whose Xcode is exactly this
 	// ProductBuildVersion; other Macs run the pool's VMs without Xcode.
 	BuildVersion string `yaml:"buildVersion,omitempty" json:"buildVersion,omitempty"`
+	// Components, optional, names Xcode components Apple ships outside Xcode.app (so sharing the
+	// app does not bring them), e.g. MetalToolchain. A shared VM that mounts Xcode downloads each
+	// one it lacks as it starts, with `xcodebuild -downloadComponent` through the worker's broker
+	// proxy. Best effort: a failed download is logged and the VM still takes jobs.
+	Components []string `yaml:"components,omitempty" json:"components,omitempty"`
 }
 
 // DefaultHostXcodePath is the Xcode a worker Mac shares with its VMs, and the one its
