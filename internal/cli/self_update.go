@@ -81,7 +81,11 @@ type updater struct {
 	runner install.Runner
 	opts   install.Options
 	exe    string // this binary, symlinks resolved
-	dir    string // the grove config directory, for the lock and the pending marker
+	// invoked is the path this binary was started as, before resolving symlinks: Homebrew's
+	// /opt/homebrew/bin/grove, which `brew upgrade` repoints at the new version's Cellar
+	// directory while exe (the old version's Cellar path) never changes.
+	invoked string
+	dir     string // the grove config directory, for the lock and the pending marker
 	// dest is where an update goes: exe, or, for a Homebrew grove this user can't upgrade,
 	// this user's own copy (install.UserGroveBin), when an operator asked (useOwnCopy).
 	dest string
@@ -120,6 +124,7 @@ func newUpdater() (*updater, error) {
 	if err != nil {
 		return nil, err
 	}
+	invoked := exe
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
@@ -127,7 +132,21 @@ func newUpdater() (*updater, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &updater{runner: install.ExecRunner{}, opts: install.Options{GroveVersion: Version}, exe: exe, dir: filepath.Dir(path)}, nil
+	return &updater{runner: install.ExecRunner{}, opts: install.Options{GroveVersion: Version}, exe: exe, invoked: invoked, dir: filepath.Dir(path)}, nil
+}
+
+// upgradedUnderneath says whether a newer grove than this process now answers at the path it was
+// started as (a `brew upgrade` repointing Homebrew's link) or at its resolved path (an update
+// installed over it).
+func (u *updater) upgradedUnderneath(ctx context.Context) bool {
+	if install.NewerVersion(u.diskVersion(ctx), Version) {
+		return true
+	}
+	if u.invoked == "" || u.invoked == u.exe {
+		return false
+	}
+	v, err := install.InstalledGroveVersion(ctx, u.runner, u.invoked)
+	return err == nil && install.NewerVersion(v, Version)
 }
 
 // diskVersion is the version of the binary on disk, which is newer than this process once an

@@ -4,6 +4,11 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A Homebrew grove's broker restarts onto `brew upgrade` again.** It compared its own Cellar
+  path, which an upgrade leaves in place, so a broker could run an old grove for days (one ran
+  0.1.70 while 0.1.76 was installed). It now also checks the `/opt/homebrew/bin/grove` link it was
+  started from.
+
 - **Update grove on workers from the control plane, no SSH.** Each worker's broker now reports its
   grove version on its existing poll, and the Map shows it next to every worker (flagged when it
   trails the control plane), as does `grove worker ls`. **Update grove** on the Map, or
