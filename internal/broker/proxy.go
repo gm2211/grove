@@ -360,6 +360,9 @@ func (p *Proxy) injectHandler(host string, src netip.Addr) http.Handler {
 				p.Resync(r.Context())
 				e, err = p.Store.Lookup(ph, host, src)
 			}
+			if err == nil && e.CloneRepo != "" && !cloneRequestAllowed(r, host, e.CloneRepo) {
+				return Entry{}, ErrCloneOnly
+			}
 			return e, err
 		})
 		if err != nil {

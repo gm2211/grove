@@ -88,6 +88,10 @@ func brokeredCloneToken(t *testing.T, svc Service, nc *fakeNomad) string {
 				if e.Kind != broker.KindGitHub {
 					t.Fatalf("clone placeholder's entry is kind %q, want github", e.Kind)
 				}
+				// The armed token can often write; its placeholder only ever fetches one repository.
+				if e.CloneRepo != "gm2211/grove" {
+					t.Fatalf("clone placeholder's entry is bound to repository %q, want gm2211/grove", e.CloneRepo)
+				}
 				return e.Token
 			}
 		}
@@ -537,5 +541,28 @@ func TestSubmit_RejectsNamedSecretsWithoutAResolver(t *testing.T) {
 	}
 	if len(nc.dispatchCalls) != 0 {
 		t.Fatal("a rejected request was dispatched")
+	}
+}
+
+// A github.com URL that names no repository gets no credential at all: not an unbound placeholder,
+// which would be good for every request, and not the token itself.
+func TestSubmit_NoCloneCredentialForAURLThatNamesNoRepository(t *testing.T) {
+	for _, repo := range []string{"https://github.com/gm2211", "https://github.com/gm2211/grove/tree/main", "https://api.github.com/repos/gm2211/grove"} {
+		nc := &fakeNomad{}
+		auth := &fakeRepoAuth{repo: repo, token: "ghp_secret"}
+		svc := newServiceWithRepoAuth(t, nc, auth)
+		job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "linux", Repo: repo, Script: "true"})
+		if err != nil {
+			t.Fatalf("%s: Submit: %v", repo, err)
+		}
+		if strings.Contains(string(nc.dispatchCalls[0].payload), "ghp_secret") || strings.Contains(string(nc.dispatchCalls[0].payload), "gph1_") {
+			t.Fatalf("%s: payload carries a credential: %q", repo, nc.dispatchCalls[0].payload)
+		}
+		if n := svc.(*service).creds.Len(); n != 0 {
+			t.Fatalf("%s: the broker registry holds %d entries, want none", repo, n)
+		}
+		if job.RepoCredentialUsed {
+			t.Fatalf("%s: RepoCredentialUsed though nothing was sent", repo)
+		}
 	}
 }

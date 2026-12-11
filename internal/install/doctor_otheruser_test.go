@@ -39,7 +39,7 @@ func TestDoctorFailsOnWorkerMacWithNoWorkerRunning(t *testing.T) {
 	if c == nil || c.OK {
 		t.Fatalf("worker check = %+v, want a failure", c)
 	}
-	if !strings.Contains(c.Detail, "logged in") || !strings.Contains(c.Remediation, "grove setup --user") {
+	if !strings.Contains(c.Detail, "logged in") || !strings.Contains(c.Remediation, "grove doctor --fix") || strings.Contains(c.Remediation, "setup --user") {
 		t.Fatalf("worker check does not say why or what to do: %+v", c)
 	}
 	if strings.Contains(strings.ToLower(c.Remediation+c.Detail), "auto-login") || strings.Contains(strings.ToLower(c.Remediation+c.Detail), "password") {

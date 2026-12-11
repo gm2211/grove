@@ -55,6 +55,13 @@ func applyRootlessConfig(opts Options) (Options, error) {
 	if opts.Rootless || opts.NoAutoRootless {
 		return opts, nil
 	}
+	if RootHelperAcceptsV2(opts) {
+		// With a root helper that does the root steps, nobody needs rootless: a config.yaml that
+		// says so (the automatic choice of an install with no sudo) gives way to daemons, and
+		// worker-mode clears it. Only --rootless on this command line, which set opts.Rootless
+		// above, keeps it.
+		return opts, nil
+	}
 	path := configFilePath(opts)
 	cfg, err := config.LoadFrom(path)
 	switch {
@@ -110,10 +117,10 @@ func AutoRootless(ctx context.Context, r Runner, opts Options, out io.Writer) bo
 	if _, err := os.Stat(filepath.Join(opts.launchDaemonsDir(), orchardWorkerLabel+".plist")); err == nil {
 		return false
 	}
-	if userIsAdmin(ctx, r) {
+	if userIsAdmin(ctx, r) || RootHelperAcceptsV2(opts) {
 		return false
 	}
-	fmt.Fprintf(out, "This user is not an admin, so it has no sudo: installing the worker rootless (--rootless), as per-user LaunchAgents.\nWhat that gives up:\n%s\nPass --rootless=false to use the root-based install instead (an admin runs one block).\n\n", rootlessLost)
+	fmt.Fprintf(out, "This user is not an admin, so it has no sudo: installing the worker rootless (--rootless), as per-user LaunchAgents.\nWhat that gives up:\n%s\n%s Then this user's `grove doctor --fix` moves the worker to LaunchDaemons, with no prompt.\n\n", rootlessLost, RootHelperNeededHint)
 	return true
 }
 
@@ -239,7 +246,7 @@ func workerAgentsStep(r Runner, opts Options, ds []daemon, out io.Writer) Step {
 				// ones. Nothing is written either: a plist in ~/Library/LaunchAgents would start at
 				// the next login even if the admin never runs the block. Not a failure: the plan
 				// lists retire-worker-daemons for an admin, and a re-run loads the agents.
-				fmt.Fprintf(out, "        the root worker/broker LaunchDaemons are still installed; an admin runs the %s block above (or `grove install` as an admin), then re-run `grove install --role worker --rootless`\n", retireWorkerDaemonsStepName)
+				fmt.Fprintf(out, "        the root worker/broker LaunchDaemons are still installed; the %s step retires them (%s), then re-run `grove install --role worker --rootless`\n", retireWorkerDaemonsStepName, rootHelperV2StepHint(opts))
 				return nil
 			}
 			for _, d := range ds {
@@ -305,6 +312,9 @@ func rootDaemonsPresent(ctx context.Context, r Runner, opts Options, ds []daemon
 // only: com.grove.pf-vm (the VM firewall) and every other daemon stay. pmset disablesleep from the
 // old install is left as it is (harmless).
 func retireWorkerDaemonsStep(r Runner, opts Options, ds []daemon) Step {
+	if _, ok := rootHelperV2For(opts); ok {
+		return helperRetireStep(r, opts, ds)
+	}
 	return Step{
 		Name:       retireWorkerDaemonsStepName,
 		Privileged: true,
@@ -552,7 +562,7 @@ func checkWorkerAgent(ctx context.Context, r Runner, opts Options) CheckResult {
 		return CheckResult{Name: name, OK: false, Detail: d.Label + " is loaded but not running", Remediation: "see " + strings.Join(d.Logs, " and ")}
 	}
 	if _, err := os.Stat(filepath.Join(opts.launchDaemonsDir(), d.Label+".plist")); err == nil {
-		return CheckResult{Name: name, OK: false, Detail: "a LaunchDaemon for " + d.Label + " is installed too and would run a second worker", Remediation: "re-run `grove install --role worker --rootless` and have an admin run the block it prints (it retires the root worker and broker, keeps the firewall), or re-run the install without --rootless"}
+		return CheckResult{Name: name, OK: false, Detail: "a LaunchDaemon for " + d.Label + " is installed too and would run a second worker", Remediation: rootlessConflictFix(opts)}
 	}
 	return CheckResult{Name: name, OK: true, Detail: d.Label + " runs as a LaunchAgent of " + opts.userLabel() + " (needs that user logged in)"}
 }
