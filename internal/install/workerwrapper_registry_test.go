@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,7 +113,7 @@ func TestCheckRegistryLogin_NamesTheLoginSource(t *testing.T) {
 		if err := os.WriteFile(registrySourcePath(opts), []byte(source+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		res := checkRegistryLogin(opts, cfg)
+		res := checkRegistryLogin(context.Background(), opts, cfg)
 		if res == nil || !res.OK || !strings.Contains(res.Detail, want) {
 			t.Errorf("%s: %+v", source, res)
 		}

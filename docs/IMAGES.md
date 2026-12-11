@@ -214,8 +214,10 @@ If neither is done, the fleet reconciler still *creates* the VM record in Orchar
 status. That surfaces in two places: `grove vm ls`'s STATUS column, and the Orchard worker's own
 log (`~/Library/Logs/grove/orchard-worker.err.log` on the worker — see docs/OPERATIONS.md's Log
 locations table). `grove doctor`'s `registry-login` check flags this proactively whenever
-`fleet.yaml` references a `ghcr.io` image and no login marker is present on the machine `grove
-doctor` runs on.
+`fleet.yaml` references a `ghcr.io` image that ghcr.io refuses to serve anonymously (it asks, with
+no credential) and the machine `grove doctor` runs on has no login. A public image passes with no
+login. On a terminal, doctor then walks you through it: open the package's settings to make it
+public, or type a read:packages token (hidden) that it arms on the control plane.
 
 ## Base image choice
 

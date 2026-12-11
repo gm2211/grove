@@ -17,6 +17,7 @@ import (
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/pki"
+	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/tsauth"
 	"github.com/gm2211/grove/internal/wire"
 )
@@ -52,6 +53,15 @@ type CheckResult struct {
 	// Warn marks an OK result that is worth a second look: something this install can't have (a
 	// rootless worker's VM firewall). It never fails the doctor.
 	Warn bool
+	// Person marks a failure `grove doctor --fix` can't repair by itself (re-running the install
+	// changes nothing): it needs the person at the keyboard, so doctor walks them through it one
+	// step at a time instead of offering an automatic fix.
+	Person bool
+	// Run is the grove command (arguments after `grove`) that repairs a Person failure, when one
+	// exists: doctor's walkthrough offers to run it for them.
+	Run []string
+	// Items are what the failure is about (registry-login: the images that need a login).
+	Items []string
 }
 
 // RunDoctor runs every check and returns them in table order. cfg may be nil if no config.yaml
@@ -67,10 +77,10 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 
 	if cfg == nil {
 		results = append(results, CheckResult{
-			Name:        "config",
-			OK:          false,
-			Detail:      "no config.yaml found",
-			Remediation: "run `grove install --role worker|control-plane|client`",
+			Name:   "config",
+			OK:     false,
+			Detail: "no config.yaml found",
+			Person: true, Remediation: "run `grove install --role worker|control-plane|client`",
 		})
 	} else {
 		results = append(results,
@@ -118,7 +128,7 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 			results = append(results, checkHostFirewall(ctx, r, opts))
 		}
 	}
-	if c := checkRegistryLogin(opts, cfg); c != nil {
+	if c := checkRegistryLogin(ctx, opts, cfg); c != nil {
 		results = append(results, *c)
 	}
 
@@ -178,7 +188,7 @@ func nomadTokenResult(ctx context.Context, client nomad.Client) CheckResult {
 	case err == nil:
 		return CheckResult{Name: name, OK: true, Detail: "can manage ACLs and nodes"}
 	case nomad.IsPermissionDenied(err):
-		return CheckResult{Name: name, OK: false, Detail: err.Error(), Remediation: nomad.ManagementTokenHint}
+		return CheckResult{Name: name, OK: false, Detail: err.Error(), Person: true, Remediation: nomad.ManagementTokenHint}
 	default:
 		return CheckResult{Name: name, OK: true, Detail: "skipped: " + err.Error()}
 	}
@@ -223,16 +233,16 @@ func bootLoopsResult(ctx context.Context, client orchard.Client) CheckResult {
 		lines[i] = w.Describe()
 	}
 	return CheckResult{Name: name, OK: false, Detail: strings.Join(append(lines, logins...), "; "),
-		Remediation: "read the VM's startup log (`grove vm ls`, then the worker's Orchard log); grove rebuilds boot-looping VMs every " + fleet.FailedVMRetry.String()}
+		Person: true, Remediation: "read the VM's startup log (`grove vm ls`, then the worker's Orchard log); grove rebuilds boot-looping VMs every " + fleet.FailedVMRetry.String()}
 }
 
 func checkAuthenticatedService(ctx context.Context, name, endpoint string, ping func(context.Context) error) CheckResult {
 	if endpoint == "" {
 		return CheckResult{
-			Name:        name,
-			OK:          false,
-			Detail:      "not configured",
-			Remediation: "run `grove install` to set it, or add it to config.yaml",
+			Name:   name,
+			OK:     false,
+			Detail: "not configured",
+			Person: true, Remediation: "run `grove install` to set it, or add it to config.yaml",
 		}
 	}
 
@@ -240,10 +250,10 @@ func checkAuthenticatedService(ctx context.Context, name, endpoint string, ping 
 	defer cancel()
 	if err := ping(checkCtx); err != nil {
 		return CheckResult{
-			Name:        name,
-			OK:          false,
-			Detail:      fmt.Sprintf("authenticated health check %s: %v", endpoint, err),
-			Remediation: "check the service is running, reachable over the tailnet, and its token is valid",
+			Name:   name,
+			OK:     false,
+			Detail: fmt.Sprintf("authenticated health check %s: %v", endpoint, err),
+			Person: true, Remediation: "check the service is running, reachable over the tailnet, and its token is valid",
 		}
 	}
 	return CheckResult{Name: name, OK: true, Detail: fmt.Sprintf("authenticated health check %s: OK", endpoint)}
@@ -254,17 +264,17 @@ func checkAuthenticatedService(ctx context.Context, name, endpoint string, ping 
 // public registry isn't flagged.
 const ghcrHost = "ghcr.io"
 
-// checkRegistryLogin warns when fleet.yaml's pools pull images from ghcr.io — private by default,
-// with no GitHub API to flip that (UI only) — but this machine has no recorded `tart login
-// ghcr.io` (see registryLoginStep/registryLoginMarkerPath). Left unaddressed, the fleet
-// reconciler's VM create for that pool sits pending/fails on the worker with an auth error; that
-// surfaces in `grove vm ls`'s STATUS column and in the Orchard worker's own log (see
-// docs/OPERATIONS.md).
+// checkRegistryLogin fails when fleet.yaml's pools pull images from ghcr.io that ghcr.io won't
+// serve without a login (private by default, with no GitHub API to flip that, UI only) and this
+// machine has no login for them: neither from the control plane, nor a legacy file, nor a recorded
+// `tart login`. It asks ghcr.io anonymously first, so a public image passes with no login at all.
+// Left unaddressed, the reconciler's VM create for that pool fails on the worker with an auth
+// error (`grove vm ls`'s STATUS column, the Orchard worker's log).
 //
 // Returns nil (nothing to report) when there's no fleet.yaml configured, it doesn't parse, or none
 // of its pools reference ghcr.io at all — mirroring checkTrustedTaps: doctor only complains about
 // things that are actually configured.
-func checkRegistryLogin(opts Options, cfg *config.Config) *CheckResult {
+func checkRegistryLogin(ctx context.Context, opts Options, cfg *config.Config) *CheckResult {
 	if cfg == nil || cfg.Fleet == "" {
 		return nil
 	}
@@ -273,16 +283,18 @@ func checkRegistryLogin(opts Options, cfg *config.Config) *CheckResult {
 		return nil // fleet.yaml's own health is checkTrustedTaps/fleet commands' job, not this one
 	}
 
-	usesGHCR := false
+	var images []string
+	seen := map[string]bool{}
 	for _, p := range spec.Pools {
-		if strings.HasPrefix(p.Image, ghcrHost+"/") {
-			usesGHCR = true
-			break
+		if strings.HasPrefix(p.Image, ghcrHost+"/") && !seen[p.Image] {
+			seen[p.Image] = true
+			images = append(images, p.Image)
 		}
 	}
-	if !usesGHCR {
+	if len(images) == 0 {
 		return nil
 	}
+	sort.Strings(images)
 
 	// The worker wrapper records where its Tart login came from at each start (not a secret).
 	if b, err := os.ReadFile(registrySourcePath(opts)); err == nil {
@@ -305,35 +317,64 @@ func checkRegistryLogin(opts Options, cfg *config.Config) *CheckResult {
 		return &CheckResult{Name: "registry-login", OK: true, Detail: "ghcr.io login kept in " + credPath}
 	}
 
-	return &CheckResult{
-		Name:   "registry-login",
-		OK:     false,
-		Detail: "fleet.yaml has pool image(s) on ghcr.io, which are private by default, and no `tart login ghcr.io` was recorded on this machine",
-		Remediation: "images on ghcr.io may be private; either make the packages public (GitHub -> Packages -> " +
-			"grove-*-worker -> Package settings -> Change visibility) or run `pbpaste | grove registry login --user <github-username>` on each worker",
+	// No login here: that is fine for an image anyone may pull.
+	var denied, missing, unknown []string
+	for _, image := range images {
+		access, _ := opts.anonymousPull(ctx, image)
+		switch access {
+		case registryauth.PullPublic:
+		case registryauth.PullDenied:
+			denied = append(denied, image)
+		case registryauth.PullMissing:
+			missing = append(missing, image)
+		default:
+			unknown = append(unknown, image)
+		}
 	}
+	switch {
+	case len(denied) > 0:
+		return &CheckResult{
+			Name: "registry-login", OK: false, Person: true, Items: denied,
+			Detail: "ghcr.io won't let this Mac pull " + strings.Join(denied, ", ") + " without a login (the package is private, or was never pushed), and this Mac has none",
+			Remediation: "make the package public (GitHub -> Packages -> <package> -> Package settings -> Change visibility), " +
+				"or arm a read:packages token on the control plane (`pbpaste | grove registry pull enable --user <github-login> --repo <owner/name>`), " +
+				"or as a last resort `pbpaste | grove registry login --user <github-login>` on this worker",
+		}
+	case len(missing) > 0:
+		return &CheckResult{
+			Name: "registry-login", OK: false, Person: true, Items: missing,
+			Detail:      "ghcr.io has no " + strings.Join(missing, ", ") + " (the repository is public, but not that tag)",
+			Remediation: "push that tag (docs/IMAGES.md), or point the pool at a tag that exists in fleet.yaml",
+		}
+	case len(unknown) > 0:
+		return &CheckResult{
+			Name: "registry-login", OK: true, Warn: true,
+			Detail: "couldn't ask ghcr.io whether " + strings.Join(unknown, ", ") + " can be pulled without a login, and this Mac has none; VM creation fails if it can't",
+		}
+	}
+	return &CheckResult{Name: "registry-login", OK: true, Detail: "no login needed: ghcr.io serves " + strings.Join(images, ", ") + " to anyone (public)"}
 }
 
 func checkTailscale(ctx context.Context, opts Options) CheckResult {
 	bin, err := FindTailscale(opts.lookPath(), opts.exists())
 	if err != nil {
 		return CheckResult{
-			Name:        "tailscale",
-			OK:          false,
-			Detail:      err.Error(),
-			Remediation: "install the standalone Tailscale client and run `tailscale up`",
+			Name:   "tailscale",
+			OK:     false,
+			Detail: err.Error(),
+			Person: true, Remediation: "install the standalone Tailscale client and run `tailscale up`",
 		}
 	}
 	st, err := GetTailscaleStatus(ctx, ExecRunner{}, bin)
 	if err != nil {
-		return CheckResult{Name: "tailscale", OK: false, Detail: err.Error(), Remediation: "run `tailscale up`"}
+		return CheckResult{Name: "tailscale", OK: false, Detail: err.Error(), Person: true, Remediation: "run `tailscale up`"}
 	}
 	if st.BackendState != "Running" {
 		return CheckResult{
-			Name:        "tailscale",
-			OK:          false,
-			Detail:      "backend state: " + st.BackendState,
-			Remediation: "run `tailscale up`",
+			Name:   "tailscale",
+			OK:     false,
+			Detail: "backend state: " + st.BackendState,
+			Person: true, Remediation: "run `tailscale up`",
 		}
 	}
 	return CheckResult{Name: "tailscale", OK: true, Detail: fmt.Sprintf("%s (%s)", st.TailnetIP(), st.Self.DNSName)}
@@ -344,10 +385,10 @@ func checkTailscale(ctx context.Context, opts Options) CheckResult {
 func checkHTTPEndpoint(ctx context.Context, name, base, path, token string) CheckResult {
 	if base == "" {
 		return CheckResult{
-			Name:        name,
-			OK:          false,
-			Detail:      "not configured",
-			Remediation: "run `grove install` to set it, or add it to config.yaml",
+			Name:   name,
+			OK:     false,
+			Detail: "not configured",
+			Person: true, Remediation: "run `grove install` to set it, or add it to config.yaml",
 		}
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, httpCheckTimeout)
@@ -365,19 +406,19 @@ func checkHTTPEndpoint(ctx context.Context, name, base, path, token string) Chec
 	resp, err := client.Do(req)
 	if err != nil {
 		return CheckResult{
-			Name:        name,
-			OK:          false,
-			Detail:      fmt.Sprintf("GET %s: %v", url, err),
-			Remediation: "check the service is running and reachable over the tailnet",
+			Name:   name,
+			OK:     false,
+			Detail: fmt.Sprintf("GET %s: %v", url, err),
+			Person: true, Remediation: "check the service is running and reachable over the tailnet",
 		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return CheckResult{
-			Name:        name,
-			OK:          false,
-			Detail:      fmt.Sprintf("GET %s: HTTP %d", url, resp.StatusCode),
-			Remediation: "check the service logs",
+			Name:   name,
+			OK:     false,
+			Detail: fmt.Sprintf("GET %s: HTTP %d", url, resp.StatusCode),
+			Person: true, Remediation: "check the service logs",
 		}
 	}
 	return CheckResult{Name: name, OK: true, Detail: fmt.Sprintf("GET %s: HTTP %d", url, resp.StatusCode)}
@@ -422,10 +463,10 @@ func checkMacOSCPUFingerprint(ctx context.Context, cfg *config.Config) CheckResu
 	}
 	if len(low) > 0 {
 		return CheckResult{
-			Name:        name,
-			OK:          false,
-			Detail:      "implausibly low CPU fingerprint on: " + strings.Join(low, ", "),
-			Remediation: "jobs will fail to place with DimensionExhausted cpu — see docs/OPERATIONS.md \"jobs pending with DimensionExhausted cpu\" (set cpu_total_compute in grove-meta.hcl and restart the node's Nomad client)",
+			Name:   name,
+			OK:     false,
+			Detail: "implausibly low CPU fingerprint on: " + strings.Join(low, ", "),
+			Person: true, Remediation: "jobs will fail to place with DimensionExhausted cpu — see docs/OPERATIONS.md \"jobs pending with DimensionExhausted cpu\" (set cpu_total_compute in grove-meta.hcl and restart the node's Nomad client)",
 		}
 	}
 	return CheckResult{Name: name, OK: true, Detail: "no undersized CPU fingerprints found"}
@@ -470,10 +511,10 @@ func checkSandboxHost(ctx context.Context, cfg *config.Config) CheckResult {
 		}
 	}
 	return CheckResult{
-		Name:        name,
-		OK:          false,
-		Detail:      fmt.Sprintf("no ready Nomad node runs sealed pools' jobs, so jobs for %s stay pending", strings.Join(sealed, ", ")),
-		Remediation: "re-run `grove install --role control-plane` on the control plane: it sets up and registers the sandbox-host Nomad client (com.grove.nomad-sandbox-client / grove-nomad-sandbox-client) that drives sealed VMs",
+		Name:   name,
+		OK:     false,
+		Detail: fmt.Sprintf("no ready Nomad node runs sealed pools' jobs, so jobs for %s stay pending", strings.Join(sealed, ", ")),
+		Person: true, Run: []string{"install", "--role", "control-plane"}, Remediation: "re-run `grove install --role control-plane` on the control plane: it sets up and registers the sandbox-host Nomad client (com.grove.nomad-sandbox-client / grove-nomad-sandbox-client) that drives sealed VMs",
 	}
 }
 
@@ -486,10 +527,10 @@ func checkNomadTLS(ep config.Endpoint, now time.Time) CheckResult {
 	}
 	if !strings.HasPrefix(ep.URL, "https://") || ep.CACert == "" {
 		return CheckResult{
-			Name:        name,
-			OK:          false,
-			Detail:      "Nomad runs without mutual TLS: anything that reaches its RPC port can register as a node and receive jobs",
-			Remediation: "re-run `grove install --role control-plane` on the control plane (it creates grove's Nomad CA and turns on mTLS and strict client introduction)",
+			Name:   name,
+			OK:     false,
+			Detail: "Nomad runs without mutual TLS: anything that reaches its RPC port can register as a node and receive jobs",
+			Person: true, Run: []string{"install", "--role", "control-plane"}, Remediation: "re-run `grove install --role control-plane` on the control plane (it creates grove's Nomad CA and turns on mTLS and strict client introduction)",
 		}
 	}
 	files := map[string]string{"caCert": ep.CACert, "clientCert": ep.ClientCert, "nodeCert": ep.NodeCert}
@@ -507,11 +548,11 @@ func checkNomadTLS(ep config.Endpoint, now time.Time) CheckResult {
 		expiry, err := pki.Expiry(path)
 		if err != nil {
 			return CheckResult{Name: name, OK: false, Detail: fmt.Sprintf("nomad.%s: %v", key, err),
-				Remediation: "re-run `grove install --role control-plane` to recreate the Nomad certificates"}
+				Person: true, Run: []string{"install", "--role", "control-plane"}, Remediation: "re-run `grove install --role control-plane` to recreate the Nomad certificates"}
 		}
 		if now.After(expiry.Add(-pki.RenewBefore)) {
 			return CheckResult{Name: name, OK: false, Detail: fmt.Sprintf("nomad.%s (%s) expires %s", key, path, expiry.Format(time.DateOnly)),
-				Remediation: "re-run `grove install --role control-plane` to renew it; the fleet then recreates its VMs with the new certificate"}
+				Person: true, Run: []string{"install", "--role", "control-plane"}, Remediation: "re-run `grove install --role control-plane` to renew it; the fleet then recreates its VMs with the new certificate"}
 		}
 		if soonest.IsZero() || expiry.Before(soonest) {
 			soonest = expiry
@@ -599,10 +640,10 @@ func checkTart(ctx context.Context, r Runner, opts Options) []CheckResult {
 	stdout, _, err := r.Run(ctx, tart, "list", "--format", "json")
 	if err != nil {
 		results = append(results, CheckResult{
-			Name:        "tart-vm-slots",
-			OK:          false,
-			Detail:      fmt.Sprintf("`tart list` failed: %v", err),
-			Remediation: "run `tart list` manually to see what's wrong",
+			Name:   "tart-vm-slots",
+			OK:     false,
+			Detail: fmt.Sprintf("`tart list` failed: %v", err),
+			Person: true, Remediation: "run `tart list` manually to see what's wrong",
 		})
 		return append(results, checkTartDiskFree(opts))
 	}
@@ -611,10 +652,10 @@ func checkTart(ctx context.Context, r Runner, opts Options) []CheckResult {
 		results = append(results, CheckResult{Name: "tart-vm-slots", OK: false, Detail: err.Error()})
 	} else {
 		results = append(results, CheckResult{
-			Name:        "tart-vm-slots",
-			OK:          running <= maxMacOSVMSlots,
-			Detail:      fmt.Sprintf("%d/%d macOS VM slots used", running, maxMacOSVMSlots),
-			Remediation: "recycle or delete a macOS VM: `grove` fleet reconciler will recreate it",
+			Name:   "tart-vm-slots",
+			OK:     running <= maxMacOSVMSlots,
+			Detail: fmt.Sprintf("%d/%d macOS VM slots used", running, maxMacOSVMSlots),
+			Person: true, Remediation: "recycle or delete a macOS VM: `grove` fleet reconciler will recreate it",
 		})
 	}
 	return append(results, checkTartDiskFree(opts))
@@ -662,10 +703,10 @@ func checkTartDiskFree(opts Options) CheckResult {
 func checkListen(ctx context.Context, listen string) CheckResult {
 	if err := tsauth.CheckListen(ctx, listen, nil); err != nil {
 		return CheckResult{
-			Name:        "grove-listen",
-			OK:          false,
-			Detail:      err.Error(),
-			Remediation: "`grove config set server.listen <tailnet-ip>:6120`, then restart grove serve",
+			Name:   "grove-listen",
+			OK:     false,
+			Detail: err.Error(),
+			Person: true, Remediation: "`grove config set server.listen <tailnet-ip>:6120`, then restart grove serve",
 		}
 	}
 	return CheckResult{Name: "grove-listen", OK: true, Detail: listen + " (tailnet or loopback only)"}
@@ -676,11 +717,11 @@ func checkLocalSocket(path string, users []string) CheckResult {
 	const name = "grove-socket"
 	if len(users) == 0 {
 		return CheckResult{Name: name, OK: false, Detail: "server.socket is set but server.socketUsers is empty, so grove serve won't start",
-			Remediation: "`grove config set server.socketUsers <macOS user Argos runs as>`"}
+			Person: true, Remediation: "`grove config set server.socketUsers <macOS user Argos runs as>`"}
 	}
 	fi, err := os.Lstat(path)
 	if err != nil || fi.Mode()&os.ModeSocket == 0 {
-		return CheckResult{Name: name, OK: false, Detail: path + " is not a socket yet", Remediation: "restart grove serve"}
+		return CheckResult{Name: name, OK: false, Detail: path + " is not a socket yet", Person: true, Remediation: "restart grove serve"}
 	}
 	return CheckResult{Name: name, OK: true, Detail: fmt.Sprintf("%s, for %s only, token required", path, strings.Join(users, ", "))}
 }
@@ -710,7 +751,7 @@ func checkOtherUsersWorker(ctx context.Context, r Runner, opts Options) *CheckRe
 		Detail: "this is a worker Mac (" + hostFirewallLabel + " is installed) but no Orchard worker runs on it, " +
 			"under any account, so the control plane shows it offline. A worker installed with --rootless runs only " +
 			"while its user is logged in at the Mac, so it stops at every reboot",
-		Remediation: "log the worker's user in at the Mac (fast user switching is fine), or, to have it start at " +
+		Person: true, Remediation: "log the worker's user in at the Mac (fast user switching is fine), or, to have it start at " +
 			"boot with nobody logged in, run `grove setup --user <worker user>` from this admin account",
 	}
 }
