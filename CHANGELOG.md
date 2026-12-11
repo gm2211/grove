@@ -4,6 +4,20 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Security review follow-ups (December, low severity).**
+  - A join request from a running worker's own address is no longer a one-click approval. The
+    address says which machine asks, not who on it (another user's process, or a VM behind that
+    Mac's address), and approval hands over the worker's broker credential. While the worker's
+    broker has polled in the last 5 minutes the request needs `grove join approve CODE
+    --replace`, and the Map shows the command instead of the button. This includes running
+    `grove setup` again on a working Mac.
+  - `GET /fleet` shows a worker's update error text only to operators. It is the one free-text
+    field a worker writes; other clients see only that the update failed.
+  - Self-update recognises a Homebrew grove by where Homebrew installs (`<prefix>/Cellar/<formula>/<version>/`),
+    not by "homebrew" appearing somewhere in the path.
+  - `grove registry pull enable --help` and docs/OPERATIONS.md say what a classic `read:packages`
+    token can read and how to limit it.
+
 - **grove's tables look like the panel in a terminal.** `grove worker ls`, `worker update`, `jobs
   ls`, `vm ls`, `fleet status` and `secret ls` draw rounded tables with colored status words
   (green good, amber waiting, red failed or offline) through the new `internal/tui` package, on

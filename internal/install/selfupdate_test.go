@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,8 +30,36 @@ func TestNewerVersion(t *testing.T) {
 }
 
 func TestSelfUpdatable_RefusesHomebrew(t *testing.T) {
-	if err := SelfUpdatable("/opt/homebrew/Cellar/grove/0.1.43/bin/grove"); err == nil || !strings.Contains(err.Error(), "brew upgrade") {
-		t.Fatalf("err = %v", err)
+	for _, exe := range []string{
+		"/opt/homebrew/Cellar/grove/0.1.43/bin/grove",
+		"/usr/local/Cellar/grove/0.1.43/bin/grove",
+		"/home/linuxbrew/.linuxbrew/Cellar/grove/0.1.43/bin/grove",
+	} {
+		err := SelfUpdatable(exe)
+		if !errors.Is(err, ErrHomebrew) || !strings.Contains(err.Error(), "brew upgrade") {
+			t.Errorf("SelfUpdatable(%s) = %v, want Homebrew's", exe, err)
+		}
+	}
+}
+
+// Security review L4: Homebrew is recognised by where it installs, not by a word in the path. A
+// user named homebrew, or a directory called Cellar that holds no formula, owns its own grove.
+func TestSelfUpdatable_APathThatOnlyMentionsHomebrewIsNotHomebrews(t *testing.T) {
+	for _, dir := range []string{"homebrew", "linuxbrew", "Cellar", filepath.Join("homebrew", "bin")} {
+		bin := filepath.Join(t.TempDir(), dir)
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(bin, "grove")
+		if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if InHomebrewCellar(exe) {
+			t.Errorf("%s taken for a Homebrew formula's file", exe)
+		}
+		if err := SelfUpdatable(exe); err != nil {
+			t.Errorf("SelfUpdatable(%s) = %v, want nil: this user owns it", exe, err)
+		}
 	}
 }
 

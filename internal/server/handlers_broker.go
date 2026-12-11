@@ -91,6 +91,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, resp)
 		return
 	}
+	s.brokerPolls.record(p.Name, time.Now())
 	s.observeBrokerCA(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	if pw, ok := s.keychainUnlocks.take(p.Name); ok {

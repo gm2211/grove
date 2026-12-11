@@ -208,4 +208,6 @@ export interface PendingJoin {
    * asking. The control plane refuses a plain approval: `grove join approve CODE --replace`.
    */
   replacesWorker?: boolean;
+  /** Why: another machine asks for the name, or the worker's own address asks while it runs. */
+  replaceReason?: "other-machine" | "live-worker";
 }

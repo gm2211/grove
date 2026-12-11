@@ -487,3 +487,76 @@ func TestUnboundLegacyBrokerCredentialGetsNoKeychainUnlockOrRegistryLogin(t *tes
 		t.Fatalf("a bound credential should collect the unlock and the login: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// Security review L1: a request from a running worker's own address says which machine asks, not
+// who on it (another user's process, a VM behind its NAT), so it is not a one-click approval.
+func TestJoinFromARunningWorkersOwnAddressNeedsReplace(t *testing.T) {
+	h := newJoinHarness(t)
+	h.tail.nodes["100.64.0.20"] = tsauth.Identity{StableID: "nMAC1", Node: "mac-1.tail1234.ts.net"}
+	first := h.join("mac-1", "100.64.0.20", false)
+	h.oc.workers = []orchard.Worker{{Name: "mac-1"}}
+
+	// Its worker isn't running yet (no broker poll): the same Mac re-joins with a plain approval.
+	again := h.join("mac-1", "100.64.0.20", false)
+	if n := h.liveBroker("mac-1"); n != 2 {
+		t.Fatalf("%d live broker credentials, want the old and the new", n)
+	}
+
+	// The worker's broker polls: it is running.
+	if rec := h.entries("100.64.0.20:5123", again.BrokerToken); rec.Code != http.StatusOK {
+		t.Fatalf("broker poll: %d %s", rec.Code, rec.Body)
+	}
+	local := h.create("mac-1", "100.64.0.20", false)
+	rec := peerRequest(h.srv, http.MethodGet, "/api/v1/join/pending", "", "127.0.0.1:1", "operator")
+	var pending []pendingJoin
+	if err := json.Unmarshal(rec.Body.Bytes(), &pending); err != nil || len(pending) != 1 {
+		t.Fatalf("pending: %v %s", err, rec.Body)
+	}
+	if p := pending[0]; !p.ReplacesWorker || p.ReplaceReason != joinReplaceLiveWorker {
+		t.Fatalf("pending = %+v, want replacesWorker for a live worker", p)
+	}
+	rec = h.approve(local.Code, false)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "is running") || !strings.Contains(rec.Body.String(), "--replace") {
+		t.Fatalf("approve without replace: %d %s, want 409 saying the worker is running and naming --replace", rec.Code, rec.Body)
+	}
+	if code, _ := h.poll(local, ""); code != http.StatusAccepted {
+		t.Fatalf("refused request poll = %d, want still pending", code)
+	}
+	if !strings.Contains(h.logs.String(), "running worker's name") {
+		t.Errorf("the refusal should be logged:\n%s", h.logs)
+	}
+
+	// A poll with another machine's view of that name doesn't make a stranger's request local:
+	// it is still the other-machine refusal.
+	h.tail.nodes["100.64.0.66"] = tsauth.Identity{StableID: "nEVIL", Node: "laptop.tail1234.ts.net"}
+	evil := h.create("mac-1", "100.64.0.66", false)
+	if rec := h.approve(evil.Code, false); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not bound") {
+		t.Fatalf("other machine: %d %s", rec.Code, rec.Body)
+	}
+
+	// An operator who ran `grove setup` there says so.
+	if rec := h.approve(local.Code, true); rec.Code != http.StatusOK {
+		t.Fatalf("approve with replace: %d %s", rec.Code, rec.Body)
+	}
+
+	// The worker stopped polling long enough ago: a plain approval again.
+	h.srv.brokerPolls.record("mac-1", time.Now().Add(-brokerLiveWindow-time.Second))
+	stopped := h.create("mac-1", "100.64.0.20", false)
+	if rec := h.approve(stopped.Code, false); rec.Code != http.StatusOK {
+		t.Fatalf("worker not polling: %d %s, want a plain approval", rec.Code, rec.Body)
+	}
+	_ = first
+}
+
+// A refused poll (the credential presented from a machine it isn't bound to) must not make the
+// worker look running, or a stranger could turn its owner's re-join into a refusal.
+func TestRefusedBrokerPollDoesNotMarkTheWorkerRunning(t *testing.T) {
+	h := newJoinHarness(t)
+	got := h.join("mac-1", "100.64.0.20", false)
+	if rec := h.entries("100.64.0.66:5123", got.BrokerToken); rec.Code != http.StatusForbidden {
+		t.Fatalf("poll from another machine: %d, want 403", rec.Code)
+	}
+	if !h.srv.brokerPolls.last("mac-1").IsZero() {
+		t.Fatal("a refused poll was recorded")
+	}
+}

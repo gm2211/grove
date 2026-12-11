@@ -63,10 +63,12 @@ export function PendingJoins() {
               <span className="mono text-[12px] tracking-[0.18em] text-[#e6c580]">{join.code}</span>
               <span className="mono text-[11px] text-[#8a979c]">expires in {formatDurationMs(expiresInMs)}</span>
               {join.replacesWorker ? (
-                // Approving this hands another machine an existing worker's name and its jobs'
+                // Approving this hands the asker an existing worker's name and its jobs'
                 // credentials, so it is not one click: the CLI asks for --replace.
                 <span className="ml-auto text-[11.5px]" style={{ color: "var(--amber)" }}>
-                  uses the name of an existing worker from another machine: check the address, then{" "}
+                  {join.replaceReason === "live-worker"
+                    ? "this worker is running at that address right now: only if you just ran grove setup on that Mac, "
+                    : "uses the name of an existing worker from another machine: check the address, then "}
                   <span className="mono">grove join approve {join.code} --replace</span>
                 </span>
               ) : (

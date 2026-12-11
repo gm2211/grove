@@ -115,9 +115,12 @@ func init() {
 			"broker credential is not bound to, is refused: approving it would hand that machine the\n" +
 			"worker's name and its jobs' credentials. The refusal names the address asking. If that is\n" +
 			"the same Mac (it enrolled before credentials were bound, or its tailnet address changed) or\n" +
-			"its replacement, approve with --replace."}
+			"its replacement, approve with --replace.\n\n" +
+			"So is a request from a worker's own address while that worker is running (its broker polled\n" +
+			"in the last 5 minutes): the address says which machine asks, not who on it, so approve it\n" +
+			"with --replace only if you ran `grove setup` on that Mac yourself just now."}
 	approve.Flags().StringVar(&setupServer, "server", "", "Grove server URL; defaults to configured server")
-	approve.Flags().BoolVar(&joinApproveReplace, "replace", false, "approve even though a worker by this name already exists and its broker credential is bound to another machine (or to none)")
+	approve.Flags().BoolVar(&joinApproveReplace, "replace", false, "approve even though a worker by this name already exists and its broker credential is bound to another machine (or to none), or the worker is running at the address asking")
 	joinCmd.AddCommand(approve)
 	Root.AddCommand(joinCmd)
 }

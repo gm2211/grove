@@ -74,7 +74,7 @@ func updateMode(exe string, auto bool) (string, error) {
 		return server.UpdateModeDev, errors.New("a development build never updates")
 	}
 	if err := install.SelfUpdatable(exe); err != nil {
-		if strings.Contains(err.Error(), "Homebrew") {
+		if errors.Is(err, install.ErrHomebrew) {
 			return server.UpdateModeHomebrew, err
 		}
 		return server.UpdateModeReadOnly, err

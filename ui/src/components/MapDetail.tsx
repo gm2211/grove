@@ -371,7 +371,7 @@ export function groveFact(g: GroveReport | WorkerGrove | undefined, behind = fal
   else if (wg.updateRequested) notes.push("update asked");
   else if (g.updateState === "updating") notes.push("updating");
   else if (g.updateState === "restarting") notes.push("restarting onto update");
-  else if (g.updateState === "failed") notes.push(`update failed: ${g.updateError ?? "?"}`);
+  else if (g.updateState === "failed") notes.push(g.updateError ? `update failed: ${g.updateError}` : "update failed");
   else if (behind) notes.push("behind the control plane");
   if (g.updateMode === "homebrew") notes.push("Homebrew");
   if (g.updateMode === "manual") notes.push("auto-update off");

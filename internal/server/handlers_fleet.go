@@ -125,6 +125,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		Nodes:   make([]FleetEntry, 0, len(nodes)),
 	}
 	now := time.Now()
+	operator := principalHasScope(principalFromContext(ctx), ScopeOperator)
 	snoozed := map[string]bool{}
 	for _, wrk := range workers {
 		entry := normalizeWorker(wrk, runningByWorker[wrk.Name])
@@ -132,6 +133,11 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			applyPauses(&entry, e, now)
 		}
 		entry.Grove = s.workerGroves.status(wrk.Name)
+		if entry.Grove != nil && !operator {
+			// The one free-text field a worker writes. Its operator needs it to fix the worker;
+			// nobody else should read a worker's words in the control plane's voice.
+			entry.Grove.UpdateError = ""
+		}
 		if entry.SnoozedUntil != nil {
 			resp.Totals.WorkersSnoozed++
 			snoozed[wrk.Name] = true

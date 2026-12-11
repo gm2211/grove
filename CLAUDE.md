@@ -317,7 +317,9 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
   not mint the credential that reads jobs' tokens), bound to the joining machine's verified
   address and Tailscale node (`Binding`); `GET /broker/entries` refuses it from anywhere else
   (`brokerPeerAllowed`), and a join under an existing worker's name from a machine its credential
-  isn't bound to needs `grove join approve --replace` (`joinReplaces`). The control plane's own
+  isn't bound to needs `grove join approve --replace` (`joinReplaces`), and so does one from the
+  worker's own address while its broker polled in the last 5 minutes (`brokerPolls`: the address
+  names the machine, not who on it). The control plane's own
   worker gets its credential through a `brokerOnly` join (`internal/cli/install_broker.go`), never
   another route. `internal/server/broker_binding_test.go` asserts it.
 - A VM trusts the broker CA it fetched at boot. The broker sends when it made that CA on every

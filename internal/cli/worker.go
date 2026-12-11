@@ -119,7 +119,11 @@ func groveColumn(g *server.WorkerGrove) string {
 	case g.UpdateRequested:
 		notes = append(notes, "update asked")
 	case g.UpdateState == server.UpdateStateFailed:
-		notes = append(notes, "update failed: "+g.UpdateError)
+		if g.UpdateError != "" {
+			notes = append(notes, "update failed: "+g.UpdateError)
+		} else {
+			notes = append(notes, "update failed")
+		}
 	case g.UpdateState == server.UpdateStateRestart:
 		notes = append(notes, "restarting onto the update")
 	}
