@@ -91,6 +91,23 @@ func (r *Reconciler) RollCall(ctx context.Context) ([]RollCallAction, error) {
 		claimed := live[name]
 		vm, known := byName[name]
 		pool, _, _, parsed := ParseVMName(name)
+		// A disconnected node beside a connected one is a previous boot's: a restarted VM's
+		// Nomad client registers under a new node ID and the old one lingers until Nomad marks
+		// it down. Drain it, but it is not a second claim on the VM: deleting the VM for it would
+		// throw away the boot that has just rejoined (spec L9).
+		if current := connectedNodes(claimed); len(current) > 0 && len(current) < len(claimed) {
+			for _, n := range claimed {
+				if n.Status != "disconnected" {
+					continue
+				}
+				if err := o.NodeDrainer.DrainNode(ctx, n.ID, true, drainDeadline); err != nil {
+					errs = append(errs, fmt.Errorf("take node %s (%s) out of service: %w", n.ID, name, err))
+					continue
+				}
+				actions = append(actions, RollCallAction{NodeID: n.ID, Name: name, Reason: "disconnected node of a previous boot of this VM"})
+			}
+			claimed = current
+		}
 		reason := ""
 		switch {
 		case !known || !parsed:
@@ -159,4 +176,15 @@ func (r *Reconciler) drainBeforeDelete(ctx context.Context, deletes []PlannedDel
 			}
 		}
 	}
+}
+
+// connectedNodes is the nodes in ns whose client is not disconnected.
+func connectedNodes(ns []nomad.NodeSummary) []nomad.NodeSummary {
+	var out []nomad.NodeSummary
+	for _, n := range ns {
+		if n.Status != "disconnected" {
+			out = append(out, n)
+		}
+	}
+	return out
 }

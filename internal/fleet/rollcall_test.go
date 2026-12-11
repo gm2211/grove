@@ -157,3 +157,30 @@ func TestApply_DrainsADeletedVMsNodeFirst(t *testing.T) {
 		t.Fatalf("drains %+v, deleted %v: want n1 drained, then the VM deleted", f.drainer.calls, f.client.deleted)
 	}
 }
+
+func TestRollCall_ADisconnectedNodeOfAPreviousBootIsDrainedButTheVMIsKept(t *testing.T) {
+	f := newRollCallFixture("linux-mac1-0")
+	f.nodes.nodes = []nomad.NodeSummary{
+		{ID: "old", Name: "linux-mac1-0", Status: "disconnected", NodePool: "linux", Eligible: true},
+		{ID: "new", Name: "linux-mac1-0", Status: "ready", NodePool: "linux", Eligible: true},
+	}
+	actions, err := f.r.RollCall(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.drainer.calls) != 1 || f.drainer.calls[0].id != "old" {
+		t.Fatalf("drains = %+v, want only the stale node", f.drainer.calls)
+	}
+	if len(f.client.deleted) != 0 {
+		t.Fatalf("deleted %v: the VM that just rejoined must be kept", f.client.deleted)
+	}
+	if len(actions) != 1 || actions[0].NodeID != "old" || actions[0].DeletedVM != "" {
+		t.Fatalf("actions = %+v", actions)
+	}
+	// A second ready node is still a duplicate claim.
+	f.nodes.nodes = append(f.nodes.nodes, nomad.NodeSummary{ID: "dup", Name: "linux-mac1-0", Status: "ready", NodePool: "linux", Eligible: true})
+	f.drainer.calls = nil
+	if _, err := f.r.RollCall(context.Background()); err != nil || len(f.client.deleted) != 1 {
+		t.Fatalf("two connected nodes must still delete the VM (deleted %v, %v)", f.client.deleted, err)
+	}
+}

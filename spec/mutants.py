@@ -131,6 +131,22 @@ MUTANTS = [
         "new": "",
         "test": "TestS24_ConcurrentSubmitsWithOneKeyDispatchOnce",
     },
+    {
+        "name": "a disconnected node of its name counts as the VM being registered (no retry with a token)",
+        "file": "internal/fleet/enrol.go",
+        "old": 'case n.Status == "ready" && n.Eligible:',
+        "new": 'case n.Status != "down" && n.Eligible:',
+        "test": "TestEnrol_AVMThatNeverRegistersIsRetriedWithATokenBesideAStaleNode",
+        "pkg": "./internal/fleet",
+    },
+    {
+        "name": "the roll call takes a lingering disconnected node for a second claim and deletes the rejoined VM",
+        "file": "internal/fleet/rollcall.go",
+        "old": "len(current) > 0 && len(current) < len(claimed)",
+        "new": "false",
+        "test": "TestRollCall_ADisconnectedNodeOfAPreviousBootIsDrainedButTheVMIsKept",
+        "pkg": "./internal/fleet",
+    },
 ]
 
 
@@ -153,7 +169,7 @@ def main() -> int:
                 f.write(original.replace(m["old"], m["new"]))
             try:
                 r = subprocess.run(
-                    ["go", "test", "-count=1", "-run", "^" + m["test"] + "$", "./internal/conformance"],
+                    ["go", "test", "-count=1", "-run", "^" + m["test"] + "$", m.get("pkg", "./internal/conformance")],
                     cwd=work, env=env, capture_output=True, text=True, timeout=600,
                 )
             finally:

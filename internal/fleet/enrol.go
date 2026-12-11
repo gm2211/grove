@@ -136,19 +136,22 @@ func (r *Reconciler) Enrol(ctx context.Context, state *EnrolState) error {
 	if err != nil {
 		return err
 	}
-	// A down node can be a previous VM of the same name, which the new one doesn't share an
-	// identity with, and so can one the roll call took out of service (ineligible): only a live,
-	// eligible node counts as this VM being registered. A VM whose node is draining still is, for
-	// renewing its certificate, but needs no new token.
+	// Only a ready, eligible node is this VM being registered. Any other node of its name is not:
+	// a down or disconnected one is a previous boot's (a restarted VM's Nomad client comes back
+	// with a new node ID and the old one lingers, disconnected and eligible, until Nomad marks it
+	// down), a draining one was taken out of service by the roll call, and one still initializing
+	// has not joined yet. Counting them withheld the token from a VM that needed it and left it
+	// out of Nomad for good (spec L9). A VM whose node is draining still gets its certificate
+	// renewed, but isn't retried with a fresh token while it drains: the roll call is about to
+	// rebuild it.
 	registered := map[string]bool{}
-	present := map[string]bool{}
+	draining := map[string]bool{}
 	for _, n := range nodes {
-		if n.Status == "down" {
-			continue
-		}
-		present[n.Name] = true
-		if n.Eligible {
+		switch {
+		case n.Status == "ready" && n.Eligible:
 			registered[n.Name] = true
+		case n.Status != "down" && !n.Eligible:
+			draining[n.Name] = true
 		}
 	}
 
@@ -170,15 +173,19 @@ func (r *Reconciler) Enrol(ctx context.Context, state *EnrolState) error {
 		live[vm.Name] = true
 		registryConfig, registryFP := r.registryPullConfig(pool)
 		rec, have := state.vms[vm.Name]
+		// A new boot always gets a token, whatever nodes of its name exist: its Nomad client may
+		// register under a new node ID, and a token it doesn't need is harmless (one VM, its own
+		// name and pool, introTokenTTL).
+		newBoot := !have || rec.instance != vmInstance(vm)
 		switch {
-		case !have || rec.instance != vmInstance(vm):
+		case newBoot:
 		case rec.registryFP != registryFP:
 		case now.After(rec.notAfter.Add(-nodeCertRenewBefore)):
-		case !present[vm.Name] && now.Sub(rec.at) > enrolRetryUnregistered:
+		case !registered[vm.Name] && !draining[vm.Name] && now.Sub(rec.at) > enrolRetryUnregistered:
 		default:
 			continue
 		}
-		notAfter, err := r.enrolVM(ctx, state, vm, pool, !registered[vm.Name], registryConfig, now)
+		notAfter, err := r.enrolVM(ctx, state, vm, pool, newBoot || !registered[vm.Name], registryConfig, now)
 		if err != nil {
 			errs = append(errs, &EnrolError{VM: vm.Name, Pool: pool, Err: err})
 			continue
