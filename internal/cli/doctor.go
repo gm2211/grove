@@ -15,6 +15,7 @@ import (
 
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/install"
+	"github.com/gm2211/grove/internal/tui"
 )
 
 // doctorTimeout bounds the checks, in addition to each individual HTTP check's own 3s budget,
@@ -63,19 +64,19 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		}
 		return doctorFixRoot(cmd.Context(), out)
 	}
+	in := bufio.NewReader(cmd.InOrStdin())
+	pr := doctorPrompts(in, out)
 	if doctorFixFlag {
-		in := bufio.NewReader(cmd.InOrStdin())
 		if err := doctorFix(cmd.Context(), in, out); err != nil {
 			return err
 		}
 		fmt.Fprintln(out)
 		results, err := printDoctor(cmd.Context(), out)
 		if _, person := splitFailures(results); err != nil && len(person) > 0 && stdinIsTerminal() {
-			return walkThrough(cmd.Context(), in, out, person)
+			return walkThrough(cmd.Context(), pr, person)
 		}
 		return err
 	}
-	in := bufio.NewReader(cmd.InOrStdin())
 	results, err := printDoctor(cmd.Context(), out)
 	if err == nil {
 		return nil
@@ -92,7 +93,8 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if len(auto) > 0 {
-		if !askYes(in, out, fmt.Sprintf("\ngrove can fix %s by itself. Fix now? [Y/n] ", failureNames(auto))) {
+		fmt.Fprintln(out)
+		if yes, aerr := pr.Confirm(fmt.Sprintf("grove can fix %s by itself. Fix now?", failureNames(auto)), true); aerr != nil || !yes {
 			return err
 		}
 		if ferr := doctorFix(cmd.Context(), in, out); ferr != nil {
@@ -107,7 +109,17 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	if len(person) == 0 {
 		return err
 	}
-	return walkThrough(cmd.Context(), in, out, person)
+	return walkThrough(cmd.Context(), pr, person)
+}
+
+// doctorPrompts builds the prompter (a seam: tests force plain prompts). in is the one buffered
+// stdin every prompt shares.
+var doctorPrompts = func(in *bufio.Reader, out io.Writer) *tui.Prompter {
+	pr := tui.Prompts(os.Stdin, out)
+	if !pr.Styled {
+		pr.In = in
+	}
+	return pr
 }
 
 // splitFailures sorts the failed checks into those `grove doctor --fix` repairs by itself and
@@ -176,32 +188,28 @@ func printDoctor(ctx context.Context, out io.Writer) ([]install.CheckResult, err
 			nameWidth = len(r.Name)
 		}
 	}
+	p := tui.For(out)
 	allOK := true
 	for _, r := range results {
-		mark := "✓"
-		if r.OK && r.Warn {
-			mark = "!"
-		}
 		if !r.OK {
-			mark = "✗"
 			allOK = false
 		}
-		fmt.Fprintf(out, "%s  %-*s  %s\n", mark, nameWidth, r.Name, r.Detail)
-		if !r.OK && r.Remediation != "" && (!r.Person || !stdinIsTerminal()) {
-			fmt.Fprintf(out, "   %-*s  -> %s\n", nameWidth, "", r.Remediation)
+		name := fmt.Sprintf("%-*s", nameWidth, r.Name)
+		detail := r.Detail
+		if r.OK && !r.Warn {
+			detail = p.Muted(detail)
+		} else if !r.OK {
+			name = p.Color(tui.ToneBad, name)
+		}
+		fmt.Fprintf(out, "%s  %s  %s\n", p.Mark(r.OK, r.Warn), name, detail)
+		if !r.OK && r.Remediation != "" && !stdinIsTerminal() {
+			fmt.Fprintf(out, "   %-*s  %s\n", nameWidth, "", p.Muted("-> "+r.Remediation))
 		}
 	}
 	if !allOK {
 		return results, fmt.Errorf("one or more checks failed")
 	}
 	return results, nil
-}
-
-func askYes(in io.Reader, out io.Writer, prompt string) bool {
-	fmt.Fprint(out, prompt)
-	line := readLine(in)
-	a := strings.ToLower(strings.TrimSpace(line))
-	return a == "" || a == "y" || a == "yes"
 }
 
 // doctorUpdatedEnv marks a doctor --fix that already updated grove and re-ran itself.
