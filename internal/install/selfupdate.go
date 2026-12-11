@@ -73,11 +73,29 @@ func NewerVersion(candidate, current string) bool {
 	return false
 }
 
+// ErrHomebrew is what SelfUpdatable wraps for a binary that is Homebrew's to upgrade.
+var ErrHomebrew = errors.New("Homebrew's")
+
+// InHomebrewCellar reports whether exe (symlinks resolved) is a file of an installed Homebrew
+// formula: <prefix>/Cellar/<formula>/<version>/…. Homebrew installs every formula there and links
+// it from <prefix>/bin, so a resolved path says it reliably. A path that merely has "homebrew" in
+// it (a user named homebrew, a copy someone put under /opt/homebrew by hand) is not Homebrew's.
+func InHomebrewCellar(exe string) bool {
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(exe)), "/")
+	for i, part := range parts {
+		// Cellar, formula, version and at least the file itself.
+		if part == "Cellar" && i > 0 && len(parts)-i >= 4 {
+			return true
+		}
+	}
+	return false
+}
+
 // SelfUpdatable says why the grove binary at exe (symlinks resolved) can't be replaced by this
-// user, or returns nil.
+// user, or returns nil. A Homebrew binary's error wraps ErrHomebrew.
 func SelfUpdatable(exe string) error {
-	if strings.Contains(exe, "/Cellar/") || strings.Contains(exe, "/homebrew/") || strings.Contains(exe, "/linuxbrew/") {
-		return fmt.Errorf("%s is Homebrew's; upgrade it with `brew upgrade grove`", exe)
+	if InHomebrewCellar(exe) {
+		return fmt.Errorf("%s is %w; upgrade it with `brew upgrade grove`", exe, ErrHomebrew)
 	}
 	info, err := os.Lstat(exe)
 	if err != nil {

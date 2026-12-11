@@ -565,6 +565,11 @@ grove registry pull disable     # wipes it from the control plane and, next tick
 
 - The token comes from stdin or `$GROVE_REGISTRY_TOKEN`, never an argument. `--repo owner/name`
   (repeatable, `owner/*` allowed) is required and `--registry` defaults to `ghcr.io`.
+- **What the token can read.** GHCR takes only classic tokens, and a classic `read:packages`
+  token reads every package its account can, not only the repositories `--repo` names: the scope
+  limits which VMs grove gives it to and which images grove asks for, not the token. To limit the
+  token itself, make it on a GitHub account that can read only those packages (a machine account
+  invited to just them), and give it an expiry.
 - Applying it: within one fleet tick, `grove serve` writes `/etc/grove/registry/config.json`
   (root:root, 0600, in a 0700 directory) into each running Linux VM, over Orchard exec with the
   secret on stdin only. A VM gets the login only if its pool's `runnerImage` or `environments.allow`
@@ -765,10 +770,17 @@ credential that reads it is kept narrower than the operator token:
   address (and Tailscale node name) asking, `GET /api/v1/join/pending` marks the request
   `replacesWorker`, and the panel shows the command instead of the button. If it really is that
   Mac (its tailnet address changed, or it is a replacement machine with the same host name),
-  check the address and run `grove join approve CODE --replace`. Running `grove setup` again on
-  the same Mac needs no override: its request comes from the address its credential is bound
-  to. When Orchard can't be listed the approval is refused the same way (502) unless
-  `--replace` is given.
+  check the address and run `grove join approve CODE --replace`. When Orchard can't be listed
+  the approval is refused the same way (502) unless `--replace` is given.
+- **Nor from the worker's own address while it runs.** A request from the address a worker's
+  credential is bound to says which machine asks, not who on it: the worker's user, another
+  user's process on that Mac, or a VM behind its address on a host with no firewall. So while
+  that worker's broker has polled in the last 5 minutes, such a request is refused the same way
+  (409, `replaceReason: "live-worker"` in `GET /api/v1/join/pending`, the command instead of the
+  button). If you ran `grove setup` on that working Mac yourself just now, approve it with
+  `--replace`. A Mac whose worker has been stopped for 5 minutes, or that is new, re-joins with
+  a plain approval. The poll times are in memory, so for the first 30 seconds after `grove
+  serve` restarts a running worker is not yet known to be running.
 
 **After upgrading from a grove without bindings.** Existing broker credentials have no binding.
 They keep working from any address, and the server logs once per credential, per start:

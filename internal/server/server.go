@@ -97,6 +97,8 @@ type Server struct {
 	// workerGroves holds each worker's reported grove version and pending update request
 	// (handlers_update.go). Memory only.
 	workerGroves *workerGroves
+	// brokerPolls is when each worker's bound broker credential last polled (joinReplaces).
+	brokerPolls *brokerPolls
 	// token is the operator token in force: Options.Token at start, then whatever
 	// SetOperatorToken last set (`grove token rotate`, picked up on SIGHUP).
 	token atomic.Pointer[string]
@@ -153,6 +155,7 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.C
 		workerHosts:     &workerHosts{},
 		keychainUnlocks: &keychainUnlocks{},
 		workerGroves:    &workerGroves{},
+		brokerPolls:     &brokerPolls{},
 	}
 	s.token.Store(&opts.Token)
 	s.handler = s.routes()

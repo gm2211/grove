@@ -51,7 +51,9 @@ func init() {
 		Long: "Arms (or rotates) the credential. The token is read from $GROVE_REGISTRY_TOKEN, or else\n" +
 			"from stdin, never from an argument. On a Mac:\n\n" +
 			"  pbpaste | grove registry pull enable --user <github-login> --repo <owner/name>\n\n" +
-			"For GHCR use a classic personal access token with only the read:packages scope.",
+			"For GHCR use a classic personal access token with only the read:packages scope (GHCR takes\n" +
+			"no fine-grained token). Such a token reads every package its account can, whatever --repo\n" +
+			"names: to limit it, make it on an account that can read only those packages.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			token, err := readRegistryToken(os.Getenv("GROVE_REGISTRY_TOKEN"), cmd.InOrStdin(), stdinIsTerminal())

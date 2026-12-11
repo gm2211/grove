@@ -155,40 +155,87 @@ func (s *Server) handleCreateJoinRequest(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusCreated, out)
 }
 
-// joinReplaces reports whether approving a join named name from the machine at ip (Tailscale
-// node id node, "" when unknown) would hand that machine the place of a worker that already
-// exists: Orchard lists a worker by that name, or a live broker credential carries it, and none
-// of those credentials is bound to this machine. Running `grove setup` again on the same Mac is
-// not that: its credential is bound to the address (and node) asking. A worker that enrolled
-// before credentials were bound has nothing to compare with, so it counts until it has joined
-// once more. When Orchard can't be listed the answer is yes: an approval must not go ahead on
-// the guess that the name is free.
-func (s *Server) joinReplaces(ctx context.Context, name, ip, node string) (bool, error) {
+// Why approving a join needs `grove join approve CODE --replace`.
+const (
+	// joinReplaceOtherMachine: a worker by this name exists and its broker credential is not
+	// bound to the machine asking.
+	joinReplaceOtherMachine = "other-machine"
+	// joinReplaceLiveWorker: the request comes from the worker's own address while that worker's
+	// broker is running there. The address says which machine asks, not who on it: the worker's
+	// user running `grove setup` again, a process of another user on that Mac, or a VM behind its
+	// NAT on a host with no firewall.
+	joinReplaceLiveWorker = "live-worker"
+)
+
+// brokerLiveWindow is how recently a worker's bound broker credential must have polled for the
+// worker to count as running. A broker polls every 30 s.
+const brokerLiveWindow = 5 * time.Minute
+
+// brokerPolls remembers when each worker's bound broker credential last read its entries, in
+// memory: after a control-plane restart the next poll (30 s) fills it again.
+type brokerPolls struct {
+	mu sync.Mutex
+	m  map[string]time.Time
+}
+
+func (b *brokerPolls) record(worker string, at time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.m == nil {
+		b.m = map[string]time.Time{}
+	}
+	b.m[worker] = at
+}
+
+func (b *brokerPolls) last(worker string) time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.m[worker]
+}
+
+// joinReplaces reports why approving a join named name from the machine at ip (Tailscale node id
+// node, "" when unknown) would hand the asker the place of a worker that already exists, or "".
+//
+// From another machine (joinReplaceOtherMachine): Orchard lists a worker by that name, or a live
+// broker credential carries it, and none of those credentials is bound to this machine. A worker
+// that enrolled before credentials were bound has nothing to compare with, so it counts until it
+// has joined once more. When Orchard can't be listed the answer is this too: an approval must not
+// go ahead on the guess that the name is free.
+//
+// From the worker's own address (joinReplaceLiveWorker): a credential is bound to this machine
+// and polled within brokerLiveWindow. The address alone doesn't say the worker's own user is
+// asking, and whoever is approved is handed that worker's broker credential. With no recent poll
+// (a Mac being set up again after its worker stopped) the same machine re-joins with one click;
+// `grove setup` run again on a working Mac needs --replace.
+func (s *Server) joinReplaces(ctx context.Context, name, ip, node string) (string, error) {
 	var bindings []Binding
 	if s.opts.AccessStore != nil {
 		bindings = s.opts.AccessStore.BrokerBindings(name)
 	}
 	for _, b := range bindings {
 		if b.Matches(ip, node) {
-			return false, nil
+			if last := s.brokerPolls.last(name); !last.IsZero() && time.Since(last) < brokerLiveWindow {
+				return joinReplaceLiveWorker, nil
+			}
+			return "", nil
 		}
 	}
 	if len(bindings) > 0 {
-		return true, nil
+		return joinReplaceOtherMachine, nil
 	}
 	if s.orchard == nil {
-		return false, nil
+		return "", nil
 	}
 	workers, err := s.orchard.ListWorkers(ctx)
 	if err != nil {
-		return true, err
+		return joinReplaceOtherMachine, err
 	}
 	for _, worker := range workers {
 		if worker.Name == name {
-			return true, nil
+			return joinReplaceOtherMachine, nil
 		}
 	}
-	return false, nil
+	return "", nil
 }
 
 func (s *Server) handlePollJoinRequest(w http.ResponseWriter, r *http.Request) {
@@ -316,7 +363,7 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 	if id, ok := s.identifyPeer(r.Context(), source); ok {
 		bind.Node, nodeName = id.StableID, id.Node
 	}
-	if replaces, err := s.joinReplaces(r.Context(), name, bind.IP, bind.Node); replaces && r.URL.Query().Get("replace") != "true" {
+	if why, err := s.joinReplaces(r.Context(), name, bind.IP, bind.Node); why != "" && r.URL.Query().Get("replace") != "true" {
 		from := source
 		if nodeName != "" {
 			from += " (" + nodeName + ")"
@@ -324,6 +371,11 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			s.log.Warn("join: cannot list Orchard workers to check the name is free; refusing without replace", "name", name, "err", err)
 			http.Error(w, fmt.Sprintf("cannot check whether worker %q already exists (Orchard is unreachable). Retry, or approve with `grove join approve %s --replace` if you are sure the request from %s is that Mac", name, code, from), http.StatusBadGateway)
+			return
+		}
+		if why == joinReplaceLiveWorker {
+			s.log.Warn("join: refusing to approve a request under a running worker's name from that worker's own address", "name", name, "from", from)
+			http.Error(w, fmt.Sprintf("worker %q is running: its broker read its entries within the last %s from %s, and this request comes from that same address. The address says which machine asks, not who on it: `grove setup` run again by the worker's user, another process on that Mac, or a VM behind its address. Approving hands the asker that worker's name and its jobs' credentials. If you ran `grove setup` on that Mac just now, approve with `grove join approve %s --replace`", name, brokerLiveWindow, from, code), http.StatusConflict)
 			return
 		}
 		s.log.Warn("join: refusing to approve a request for an existing worker's name from a machine its broker credential is not bound to", "name", name, "from", from)
@@ -417,9 +469,11 @@ type pendingJoin struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// BrokerOnly marks a request for a broker credential alone (the control plane's own worker).
 	BrokerOnly bool `json:"brokerOnly,omitempty"`
-	// ReplacesWorker says a worker by this name already exists and its broker credential is not
-	// bound to the machine asking, so approving needs `grove join approve CODE --replace`.
-	ReplacesWorker bool `json:"replacesWorker,omitempty"`
+	// ReplacesWorker says approving needs `grove join approve CODE --replace`, and ReplaceReason
+	// why: "other-machine" (a worker by this name exists and its broker credential is not bound to
+	// the machine asking) or "live-worker" (it is, and that worker's broker is running there).
+	ReplacesWorker bool   `json:"replacesWorker,omitempty"`
+	ReplaceReason  string `json:"replaceReason,omitempty"`
 }
 
 // handleListPendingJoins lists the Macs currently waiting for approval, oldest first, so an
@@ -447,7 +501,8 @@ func (s *Server) handleListPendingJoins(w http.ResponseWriter, r *http.Request) 
 			out[i].Node, node = id.Node, id.StableID
 		}
 		// An Orchard that can't be listed also needs --replace at approval; say so here too.
-		out[i].ReplacesWorker, _ = s.joinReplaces(r.Context(), out[i].Name, out[i].TailnetIP, node)
+		out[i].ReplaceReason, _ = s.joinReplaces(r.Context(), out[i].Name, out[i].TailnetIP, node)
+		out[i].ReplacesWorker = out[i].ReplaceReason != ""
 	}
 	// Map iteration is random, so sort: every pending request has the same TTL, which makes
 	// expiry order arrival order, and a list that reorders itself under a 5s poll is unusable.
