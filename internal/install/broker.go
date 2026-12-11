@@ -18,12 +18,17 @@ import (
 // brokerLabel is the LaunchDaemon that runs a worker's credential broker (`grove broker`).
 const brokerLabel = "com.grove.broker"
 
-// groveExecutable is the grove binary the broker's LaunchDaemon runs: grove on PATH (a Homebrew
-// symlink, which keeps working across upgrades), or else the binary running the install.
-// Options.GroveBin, when set, wins: `grove setup --user` names the same binary on both sides.
+// groveExecutable is the grove binary the broker's LaunchDaemon runs: this user's own copy
+// (UserGroveBin, which grove keeps current itself, once a self-update has put it there), else
+// grove on PATH (a Homebrew symlink, which keeps working across upgrades), or else the binary
+// running the install. Options.GroveBin, when set, wins: `grove setup --user` names the same
+// binary on both sides.
 func groveExecutable(opts Options) string {
 	if opts.GroveBin != "" {
 		return opts.GroveBin
+	}
+	if own := UserGroveBin(opts); userOwnedRegularFile(own, opts.workerUID()) {
+		return own
 	}
 	if p, err := opts.lookPath()("grove"); err == nil {
 		if abs, aerr := filepath.Abs(p); aerr == nil {

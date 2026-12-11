@@ -107,6 +107,9 @@ function makeWorkers(): FleetEntry[] {
         : {}),
       capacity: { cpu: h.cores, memoryMiB: h.memGB * 1024, vmSlots: h.vmSlots },
       running: h.online ? h.vms.length : 0,
+      grove: h.online
+        ? { version: h.host === "mac-studio-1" ? "0.1.75" : "0.1.74", updateMode: "auto", reportedAt: new Date(NOW).toISOString() }
+        : undefined,
       labels: {},
       raw: {},
     };
@@ -172,7 +175,7 @@ export const state: { fleet: FleetResponse } = {
       ? [{ kind: "needs-unlock", vm: mac.name, pool: "macos", worker: mac.host, restarts: 10,
           detail: `the worker user on ${mac.host} has no login session (macOS guests need its unlocked login keychain)` }]
       : [];
-    return { workers, vms, nodes, problems };
+    return { workers, vms, nodes, problems, controlPlane: { version: "0.1.75", updateMode: "auto" } };
   })(),
 };
 
@@ -351,6 +354,15 @@ export function resumeWorker(name: string): void {
     w.status = "online";
     w.pauseReasons = [];
   }
+}
+
+export function updateWorker(name: string): void {
+  const w = state.fleet.workers.find((w) => w.name === name);
+  if (w) w.grove = { ...(w.grove ?? {}), updateRequested: true, requestedAt: new Date().toISOString() };
+}
+
+export function updateFleet(): void {
+  for (const w of state.fleet.workers) updateWorker(w.name);
 }
 
 export function unlockKeychain(worker: string): void {

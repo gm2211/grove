@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // grove updates itself where its binary is this user's own file (a release tarball copied in
@@ -94,6 +95,48 @@ func SelfUpdatable(exe string) error {
 	return nil
 }
 
+// UserGroveBin is where grove keeps a copy of itself that this user owns, ~/.local/bin/grove: the
+// copy a self-update installs when the running grove is Homebrew's and this user can't upgrade
+// Homebrew (a worker user like argos, with the brew prefix owned by an admin). Once it exists, the
+// worker's daemons or agents are rendered to run it (groveExecutable), so later updates replace it
+// in place.
+func UserGroveBin(opts Options) string {
+	return filepath.Join(opts.homeDir(), ".local", "bin", "grove")
+}
+
+// userOwnedRegularFile reports whether path is a regular file (not a link) owned by uid.
+func userOwnedRegularFile(path string, uid int) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == uid
+}
+
+// HomebrewTakeoverTarget says whether a Homebrew grove's update can go to UserGroveBin instead:
+// the directory can be made and written by this user, and anything already there is this user's
+// own regular file.
+func HomebrewTakeoverTarget(opts Options) (string, error) {
+	dest := UserGroveBin(opts)
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return "", fmt.Errorf("make %s: %w", filepath.Dir(dest), err)
+	}
+	if _, err := os.Lstat(dest); err == nil {
+		if !userOwnedRegularFile(dest, os.Getuid()) {
+			return "", fmt.Errorf("%s exists and is not this user's own regular file", dest)
+		}
+		return dest, SelfUpdatable(dest)
+	}
+	probe, err := os.CreateTemp(filepath.Dir(dest), ".grove-update-probe-")
+	if err != nil {
+		return "", fmt.Errorf("%s: its directory is not writable by this user", dest)
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+	return dest, nil
+}
+
 // InstalledGroveVersion asks the binary at exe for its version ("X.Y.Z", as `grove --version`
 // prints it).
 func InstalledGroveVersion(ctx context.Context, r Runner, exe string) (string, error) {
@@ -113,7 +156,9 @@ func InstalledGroveVersion(ctx context.Context, r Runner, exe string) (string, e
 // build provenance attestation showing grove's release workflow built it from main
 // (fetchReleaseAsset), and the extracted binary reports target as its version. The replaced binary is kept as <exe>.<its version>.bak.
 func SelfUpdate(ctx context.Context, r Runner, opts Options, exe, target string, out io.Writer) error {
-	if err := SelfUpdatable(exe); err != nil {
+	if _, err := os.Lstat(exe); errors.Is(err, os.ErrNotExist) && exe == UserGroveBin(opts) {
+		// A first install of this user's own copy (HomebrewTakeoverTarget checked the directory).
+	} else if err := SelfUpdatable(exe); err != nil {
 		return err
 	}
 	want := strings.TrimPrefix(target, "v")

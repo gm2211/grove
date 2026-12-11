@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Job } from "../api/types";
+import type { GroveReport, Job, WorkerGrove } from "../api/types";
 import { TONES, toneOf, type Tone } from "./StatusPill";
 import { ConfirmButton } from "./ConfirmButton";
 import { LogLines, useJobLog } from "./LogViewer";
@@ -13,8 +13,8 @@ import type { Selection } from "../pages/Map";
 /** The right-hand column: whatever is selected, what it is doing, and what you can do to it. */
 export function MapDetail({ model, sel }: { model: FleetModel; sel: Selection }) {
   if (sel.job) return <JobDetail job={sel.job} vm={sel.vm} />;
-  if (sel.vm && sel.worker) return <VMDetail v={sel.vm} worker={sel.worker} />;
-  if (sel.worker) return <WorkerDetail w={sel.worker} />;
+  if (sel.vm && sel.worker) return <VMDetail v={sel.vm} worker={sel.worker} cp={model.controlPlane} />;
+  if (sel.worker) return <WorkerDetail w={sel.worker} cp={model.controlPlane} />;
   return <Nothing model={model} />;
 }
 
@@ -91,7 +91,7 @@ function Stages({ label, rows }: { label: string; rows: StageRow[] }) {
   );
 }
 
-function WorkerDetail({ w }: { w: WorkerView }) {
+function WorkerDetail({ w, cp }: { w: WorkerView; cp?: GroveReport }) {
   const qc = useQueryClient();
   const principal = usePrincipal();
   const operator = principal?.scopes.includes("operator") ?? false;
@@ -164,12 +164,47 @@ function WorkerDetail({ w }: { w: WorkerView }) {
           </button>
         )}
       </div>
+      <WorkerGrove w={w} cp={cp} operator={operator} />
       {err && <span className="mono text-[11px] text-[#eda3a3]">{String(err)}</span>}
     </div>
   );
 }
 
-function VMDetail({ v, worker }: { v: VMView; worker: WorkerView }) {
+/** The worker's grove version, and an operator's button to update it from here (no SSH). */
+function WorkerGrove({ w, cp, operator }: { w: WorkerView; cp?: GroveReport; operator: boolean }) {
+  const qc = useQueryClient();
+  const update = useMutation({ mutationFn: () => api.updateWorker(w.name), onSuccess: () => qc.invalidateQueries({ queryKey: ["fleet"] }) });
+  if (!w.worker) return null;
+  const grove = w.worker.grove;
+  const behind = !!grove?.version && !!cp?.version && olderVersion(grove.version, cp.version);
+  const canUpdate = operator && grove?.updateMode !== "dev" && grove?.updateMode !== "unwritable";
+  return (
+    <div className="flex flex-col gap-2">
+      <Facts rows={[[`grove on ${w.name}`, groveFact(grove, behind)]]} />
+      {canUpdate && (
+        <div className="flex flex-wrap gap-2">
+          <button className={behind ? "act act-rec" : "act"} disabled={update.isPending || grove?.updateRequested} onClick={() => update.mutate()}>
+            {update.isPending ? "asking…" : grove?.updateRequested ? "Update asked" : "Update grove"}
+          </button>
+        </div>
+      )}
+      {grove?.updateRequested && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">
+          {w.name} installs the latest verified release on its next poll, once no job is running there, then restarts.
+        </span>
+      )}
+      {grove?.updateMode === "homebrew" && !grove.updateRequested && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">
+          {w.name} runs Homebrew's grove, so it doesn't update by itself. Update grove installs a verified copy its worker user owns
+          and switches the worker to it; after that it keeps itself current.
+        </span>
+      )}
+      {update.error && <span className="mono text-[11px] text-[#eda3a3]">{String(update.error)}</span>}
+    </div>
+  );
+}
+
+function VMDetail({ v, worker, cp }: { v: VMView; worker: WorkerView; cp?: GroveReport }) {
   const qc = useQueryClient();
   const principal = usePrincipal();
   const operator = principal?.scopes.includes("operator") ?? false;
@@ -219,6 +254,7 @@ function VMDetail({ v, worker }: { v: VMView; worker: WorkerView }) {
         </div>
       )}
       {recycle.error && <span className="mono text-[11px] text-[#eda3a3]">{String(recycle.error)}</span>}
+      <WorkerGrove w={worker} cp={cp} operator={operator} />
     </div>
   );
 }
@@ -313,7 +349,44 @@ function JobDetail({ job, vm }: { job: Job; vm?: VMView }) {
   );
 }
 
+/** a < b, for release versions "X.Y.Z" (a leading "v" ignored). Anything else is never older. */
+export function olderVersion(a: string, b: string): boolean {
+  const parse = (v: string) => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v.trim());
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+  };
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+
+/** One line: the version, whether it trails the control plane, and what its update is doing. */
+export function groveFact(g: GroveReport | WorkerGrove | undefined, behind = false): string {
+  if (!g?.version) return (g as WorkerGrove | undefined)?.updateRequested ? "not reported · update asked" : "not reported";
+  const notes: string[] = [];
+  const wg = g as WorkerGrove;
+  if (wg.updateRequested && g.updateState === "waiting-for-jobs") notes.push("update waits for its jobs");
+  else if (wg.updateRequested) notes.push("update asked");
+  else if (g.updateState === "updating") notes.push("updating");
+  else if (g.updateState === "restarting") notes.push("restarting onto update");
+  else if (g.updateState === "failed") notes.push(`update failed: ${g.updateError ?? "?"}`);
+  else if (behind) notes.push("behind the control plane");
+  if (g.updateMode === "homebrew") notes.push("Homebrew");
+  if (g.updateMode === "manual") notes.push("auto-update off");
+  return [g.version, ...notes].join(" · ");
+}
+
 function Nothing({ model }: { model: FleetModel }) {
+  const qc = useQueryClient();
+  const principal = usePrincipal();
+  const operator = principal?.scopes.includes("operator") ?? false;
+  const updateAll = useMutation({ mutationFn: api.updateFleet, onSuccess: () => qc.invalidateQueries({ queryKey: ["fleet"] }) });
+  const cp = model.controlPlane;
+  const behind = cp?.version
+    ? model.workers.filter((w) => w.worker?.grove?.version && olderVersion(w.worker.grove.version, cp.version!)).length
+    : 0;
   const online = model.workers.filter((w) => workerStatus(w) === "online").length;
   const slots = model.workers.reduce((n, w) => n + w.slots, 0);
   const used = model.workers.reduce((n, w) => n + w.used, 0);
@@ -332,8 +405,23 @@ function Nothing({ model }: { model: FleetModel }) {
           ["vm slots", `${used} of ${slots} in use`],
           ["running", model.runningJobs],
           ["queued", model.queue.length],
+          ["grove", cp ? groveFact(cp) : "—"],
+          ...(behind ? ([["behind", `${behind} worker${behind === 1 ? "" : "s"} on an older grove`]] as [string, string][]) : []),
         ]}
       />
+      {operator && (
+        <div className="flex flex-wrap gap-2">
+          <button className={behind ? "act act-rec" : "act"} disabled={updateAll.isPending} onClick={() => updateAll.mutate()}>
+            {updateAll.isPending ? "asking…" : "Update grove everywhere"}
+          </button>
+        </div>
+      )}
+      {updateAll.isSuccess && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">
+          Asked every Mac and the control plane. Each installs the latest verified release once no job is running on it.
+        </span>
+      )}
+      {updateAll.error && <span className="mono text-[11px] text-[#eda3a3]">{String(updateAll.error)}</span>}
     </div>
   );
 }

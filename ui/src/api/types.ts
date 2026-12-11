@@ -101,7 +101,29 @@ export interface FleetEntry {
   snoozedUntil?: string;
   snoozeMode?: string;
   pauseReasons?: string[];
+  /** Worker entries only: the grove its broker last reported, and any update asked of it. */
+  grove?: WorkerGrove;
   raw?: Record<string, unknown>;
+}
+
+/**
+ * What a grove process says about itself (its broker's sync for a worker, `grove serve` for the
+ * control plane). updateMode: "auto" | "manual" | "homebrew" | "unwritable" | "dev";
+ * updateState: "" | "waiting-for-jobs" | "updating" | "up-to-date" | "restarting" | "failed".
+ */
+export interface GroveReport {
+  version?: string;
+  updateMode?: string;
+  updateState?: string;
+  updateError?: string;
+  checkedAt?: string;
+}
+
+export interface WorkerGrove extends GroveReport {
+  /** Absent: the worker never reported (an older grove, or its broker isn't running). */
+  reportedAt?: string;
+  updateRequested?: boolean;
+  requestedAt?: string;
 }
 
 /** A VM that can't take jobs, and why (GET /fleet `problems`, grove's fleet.Problems). */
@@ -122,6 +144,8 @@ export interface FleetResponse {
   nodes: FleetEntry[];
   /** Absent from an older control plane. */
   problems?: FleetProblem[];
+  /** The control plane's own grove. Absent from an older control plane. */
+  controlPlane?: GroveReport;
 }
 
 export interface HealthResponse {

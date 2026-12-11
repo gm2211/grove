@@ -81,7 +81,7 @@ func requiredScope(r *http.Request) string {
 	// the control plane is currently willing to clone privately. /registry/ likewise: it names
 	// the registry login and the repositories it covers.
 	if path == "/access" || strings.HasPrefix(path, "/access/") || path == "/secrets" || strings.HasPrefix(path, "/secrets/") || strings.HasPrefix(path, "/join/approve/") ||
-		path == "/join/pending" ||
+		path == "/join/pending" || path == "/fleet/update" ||
 		strings.HasPrefix(path, "/vms/") || strings.HasPrefix(path, "/workers/") ||
 		strings.HasPrefix(path, "/github/") || strings.HasPrefix(path, "/registry/") {
 		return ScopeOperator

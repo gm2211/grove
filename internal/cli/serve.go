@@ -187,8 +187,9 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 	}()
 
+	selfUpdate := newSelfUpdateState()
 	serverOpts := server.Options{
-		Token: cfg.Server.Token, Version: Version,
+		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate,
 		ControllerURL: cfg.Orchard.URL, ServerURL: cfg.Server.URL,
 		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore,
 	}
@@ -258,7 +259,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 		return true
 	}
-	go runAutoUpdate(ctx, "serve", idle, restartSelf)
+	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false)
 	// The controller reload pauses scheduling for seconds, so it waits for idle too.
 	go runControllerHeal(ctx, filepath.Dir(cfgPath), oc, idle)
 

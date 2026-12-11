@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -35,7 +36,7 @@ var workerLsCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tARCH\tRUNTIME\tONLINE\tPAUSED\tSNOOZED\tLAST SEEN")
+		fmt.Fprintln(w, "NAME\tARCH\tRUNTIME\tONLINE\tPAUSED\tSNOOZED\tLAST SEEN\tGROVE")
 
 		// The control plane's /fleet knows about snoozes; Orchard alone does not. A device with a
 		// server URL goes through the API, and only falls back to Orchard (with a warning) when it
@@ -66,7 +67,7 @@ var workerLsCmd = &cobra.Command{
 			if !wk.LastSeen.IsZero() {
 				lastSeen = time.Since(wk.LastSeen).Round(time.Second).String() + " ago"
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\n", wk.Name, wk.Arch, wk.Runtime, !wk.Offline, wk.SchedulingPaused, "?", lastSeen)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\t%s\n", wk.Name, wk.Arch, wk.Runtime, !wk.Offline, wk.SchedulingPaused, "?", lastSeen, "?")
 		}
 		return w.Flush()
 	},
@@ -95,8 +96,37 @@ func writeWorkerRows(w io.Writer, workers []server.FleetEntry, now time.Time) {
 		if !raw.LastSeen.IsZero() {
 			lastSeen = now.Sub(raw.LastSeen).Round(time.Second).String() + " ago"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\n", e.Name, e.Arch, raw.Runtime, e.Online, e.Cordoned, snoozedColumn(e.SnoozedUntil), lastSeen)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\t%s\n", e.Name, e.Arch, raw.Runtime, e.Online, e.Cordoned, snoozedColumn(e.SnoozedUntil), lastSeen, groveColumn(e.Grove))
 	}
+}
+
+// groveColumn is a worker's grove version and, when there is one, what its update is doing.
+func groveColumn(g *server.WorkerGrove) string {
+	if g == nil || g.Version == "" {
+		if g != nil && g.UpdateRequested {
+			return "? (update asked)"
+		}
+		return "?"
+	}
+	out := g.Version
+	var notes []string
+	switch {
+	case g.UpdateRequested && g.UpdateState == server.UpdateStateWaiting:
+		notes = append(notes, "update waits for its jobs")
+	case g.UpdateRequested:
+		notes = append(notes, "update asked")
+	case g.UpdateState == server.UpdateStateFailed:
+		notes = append(notes, "update failed: "+g.UpdateError)
+	case g.UpdateState == server.UpdateStateRestart:
+		notes = append(notes, "restarting onto the update")
+	}
+	if g.UpdateMode == server.UpdateModeHomebrew {
+		notes = append(notes, "Homebrew")
+	}
+	if len(notes) > 0 {
+		out += " (" + strings.Join(notes, "; ") + ")"
+	}
+	return out
 }
 
 func snoozedColumn(until *time.Time) string {

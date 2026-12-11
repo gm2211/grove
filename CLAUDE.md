@@ -393,6 +393,12 @@ provenance check, and a failure to fetch or verify it means no update, never an 
 Orchard binary a worker downloads goes through the same `fetchReleaseAsset`. Never while a job is pending or running (a restart drops in-memory credential
 entries); never through sudo or into a path this user doesn't own (Homebrew's is left to brew);
 never a development build. Never tell the operator to upgrade a machine by hand when this covers it.
+An operator can ask a worker to update now (`POST /workers/{name}/update`, `/fleet/update`,
+`internal/server/handlers_update.go`): the request rides the broker's existing poll (spec S5, no new
+route), names no version and carries no code, so it only makes the worker do its own verified
+update sooner. A Homebrew grove its user can't upgrade goes to `install.UserGroveBin`, which
+`groveExecutable` then prefers. Keep it that way: never let the control plane choose a version, URL
+or binary for a worker.
 
 ## Image holds — a pool never goes down for a bad image
 

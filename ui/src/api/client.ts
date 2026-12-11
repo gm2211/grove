@@ -110,6 +110,27 @@ export const api = {
     });
   },
 
+  /**
+   * Asks a worker to update grove: its broker picks the request up on its next poll and installs
+   * the latest verified release once no job runs there. The control plane names no version.
+   */
+  async updateWorker(name: string): Promise<void> {
+    if (isMock) {
+      mock.updateWorker(name);
+      return delay(undefined);
+    }
+    await request<unknown>(`/api/v1/workers/${encodeURIComponent(name)}/update`, { method: "POST" });
+  },
+
+  /** Asks every worker, and the control plane itself, to update grove. */
+  async updateFleet(): Promise<void> {
+    if (isMock) {
+      mock.updateFleet();
+      return delay(undefined);
+    }
+    await request<unknown>("/api/v1/fleet/update", { method: "POST" });
+  },
+
   async pauseWorker(name: string): Promise<void> {
     if (isMock) {
       mock.pauseWorker(name);

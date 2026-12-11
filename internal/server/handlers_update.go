@@ -1,0 +1,314 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Updating grove on the fleet's Macs from the control plane, with no SSH.
+//
+// Every worker's credential broker already polls GET /broker/entries every 30 seconds with its
+// own bound credential. On that poll it reports which grove it runs and how its self-update is
+// doing (GroveReport, as request headers), and the answer tells it when an operator asked it to
+// update (BrokerEntriesResponse.UpdateGrove). That is the whole channel: no new route for a
+// broker credential (spec S5), and nothing the control plane says chooses what gets installed.
+//
+//	POST /workers/{name}/update   operator scope: ask that worker to update now
+//	POST /fleet/update            operator scope: ask every worker and the control plane itself
+//
+// A request names no version and carries no code or URL. The worker does what its hourly
+// self-update does (internal/cli/self_update.go): look up the latest release on GitHub, install it
+// only if it is newer, matches the release's checksums.txt and its build provenance verifies
+// (internal/provenance), and restart onto it once no job is using its broker. So the most a
+// request can make a worker do is that, sooner: never a downgrade, never another build, and never
+// while a job's credentials would be dropped. The worker's GET /fleet entry shows the result.
+
+// Grove report headers, sent by a worker's broker on GET /broker/entries. They name versions,
+// states and times, never a secret.
+const (
+	GroveVersionHeader       = "Grove-Version"
+	GroveUpdateModeHeader    = "Grove-Update-Mode"
+	GroveUpdateStateHeader   = "Grove-Update-State"
+	GroveUpdateErrorHeader   = "Grove-Update-Error"
+	GroveUpdateCheckedHeader = "Grove-Update-Checked"
+)
+
+// Update modes: how a grove keeps itself current.
+const (
+	UpdateModeAuto     = "auto"       // installs new releases by itself, hourly, and on request
+	UpdateModeManual   = "manual"     // update.auto: false; installs only on request
+	UpdateModeHomebrew = "homebrew"   // Homebrew's binary: on request, the worker moves to its own copy
+	UpdateModeReadOnly = "unwritable" // this user can't replace the binary
+	UpdateModeDev      = "dev"        // a development build: never updated
+)
+
+// Update states.
+const (
+	UpdateStateIdle     = ""                 // nothing asked, nothing in flight
+	UpdateStateWaiting  = "waiting-for-jobs" // asked; a job is using the broker, so not yet
+	UpdateStateUpdating = "updating"         // downloading and verifying
+	UpdateStateCurrent  = "up-to-date"       // the last look-up found nothing newer
+	UpdateStateRestart  = "restarting"       // a newer grove is installed; restarting onto it
+	UpdateStateFailed   = "failed"           // the last attempt failed (UpdateError says why)
+)
+
+// maxReportField bounds each report header: a version, a state or a one-line error.
+const maxReportField = 300
+
+// GroveReport is what a grove process says about itself: the worker's broker on each sync, and
+// `grove serve` for the control plane.
+type GroveReport struct {
+	Version     string    `json:"version,omitempty"`
+	UpdateMode  string    `json:"updateMode,omitempty"`
+	UpdateState string    `json:"updateState,omitempty"`
+	UpdateError string    `json:"updateError,omitempty"`
+	CheckedAt   time.Time `json:"checkedAt,omitzero"`
+}
+
+// SetHeaders writes r into h as the report headers.
+func (r GroveReport) SetHeaders(h http.Header) {
+	set := func(k, v string) {
+		if v = cleanReportField(v); v != "" {
+			h.Set(k, v)
+		}
+	}
+	set(GroveVersionHeader, r.Version)
+	set(GroveUpdateModeHeader, r.UpdateMode)
+	set(GroveUpdateStateHeader, r.UpdateState)
+	set(GroveUpdateErrorHeader, r.UpdateError)
+	if !r.CheckedAt.IsZero() {
+		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
+	}
+}
+
+// ParseGroveReport reads the report headers; ok is false when there is no version (an older
+// grove, which sends none).
+func ParseGroveReport(h http.Header) (GroveReport, bool) {
+	r := GroveReport{
+		Version:     cleanReportField(h.Get(GroveVersionHeader)),
+		UpdateMode:  cleanReportField(h.Get(GroveUpdateModeHeader)),
+		UpdateState: cleanReportField(h.Get(GroveUpdateStateHeader)),
+		UpdateError: cleanReportField(h.Get(GroveUpdateErrorHeader)),
+	}
+	if t, err := time.Parse(time.RFC3339, h.Get(GroveUpdateCheckedHeader)); err == nil {
+		r.CheckedAt = t.UTC()
+	}
+	return r, r.Version != ""
+}
+
+// cleanReportField keeps one line of printable ASCII, capped: a header value, and later a line in
+// the panel, that a worker controls.
+func cleanReportField(v string) string {
+	var b strings.Builder
+	for _, c := range v {
+		if b.Len() >= maxReportField {
+			break
+		}
+		switch {
+		case c == '\n' || c == '\r' || c == '\t':
+			b.WriteByte(' ')
+		case c >= 0x20 && c < 0x7f:
+			b.WriteRune(c)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// SelfUpdater is `grove serve`'s own self-update, for the control plane's line in GET /fleet and
+// for POST /fleet/update.
+type SelfUpdater interface {
+	Report() GroveReport
+	Request()
+}
+
+// updateRequestTTL is how long a request waits for its worker. A worker that stays busy (or
+// offline) that long updates by itself on its hourly round anyway, if its update.auto allows.
+const updateRequestTTL = 24 * time.Hour
+
+// WorkerGrove is the grove line of a worker's GET /fleet entry.
+type WorkerGrove struct {
+	GroveReport
+	// ReportedAt is when the worker's broker last reported; zero means never (an older grove,
+	// or a broker credential issued before credentials were bound to their machine).
+	ReportedAt      time.Time `json:"reportedAt,omitzero"`
+	UpdateRequested bool      `json:"updateRequested,omitempty"`
+	RequestedAt     time.Time `json:"requestedAt,omitzero"`
+}
+
+type workerGroveEntry struct {
+	report      GroveReport
+	reportedAt  time.Time
+	requestedAt time.Time
+	// versionAtRequest is the version the worker reported when the operator asked: a report of
+	// any other version means it restarted onto the update.
+	versionAtRequest string
+}
+
+// workerGroves holds each worker's last report and pending update request, in memory: after a
+// control-plane restart the next poll (30 s) reports again, and a lost request is only an update
+// that waits for the worker's hourly round.
+type workerGroves struct {
+	mu  sync.Mutex
+	m   map[string]*workerGroveEntry
+	now func() time.Time
+}
+
+func (g *workerGroves) clock() time.Time {
+	if g.now != nil {
+		return g.now()
+	}
+	return time.Now()
+}
+
+func (g *workerGroves) entry(worker string) *workerGroveEntry {
+	if g.m == nil {
+		g.m = map[string]*workerGroveEntry{}
+	}
+	e := g.m[worker]
+	if e == nil {
+		e = &workerGroveEntry{}
+		g.m[worker] = e
+	}
+	return e
+}
+
+// settleLocked drops a request the worker has answered (it looked up releases after it was made,
+// or runs another version than when it was made) or that expired.
+func (g *workerGroves) settleLocked(e *workerGroveEntry, now time.Time) {
+	if e.requestedAt.IsZero() {
+		return
+	}
+	answered := e.report.CheckedAt.After(e.requestedAt) ||
+		(e.versionAtRequest != "" && e.report.Version != "" && e.report.Version != e.versionAtRequest)
+	if answered || now.Sub(e.requestedAt) > updateRequestTTL {
+		e.requestedAt, e.versionAtRequest = time.Time{}, ""
+	}
+}
+
+// observe records worker's report and says whether an update request is waiting for it.
+func (g *workerGroves) observe(worker string, r GroveReport) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.clock()
+	e := g.entry(worker)
+	e.report, e.reportedAt = r, now
+	g.settleLocked(e, now)
+	return !e.requestedAt.IsZero()
+}
+
+// request asks worker to update on its next poll.
+func (g *workerGroves) request(worker string) time.Time {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.clock()
+	e := g.entry(worker)
+	e.requestedAt, e.versionAtRequest = now, e.report.Version
+	return now
+}
+
+// status is worker's grove line for GET /fleet; nil when it never reported and nothing is asked.
+func (g *workerGroves) status(worker string) *WorkerGrove {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.m[worker]
+	if e == nil {
+		return nil
+	}
+	g.settleLocked(e, g.clock())
+	return &WorkerGrove{
+		GroveReport:     e.report,
+		ReportedAt:      e.reportedAt,
+		UpdateRequested: !e.requestedAt.IsZero(),
+		RequestedAt:     e.requestedAt,
+	}
+}
+
+// observeGroveReport records the report a bound broker credential's sync carries and says
+// whether its worker should update now.
+func (s *Server) observeGroveReport(r *http.Request, worker string) bool {
+	rep, ok := ParseGroveReport(r.Header)
+	if !ok {
+		return false
+	}
+	return s.workerGroves.observe(worker, rep)
+}
+
+// WorkerUpdateResponse is what POST /workers/{name}/update answers.
+type WorkerUpdateResponse struct {
+	Worker      string    `json:"worker"`
+	Requested   bool      `json:"requested"`
+	RequestedAt time.Time `json:"requestedAt,omitzero"`
+	// Note says what will happen, or why nothing will (a Homebrew install, an old grove).
+	Note string `json:"note,omitempty"`
+}
+
+// FleetUpdateResponse is what POST /fleet/update answers.
+type FleetUpdateResponse struct {
+	Workers      []WorkerUpdateResponse `json:"workers"`
+	ControlPlane bool                   `json:"controlPlane"`
+}
+
+func (s *Server) requestWorkerUpdate(name string) (WorkerUpdateResponse, int, string) {
+	if s.workerBrokerUnbound(name) {
+		return WorkerUpdateResponse{}, http.StatusConflict, "this worker's broker credential was issued before credentials were bound to their machine, so it is not told to update; run `grove setup` on that Mac once"
+	}
+	at := s.workerGroves.request(name)
+	resp := WorkerUpdateResponse{Worker: name, Requested: true, RequestedAt: at}
+	st := s.workerGroves.status(name)
+	switch {
+	case st == nil || st.ReportedAt.IsZero():
+		resp.Note = "this worker has not reported its grove version yet (it runs a grove older than 0.1.75, or its broker is not running); it updates on its next poll if it can"
+	case st.UpdateMode == UpdateModeHomebrew:
+		resp.Note = "this worker's grove is Homebrew's, which its user can't upgrade: it installs its own verified copy in ~/.local/bin and switches its worker to it, once no job is running there"
+	case st.UpdateMode == UpdateModeReadOnly:
+		resp.Note = "this worker's user can't replace its grove binary; it will report why"
+	case st.UpdateMode == UpdateModeDev:
+		resp.Note = "this worker runs a development build, which never updates"
+	default:
+		resp.Note = "the worker updates on its next poll (within a minute) once no job is running on it, then restarts"
+	}
+	return resp, http.StatusAccepted, ""
+}
+
+func (s *Server) handleWorkerUpdate(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !validWorkerName(name) {
+		http.Error(w, "invalid worker name", http.StatusBadRequest)
+		return
+	}
+	resp, code, msg := s.requestWorkerUpdate(name)
+	if msg != "" {
+		http.Error(w, msg, code)
+		return
+	}
+	s.log.Info("grove update requested", "worker", name, "by", principalFromContext(r.Context()).Name)
+	s.writeJSON(w, code, resp)
+}
+
+// handleFleetUpdate asks every worker Orchard knows, and this control plane, to update.
+func (s *Server) handleFleetUpdate(w http.ResponseWriter, r *http.Request) {
+	workers, err := s.orchard.ListWorkers(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	resp := FleetUpdateResponse{Workers: []WorkerUpdateResponse{}}
+	for _, wrk := range workers {
+		if !validWorkerName(wrk.Name) {
+			continue
+		}
+		one, _, msg := s.requestWorkerUpdate(wrk.Name)
+		if msg != "" {
+			one = WorkerUpdateResponse{Worker: wrk.Name, Note: msg}
+		}
+		resp.Workers = append(resp.Workers, one)
+	}
+	if s.opts.SelfUpdate != nil {
+		s.opts.SelfUpdate.Request()
+		resp.ControlPlane = true
+	}
+	s.log.Info("grove update requested for the whole fleet", "workers", len(resp.Workers), "by", principalFromContext(r.Context()).Name)
+	s.writeJSON(w, http.StatusAccepted, resp)
+}

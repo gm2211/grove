@@ -215,7 +215,33 @@ does it on demand, `grove update --check` only looks. Turn it off with `update: 
 in config.yaml.
 
 Where grove is Homebrew's, the brew user runs `brew upgrade grove`; the daemons notice the newer
-binary within ten minutes and restart onto it by themselves once idle. To roll back, move
+binary within ten minutes and restart onto it by themselves once idle. A worker whose user can't
+upgrade Homebrew (argos, with the brew prefix owned by an admin) is updated from the control plane
+instead, below.
+
+### Updating workers from the control plane (no SSH)
+
+Each worker's broker reports which grove it runs on its 30-second poll of the control plane. The
+Map shows it (`grove on <worker>`, flagged when it trails the control plane's), and so does
+`grove worker ls` (GROVE column). To update now instead of waiting for the hourly round:
+
+- the Map: select the worker (or one of its VMs) and press **Update grove**, or, with nothing
+  selected, **Update grove everywhere** (every worker and the control plane itself);
+- the CLI: `grove worker update <worker>...`, or `grove worker update --all`.
+
+The request names no version and carries no code: the worker looks up the latest release on GitHub
+itself and installs it only if it is newer and its checksum and build provenance verify, exactly
+as its hourly round does. It waits until no job is using its broker, then restarts. The request is
+dropped once the worker reports a look-up or a new version, or after 24 hours. Only an operator
+can ask, and only a broker credential bound to its machine is asked.
+
+A worker running Homebrew's grove that its user can't upgrade installs its own verified copy at
+`~/.local/bin/grove` instead and re-runs its install, which points its LaunchAgents (or
+LaunchDaemons) at that copy and restarts them; from then on it keeps itself current like any other.
+A rootless worker (LaunchAgents) switches by itself. One with LaunchDaemons needs an admin once:
+the Map then says so, and `grove doctor --fix` on that Mac does it. A worker on a grove older than
+0.1.75 doesn't report or listen yet: bring it to 0.1.75 once by hand (`brew upgrade grove` and
+restarting its worker, or `grove update`), and every later update can come from here. To roll back, move
 `grove.<version>.bak` over `grove` and set `update: {auto: false}`.
 
 A restart of the Orchard worker loses a keychain unlock typed into the Map (it lives in that

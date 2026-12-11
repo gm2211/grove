@@ -153,8 +153,9 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 
 	store := broker.NewStore(0)
 	unlocks := newKeychainHandoff()
+	selfUpdate := newSelfUpdateState()
 	syncer := &broker.Syncer{
-		Fetch:    brokerFetch(serverURL, ca.MadeAt(), config.ResolveBrokerToken, unlocks.offer),
+		Fetch:    brokerFetch(serverURL, ca.MadeAt(), config.ResolveBrokerToken, unlocks.offer, selfUpdate),
 		Sources:  brokerSources(install.ExecRunner{}),
 		Store:    store,
 		Interval: brokerSyncInterval,
@@ -163,7 +164,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced}
 	go syncer.Run(ctx)
 	// No entries: no job on this Mac is using a credential that a restart would drop.
-	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf)
+	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true)
 
 	slog.Info("broker: starting", "listen", listen, "ca", filepath.Join(caDir, "broker-ca.pem"))
 	for ctx.Err() == nil {
@@ -215,7 +216,12 @@ func brokerSources(r broker.Runner) *broker.TartSources {
 // returns. It reads the credential on first use and keeps it once found: until `grove setup` has
 // stored one, every sync fails (and says why) but the broker keeps serving, so job VMs still get
 // its CA and plain tunnels. Setup restarts the broker when it stores a new credential.
-func brokerFetch(serverURL string, caMade time.Time, token func(context.Context) (string, error), unlock func(password string)) func(context.Context) ([]broker.Entry, error) {
+//
+// Each sync also reports this grove's version and self-update state (selfUpdate.Report), and an
+// answer asking for an update (an operator's POST /workers/{name}/update) nudges selfUpdate: the
+// worker then looks up the latest verified release itself, as its hourly round does. A nil
+// selfUpdate reports nothing.
+func brokerFetch(serverURL string, caMade time.Time, token func(context.Context) (string, error), unlock func(password string), selfUpdate server.SelfUpdater) func(context.Context) ([]broker.Entry, error) {
 	var mu sync.Mutex
 	var client *apiclient.Client
 	return func(ctx context.Context) ([]broker.Entry, error) {
@@ -230,12 +236,20 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		}
 		c := client
 		mu.Unlock()
-		resp, err := c.BrokerSyncCA(ctx, caMade)
+		var report *server.GroveReport
+		if selfUpdate != nil {
+			r := selfUpdate.Report()
+			report = &r
+		}
+		resp, err := c.BrokerSyncReport(ctx, caMade, report)
 		if err != nil {
 			return nil, err
 		}
 		if resp.KeychainUnlock != "" && unlock != nil {
 			unlock(resp.KeychainUnlock)
+		}
+		if resp.UpdateGrove && selfUpdate != nil {
+			selfUpdate.Request()
 		}
 		return resp.Entries, nil
 	}
