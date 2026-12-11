@@ -456,9 +456,15 @@ that's actually tapped on this machine (`openai/tools`, `cirruslabs/cli`, `hashi
 whether it's trusted, with the exact `brew trust <tap>` remediation if not. Non-
 zero exit if anything's red.
 
-If `fleet.yaml` has any pool pulling a `ghcr.io` image and this machine has no recorded `tart login
-ghcr.io` (see "Registry access for private worker images" above), doctor also warns with a
-`registry-login` check: arm the control plane's pull credential for those images
+On a terminal, doctor sorts what's red into two kinds. What grove can repair by itself (a daemon,
+the firewall, the headless Tart app) it offers to fix in one go (`--fix` does it without asking).
+What needs you (Tailscale signed out, a private image, a control-plane setting) it never "fixes"
+by re-running the install: it walks you through one item at a time, says what to do, offers to
+run the grove command when there is one, and checks again when you press Enter.
+
+If `fleet.yaml` has any pool pulling a `ghcr.io` image that ghcr.io won't serve without a login, and
+this machine has none (see "Registry access for private worker images" above), doctor also fails a
+`registry-login` check (a public image needs no login and passes): arm the control plane's pull credential for those images
 (`grove registry pull scope --add <owner/name>`), make the packages public, or run
 `grove registry login` on each worker. When the check passes it names where the login came from:
 the control plane (fetched at worker start) or the legacy credentials file.

@@ -282,7 +282,7 @@ func checkOrchardControllerDrift(ctx context.Context, r Runner, opts Options, cf
 			cred = CheckResult{
 				Name:   "orchard-controller-credential",
 				Detail: bootstrapAdminTokenEnv + " is set in the running controller's environment: a full-admin credential that outlives grove's own service account",
-				Remediation: "restart the controller from the rendered unit (it sets no such variable), then delete the bootstrap-admin service account: " +
+				Person: true, Remediation: "restart the controller from the rendered unit (it sets no such variable), then delete the bootstrap-admin service account: " +
 					"docs/OPERATIONS.md \"Deleting the bootstrap admin service account\"",
 			}
 			break

@@ -372,3 +372,9 @@ func FindInstalledWorker(opts Options) (InstalledWorker, bool) {
 	}
 	return InstalledWorker{User: users[0], ServerURL: server}, true
 }
+
+// RestartOrchardWorker makes this user's running Orchard worker start over, so its wrapper fetches
+// a registry login the control plane just armed. One that isn't running is left alone.
+func RestartOrchardWorker(ctx context.Context, r Runner) {
+	restartDaemon(ctx, r, orchardWorkerLabel)
+}

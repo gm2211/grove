@@ -398,7 +398,7 @@ func checkHostFirewall(ctx context.Context, r Runner, opts Options) CheckResult 
 		ok, detail, err := helperFirewallLoaded(ctx, r, opts)
 		if err != nil {
 			return CheckResult{Name: name, OK: false, Detail: err.Error(),
-				Remediation: "fix what the message names (Tailscale and DNS for a name that does not resolve), then run `grove doctor` again"}
+				Person: true, Remediation: "fix what the message names (Tailscale and DNS for a name that does not resolve), then run `grove doctor` again"}
 		}
 		result := CheckResult{Name: name, OK: ok, Detail: detail}
 		if !ok {
@@ -410,7 +410,7 @@ func checkHostFirewall(ctx context.Context, r Runner, opts Options) CheckResult 
 	ok, detail, err := hostFirewallInstalled(ctx, r, opts, render)
 	if err != nil {
 		return CheckResult{Name: name, OK: false, Detail: err.Error(),
-			Remediation: "the VM firewall is rendered for this Mac's vmnet gateway and the control plane's address: fix what the message names (Tailscale and DNS for a name that does not resolve), then run `grove doctor` again"}
+			Person: true, Remediation: "the VM firewall is rendered for this Mac's vmnet gateway and the control plane's address: fix what the message names (Tailscale and DNS for a name that does not resolve), then run `grove doctor` again"}
 	}
 	result := CheckResult{Name: name, OK: ok, Detail: detail}
 	if !ok {

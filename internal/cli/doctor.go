@@ -64,39 +64,111 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 		return doctorFixRoot(cmd.Context(), out)
 	}
 	if doctorFixFlag {
-		if err := doctorFix(cmd.Context(), cmd.InOrStdin(), out); err != nil {
+		in := bufio.NewReader(cmd.InOrStdin())
+		if err := doctorFix(cmd.Context(), in, out); err != nil {
 			return err
 		}
 		fmt.Fprintln(out)
-		return printDoctor(cmd.Context(), out)
-	}
-	err := printDoctor(cmd.Context(), out)
-	if err == nil || !stdinIsTerminal() {
-		if err != nil {
-			fmt.Fprintln(out, "\n`grove doctor --fix` repairs these.")
+		results, err := printDoctor(cmd.Context(), out)
+		if _, person := splitFailures(results); err != nil && len(person) > 0 && stdinIsTerminal() {
+			return walkThrough(cmd.Context(), in, out, person)
 		}
 		return err
 	}
-	if !askYes(cmd.InOrStdin(), out, "\nFix it? [Y/n] ") {
+	in := bufio.NewReader(cmd.InOrStdin())
+	results, err := printDoctor(cmd.Context(), out)
+	if err == nil {
+		return nil
+	}
+	auto, person := splitFailures(results)
+	if !stdinIsTerminal() {
+		if len(auto) > 0 {
+			fmt.Fprintf(out, "\n`grove doctor --fix` repairs %s.\n", failureNames(auto))
+		}
+		if len(person) > 0 {
+			fmt.Fprintf(out, "%s %s you: run `grove doctor` at a terminal and it walks you through, one step at a time.\n",
+				capitalize(failureNames(person)), needVerb(len(person)))
+		}
 		return err
 	}
-	if ferr := doctorFix(cmd.Context(), cmd.InOrStdin(), out); ferr != nil {
-		return ferr
+	if len(auto) > 0 {
+		if !askYes(in, out, fmt.Sprintf("\ngrove can fix %s by itself. Fix now? [Y/n] ", failureNames(auto))) {
+			return err
+		}
+		if ferr := doctorFix(cmd.Context(), in, out); ferr != nil {
+			return ferr
+		}
+		fmt.Fprintln(out)
+		if results, err = printDoctor(cmd.Context(), out); err == nil {
+			return nil
+		}
+		_, person = splitFailures(results)
 	}
-	fmt.Fprintln(out)
-	return printDoctor(cmd.Context(), out)
+	if len(person) == 0 {
+		return err
+	}
+	return walkThrough(cmd.Context(), in, out, person)
 }
 
-func printDoctor(ctx context.Context, out io.Writer) error {
+// splitFailures sorts the failed checks into those `grove doctor --fix` repairs by itself and
+// those that need the person.
+func splitFailures(results []install.CheckResult) (auto, person []install.CheckResult) {
+	for _, r := range results {
+		switch {
+		case r.OK:
+		case r.Person:
+			person = append(person, r)
+		default:
+			auto = append(auto, r)
+		}
+	}
+	return auto, person
+}
+
+func failureNames(rs []install.CheckResult) string {
+	names := make([]string, len(rs))
+	for i, r := range rs {
+		names[i] = r.Name
+	}
+	switch len(names) {
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " and " + names[1]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func needVerb(n int) string {
+	if n == 1 {
+		return "needs"
+	}
+	return "need"
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// doctorChecks runs every check against this machine's config. A seam for tests.
+var doctorChecks = func(ctx context.Context) ([]install.CheckResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()
-
 	cfg, _, err := config.Load()
 	if err != nil && err != config.ErrNotFound {
-		return err
+		return nil, err
 	}
+	return install.RunDoctor(ctx, doctorRunner, install.Options{}, cfg), nil
+}
 
-	results := install.RunDoctor(ctx, doctorRunner, install.Options{}, cfg)
+func printDoctor(ctx context.Context, out io.Writer) ([]install.CheckResult, error) {
+	results, err := doctorChecks(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	nameWidth := 0
 	for _, r := range results {
@@ -115,19 +187,19 @@ func printDoctor(ctx context.Context, out io.Writer) error {
 			allOK = false
 		}
 		fmt.Fprintf(out, "%s  %-*s  %s\n", mark, nameWidth, r.Name, r.Detail)
-		if !r.OK && r.Remediation != "" {
+		if !r.OK && r.Remediation != "" && (!r.Person || !stdinIsTerminal()) {
 			fmt.Fprintf(out, "   %-*s  -> %s\n", nameWidth, "", r.Remediation)
 		}
 	}
 	if !allOK {
-		return fmt.Errorf("one or more checks failed")
+		return results, fmt.Errorf("one or more checks failed")
 	}
-	return nil
+	return results, nil
 }
 
 func askYes(in io.Reader, out io.Writer, prompt string) bool {
 	fmt.Fprint(out, prompt)
-	line, _ := bufio.NewReader(in).ReadString('\n')
+	line := readLine(in)
 	a := strings.ToLower(strings.TrimSpace(line))
 	return a == "" || a == "y" || a == "yes"
 }
@@ -243,12 +315,35 @@ func chooseAdmin(ctx context.Context, r install.Runner, in io.Reader, out io.Wri
 		return admins[0], nil
 	}
 	fmt.Fprintf(out, "Which admin account? (%s) ", strings.Join(admins, ", "))
-	line, _ := bufio.NewReader(in).ReadString('\n')
-	pick := strings.TrimSpace(line)
+	pick := readLine(in)
 	for _, a := range admins {
 		if a == pick {
 			return a, nil
 		}
 	}
 	return "", fmt.Errorf("%q is not one of this Mac's admin accounts", pick)
+}
+
+// readLine reads one line, trimmed. A *bufio.Reader is read in place, so prompts in a row share
+// what it buffered; anything else is read a byte at a time, so nothing past the line is lost.
+func readLine(in io.Reader) string {
+	if br, ok := in.(*bufio.Reader); ok {
+		line, _ := br.ReadString('\n')
+		return strings.TrimSpace(line)
+	}
+	var b strings.Builder
+	buf := make([]byte, 1)
+	for {
+		n, err := in.Read(buf)
+		if n > 0 {
+			if buf[0] == '\n' {
+				break
+			}
+			b.WriteByte(buf[0])
+		}
+		if err != nil {
+			break
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
