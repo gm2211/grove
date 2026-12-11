@@ -679,6 +679,87 @@ func TestEnrol_ANodeTakenOutOfServiceDoesNotCountAsTheVMs(t *testing.T) {
 	}
 }
 
+// staleTwin is the previous boot's node: Nomad keeps a lost client's node, disconnected and still
+// eligible, until it marks it down.
+func (f *enrolFixture) staleTwin() {
+	f.nodes.nodes = []nomad.NodeSummary{{ID: "old", Name: "linux-mac1-0", Status: "disconnected", NodePool: "linux", Eligible: true}}
+}
+
+func TestEnrol_ARestartedVMGetsATokenWhileItsOldNodeLingersDisconnected(t *testing.T) {
+	f := newEnrolFixture(t)
+	if err := f.enrol(); err != nil {
+		t.Fatal(err)
+	}
+	f.register("ready")
+	f.now = f.now.Add(time.Minute)
+	if err := f.enrol(); err != nil || len(f.execs) != 1 {
+		t.Fatalf("a registered VM was enrolled again (%d execs, %v)", len(f.execs), err)
+	}
+	// Orchard restarts the VM: a fresh disk, a client with a new node ID; the old node lingers.
+	f.client.vms[0].RestartCount++
+	if err := os.RemoveAll(f.guest.nomad); err != nil {
+		t.Fatal(err)
+	}
+	f.staleTwin()
+	f.now = f.now.Add(10 * time.Second)
+	if err := f.enrol(); err != nil {
+		t.Fatal(err)
+	}
+	if want := (introCall{"linux-mac1-0", "linux", introTokenTTL}); len(f.intros.calls) != 2 || f.intros.calls[1] != want {
+		t.Fatalf("intro tokens = %+v, want a second %+v for the new boot", f.intros.calls, want)
+	}
+	data, _ := os.ReadFile(filepath.Join(f.guest.state, "client", "intro_token.jwt"))
+	if string(data) != "intro-jwt-2-for-linux-mac1-0" {
+		t.Fatalf("pushed intro token = %q, want the second one", data)
+	}
+}
+
+func TestEnrol_ABrandNewVMGetsATokenWhileANodeOfItsNameLingersDisconnected(t *testing.T) {
+	f := newEnrolFixture(t)
+	f.staleTwin()
+	if err := f.enrol(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.intros.calls) != 1 {
+		t.Fatalf("want a token for the new VM, got %d", len(f.intros.calls))
+	}
+	data, _ := os.ReadFile(filepath.Join(f.guest.state, "client", "intro_token.jwt"))
+	if string(data) != "intro-jwt-1-for-linux-mac1-0" {
+		t.Fatalf("pushed intro token = %q", data)
+	}
+}
+
+func TestEnrol_AVMThatNeverRegistersIsRetriedWithATokenBesideAStaleNode(t *testing.T) {
+	f := newEnrolFixture(t)
+	f.staleTwin()
+	if err := f.enrol(); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(enrolRetryUnregistered - time.Second)
+	if err := f.enrol(); err != nil || len(f.execs) != 1 || len(f.intros.calls) != 1 {
+		t.Fatalf("retried before enrolRetryUnregistered (%d execs, %d tokens, %v)", len(f.execs), len(f.intros.calls), err)
+	}
+	f.now = f.now.Add(2 * time.Second)
+	if err := f.enrol(); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.execs) != 2 || len(f.intros.calls) != 2 {
+		t.Fatalf("want a retry with a fresh token (%d execs, %d tokens)", len(f.execs), len(f.intros.calls))
+	}
+}
+
+func TestEnrol_ANodeStillInitializingIsNotRegistered(t *testing.T) {
+	f := newEnrolFixture(t)
+	if err := f.enrol(); err != nil {
+		t.Fatal(err)
+	}
+	f.register("initializing")
+	f.now = f.now.Add(enrolRetryUnregistered + time.Second)
+	if err := f.enrol(); err != nil || len(f.intros.calls) != 2 {
+		t.Fatalf("want a fresh token for a node that never became ready (%d tokens, %v)", len(f.intros.calls), err)
+	}
+}
+
 func TestEnrol_FailureNamesTheVMsPoolForPoolHealth(t *testing.T) {
 	f := newEnrolFixture(t)
 	f.r.Options.NodePools = failingNodePools{}

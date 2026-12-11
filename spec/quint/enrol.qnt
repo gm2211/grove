@@ -148,37 +148,51 @@ module certsTooManyFailures { import certs(maxFailHours = 11).* }
 
 // --- L9: a genuine new VM eventually joins Nomad ---
 // Units of 10 minutes; introTokenTTL = 30m = 3 units. The VM's Nomad client may be slow, but it
-// keeps retrying (strong fairness: a registration possible infinitely often happens). A previous
-// VM of the same name may still have a node draining (present, ineligible) until it goes down.
+// keeps retrying (strong fairness: a registration possible infinitely often happens). A node of
+// the same name may linger, eligible but disconnected (a previous boot's client, or a previous
+// VM's): Nomad marks it down only after a long time, so the model never assumes it does (no
+// fairness on twinGoesDown).
+// fixed: a new boot always gets an introduction token, and the unregistered retry fires whatever
+// nodes of its name exist. Before: a present eligible node counted as the VM being registered, so
+// the first enrolment pushed no token and the retry waited for the node to be gone (expected to
+// FAIL: the VM never joins while the twin lingers).
 module join {
+  const fixed: bool
+
   pure val tokenTTL = 3
   var tokenAge: int     // units since the last introduction token (-1: none yet)
   var registered: bool
-  var twin: bool        // the previous VM's node of the same name is still present
+  var enrolled: bool    // Enrol has pushed this boot's certificate (with a token unless withheld)
+  var twin: bool        // a node of the same name is still present and eligible
 
-  action init = all { tokenAge' = -1, registered' = false, nondet t = Set(true, false).oneOf() twin' = t }
-  // Enrol: first enrolment of this VM (new UID), or re-enrolment once its token is stale and no
-  // node of its name is present
+  action init = all {
+    tokenAge' = -1, registered' = false, enrolled' = false,
+    nondet t = Set(true, false).oneOf() twin' = t,
+  }
+  // Enrol: the first enrolment of this boot, or a retry once its token is stale (or was withheld)
+  def tokenGiven: bool = fixed or not(twin)
   action enrol = all {
-    not(registered), tokenAge == -1 or (tokenAge > tokenTTL and not(twin)),
-    tokenAge' = 0, registered' = registered, twin' = twin,
+    not(registered),
+    not(enrolled) or ((tokenAge == -1 or tokenAge > tokenTTL) and tokenGiven),
+    tokenAge' = if (tokenGiven) 0 else -1, enrolled' = true, registered' = registered, twin' = twin,
   }
   action register = all {
     not(registered), tokenAge >= 0, tokenAge < tokenTTL,
-    registered' = true, tokenAge' = tokenAge, twin' = twin,
+    registered' = true, tokenAge' = tokenAge, enrolled' = enrolled, twin' = twin,
   }
   action time = all {
     tokenAge' = if (tokenAge >= 0 and tokenAge <= tokenTTL) tokenAge + 1 else tokenAge,
-    registered' = registered, twin' = twin,
+    registered' = registered, enrolled' = enrolled, twin' = twin,
   }
-  action twinGoesDown = all { twin, twin' = false, tokenAge' = tokenAge, registered' = registered }
+  action twinGoesDown = all { twin, twin' = false, tokenAge' = tokenAge, registered' = registered, enrolled' = enrolled }
   action step = any { enrol, register, time, twinGoesDown }
 
   temporal fairness = all {
-    weakFair(enrol, (tokenAge, registered, twin)),
-    strongFair(register, (tokenAge, registered, twin)),
-    weakFair(time, (tokenAge, registered, twin)),
-    weakFair(twinGoesDown, (tokenAge, registered, twin)),
+    weakFair(enrol, (tokenAge, registered, enrolled, twin)),
+    strongFair(register, (tokenAge, registered, enrolled, twin)),
+    weakFair(time, (tokenAge, registered, enrolled, twin)),
   }
   temporal joins = fairness implies eventually(registered)
 }
+module joinFixed { import join(fixed = true).* }
+module joinBefore { import join(fixed = false).* }

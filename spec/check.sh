@@ -91,7 +91,8 @@ check S4  enrol.qnt    identityFixed            invariant rollCallLeavesOnlyAcco
 check S4  enrol.qnt    identityBefore           invariant rollCallLeavesOnlyAccounted  holds
 check L8  enrol.qnt    certsTolerant            invariant neverExpires                 holds
 check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires                 fails
-check L9  enrol.qnt    join                     temporal  joins                        holds
+check L9  enrol.qnt    joinFixed                temporal  joins                        holds
+check L9  enrol.qnt    joinBefore               temporal  joins                        fails
 
 # S5-S9 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof (a `sorry` would be an error here).
 if grep -rn 'sorry' "$spec/lean/Grove" >/dev/null; then
