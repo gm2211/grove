@@ -4,6 +4,13 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **The armed clone credential's placeholder only clones.** The token an operator arms for private
+  repositories (`grove github enable`, often their own `gh` login) can usually write as well as
+  read. Its placeholder is now bound to the job's repository: the worker's broker swaps the token
+  in only for git's read-only fetch of that repository on github.com (and its Git LFS downloads),
+  and refuses a push, the REST and GraphQL APIs and any other repository. A github.com URL that
+  names no repository gets no credential.
+
 - **grove's tables look like the panel in a terminal.** `grove worker ls`, `worker update`, `jobs
   ls`, `vm ls`, `fleet status` and `secret ls` draw rounded tables with colored status words
   (green good, amber waiting, red failed or offline) through the new `internal/tui` package, on

@@ -553,15 +553,24 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 	cloneToken, repoCredentialUsed := s.repoCredential(req)
 	var cloneEntry *broker.Entry
 	if cloneToken != "" && !s.pools[req.Pool].Isolated && brokerServesRepo(req.Repo) {
-		if err := broker.CheckToken(cloneToken); err != nil {
-			return nil, false, fmt.Errorf("dispatch: the armed clone credential: %w", err)
+		// Good for fetching this job's repository and nothing else (broker.Entry.CloneRepo): the
+		// armed token can often write, and its placeholder must not. A github URL that names no
+		// repository gets no credential at all, never an unbound placeholder or the token itself.
+		cloneRepo, named := broker.CloneRepoOf(req.Repo)
+		if !named {
+			slog.Warn("dispatch: the job's repository URL names no github.com repository; dispatching without the clone credential", "id", id, "repo", req.Repo)
+			cloneToken, repoCredentialUsed = "", false
+		} else {
+			if err := broker.CheckToken(cloneToken); err != nil {
+				return nil, false, fmt.Errorf("dispatch: the armed clone credential: %w", err)
+			}
+			ph, err := broker.NewPlaceholder()
+			if err != nil {
+				return nil, false, fmt.Errorf("dispatch: mint placeholder: %w", err)
+			}
+			cloneEntry = &broker.Entry{Placeholder: ph, Job: id, Kind: broker.KindGitHub, Token: cloneToken, CloneRepo: cloneRepo}
+			cloneToken = ph
 		}
-		ph, err := broker.NewPlaceholder()
-		if err != nil {
-			return nil, false, fmt.Errorf("dispatch: mint placeholder: %w", err)
-		}
-		cloneEntry = &broker.Entry{Placeholder: ph, Job: id, Kind: broker.KindGitHub, Token: cloneToken}
-		cloneToken = ph
 	}
 	// Named secrets go the same way, and nowhere else: env_json below holds only the caller's
 	// own Env and credential placeholders.

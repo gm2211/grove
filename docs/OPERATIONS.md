@@ -665,6 +665,20 @@ broker credential" below). An entry leaves when its job ends (the control plane
 stops listing it), when its 10-minute lease runs out without renewal, or when the broker restarts.
 At most 1,000 entries are held per worker.
 
+### The clone credential only clones
+
+The token armed with `grove github enable` is whatever the operator holds, often a `gh` login that
+can write every repository they own. Its placeholder is narrower than the token: the broker swaps
+it in only for git's read-only fetch of the job's own repository on github.com
+(`GET …/info/refs?service=git-upload-pack`, `POST …/git-upload-pack`, and a Git LFS batch that
+downloads). A push, the REST or GraphQL API, or another repository gets a 403
+(`placeholder is only for cloning its job's repository`) and nothing is sent.
+
+This covers the credential grove arms. A `github` credential a submitter attaches to a job
+(`credentials` in the job request) is not narrowed: the job can do with it whatever GitHub lets
+that token do. Give jobs a token scoped to what they need, never a login that can push to the
+repository grove updates itself from.
+
 ### Binding a placeholder to its VM
 
 The control plane names the VM a job runs in (from the job's placement) but can't know that VM's
