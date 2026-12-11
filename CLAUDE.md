@@ -142,7 +142,10 @@ for it, deliberately.
 - A shared pool's VM never holds the token. Its build/agent dispatch PAYLOAD (`grove-payload/1`,
   token line, script) carries a placeholder; the token goes into the broker registry as that
   job's `github` entry (`clonePlaceholderKey` on the record, so UpdateCredentials keeps it), and the
-  worker's broker swaps it in on the way to github.com. The `source` task clones through the broker
+  worker's broker swaps it in on the way to github.com, and only for git's read-only fetch of that
+  job's repository (`broker.Entry.CloneRepo`, `internal/broker/clone.go`: an allow-list of
+  requests, so no push and no API call; the armed token can often write this very repository,
+  whose main every machine installs). Never mint a clone entry without `CloneRepo`. The `source` task clones through the broker
   (`http.proxy`, `http.sslCAInfo` with the broker's CA, as `-c` options, since sudo drops the
   environment) and fails closed on a VM with no broker; the macOS fence lets `_grovesrc` reach the
   broker. Only a sealed pool (no broker) or a host the broker doesn't serve (GitHub Enterprise)

@@ -102,11 +102,15 @@ type Entry struct {
 	// Source is that VM's address on the worker's bridge, set by the worker's broker (Syncer.bind,
 	// never by the control plane, which can't know it); a request carrying this placeholder from
 	// any other address is refused, and so is every request while Source is unset.
-	VM      string     `json:"vm,omitempty"`
-	Source  netip.Addr `json:"source,omitempty"`
-	Kind    Kind       `json:"kind"`
-	Token   string     `json:"token"`
-	Expires time.Time  `json:"expires"`
+	VM     string     `json:"vm,omitempty"`
+	Source netip.Addr `json:"source,omitempty"`
+	Kind   Kind       `json:"kind"`
+	// CloneRepo, when set ("owner/name", github only), narrows the entry to git's read-only fetch
+	// of that repository on github.com (clone.go): the placeholder pushes nothing and calls no API.
+	// A broker from before this field ignores it and swaps the token as any github entry's.
+	CloneRepo string    `json:"cloneRepo,omitempty"`
+	Token     string    `json:"token"`
+	Expires   time.Time `json:"expires"`
 }
 
 // NewPlaceholder returns a fresh placeholder: the prefix and 256 random bits, lower-case base32.
@@ -142,6 +146,9 @@ func validEntry(e Entry) error {
 	}
 	if err := CheckToken(e.Token); err != nil {
 		return fmt.Errorf("entry for job %q: %w", e.Job, err)
+	}
+	if e.CloneRepo != "" && (e.Kind != KindGitHub || !cloneRepoRE.MatchString(e.CloneRepo)) {
+		return fmt.Errorf("entry for job %q has a malformed clone repository", e.Job)
 	}
 	return nil
 }
