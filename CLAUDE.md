@@ -37,7 +37,7 @@ internal/registryauth/        operator-armed registry pull login for Linux pools
 internal/broker/              per-worker credential broker: placeholders in, real tokens out (see below)
 internal/health/              rebuilds VMs / pauses Macs that keep losing sealed-pool jobs
 internal/mcp/                 MCP server (stdio)
-internal/tui/                 terminal look (lipgloss): tables, status colors, marks; plain off a TTY or with NO_COLOR
+internal/tui/                 terminal look (lipgloss): tables, status colors, marks; prompts (huh: Confirm/Select/Input/Secret); plain off a TTY or with NO_COLOR
 internal/conformance/         Go tests that pin the spec/ models to the real packages
 internal/install/             role bootstrap planner + doctor checks (see below)
 ui/                            Vite + React + TS SPA

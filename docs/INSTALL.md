@@ -460,7 +460,7 @@ On a terminal, doctor sorts what's red into two kinds. What grove can repair by 
 the firewall, the headless Tart app) it offers to fix in one go (`--fix` does it without asking).
 What needs you (Tailscale signed out, a private image, a control-plane setting) it never "fixes"
 by re-running the install: it walks you through one item at a time, says what to do, offers to
-run the grove command when there is one, and checks again when you press Enter.
+run the grove command when there is one, and checks again when you say it is done. On a terminal the questions are arrow-key menus and a masked field for a token; piped or with `NO_COLOR` they are plain numbered prompts a script can answer.
 
 If `fleet.yaml` has any pool pulling a `ghcr.io` image that ghcr.io won't serve without a login, and
 this machine has none (see "Registry access for private worker images" above), doctor also fails a

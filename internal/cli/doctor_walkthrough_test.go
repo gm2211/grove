@@ -42,7 +42,7 @@ func stubDoctor(t *testing.T, terminal bool, checks ...[]install.CheckResult) (f
 	fixes = new(int)
 	oldChecks, oldFix, oldTerm, oldEUID := doctorChecks, doctorFix, stdinIsTerminal, doctorEUID
 	doctorEUID = func() int { return 501 }
-	oldRun, oldSecret, oldAPI, oldLocal, oldOpen, oldWait := doctorRunGrove, doctorReadSecret, doctorRegistryAPI, doctorRegistryLocalLogin, doctorOpenURL, doctorWorkerPickupWait
+	oldRun, oldAPI, oldLocal, oldOpen, oldWait := doctorRunGrove, doctorRegistryAPI, doctorRegistryLocalLogin, doctorOpenURL, doctorWorkerPickupWait
 	doctorChecks = func(context.Context) ([]install.CheckResult, error) {
 		r := checks[min(n, len(checks)-1)]
 		n++
@@ -51,14 +51,13 @@ func stubDoctor(t *testing.T, terminal bool, checks ...[]install.CheckResult) (f
 	doctorFix = func(context.Context, io.Reader, io.Writer) error { *fixes++; return nil }
 	stdinIsTerminal = func() bool { return terminal }
 	doctorRunGrove = func(context.Context, ...string) error { return nil }
-	doctorReadSecret = func() (string, error) { return "", errors.New("no terminal in tests") }
 	doctorRegistryAPI = func() (registryPullAPI, error) { return nil, errors.New("not an operator") }
 	doctorRegistryLocalLogin = func(context.Context, string, string) error { return errors.New("unexpected local login") }
 	doctorOpenURL = func(context.Context, string) {}
 	doctorWorkerPickupWait = 0
 	t.Cleanup(func() {
 		doctorChecks, doctorFix, stdinIsTerminal, doctorEUID = oldChecks, oldFix, oldTerm, oldEUID
-		doctorRunGrove, doctorReadSecret, doctorRegistryAPI, doctorRegistryLocalLogin, doctorOpenURL, doctorWorkerPickupWait = oldRun, oldSecret, oldAPI, oldLocal, oldOpen, oldWait
+		doctorRunGrove, doctorRegistryAPI, doctorRegistryLocalLogin, doctorOpenURL, doctorWorkerPickupWait = oldRun, oldAPI, oldLocal, oldOpen, oldWait
 	})
 	return fixes
 }
@@ -119,8 +118,7 @@ func TestDoctor_RegistryWalkthroughArmsATypedTokenOnTheControlPlane(t *testing.T
 	api := &fakeRegistryAPI{}
 	stubDoctor(t, true, []install.CheckResult{okRow, registryRow}, []install.CheckResult{okRow, registryFixed})
 	doctorRegistryAPI = func() (registryPullAPI, error) { return api, nil }
-	doctorReadSecret = func() (string, error) { return "ghp_secret123", nil }
-	out, err := runDoctorWith(t, "2\n\n")
+	out, err := runDoctorWith(t, "2\n\nghp_secret123\n")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -170,7 +168,7 @@ func TestDoctor_WalkthroughRunsTheOfferedCommand(t *testing.T) {
 	stubDoctor(t, true, []install.CheckResult{tls}, []install.CheckResult{{Name: "nomad-tls", OK: true}})
 	var ran []string
 	doctorRunGrove = func(_ context.Context, args ...string) error { ran = args; return nil }
-	out, err := runDoctorWith(t, "y\n")
+	out, err := runDoctorWith(t, "\n")
 	if err != nil || strings.Join(ran, " ") != "install --role control-plane" {
 		t.Errorf("err=%v ran=%v\n%s", err, ran, out)
 	}

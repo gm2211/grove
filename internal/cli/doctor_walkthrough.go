@@ -11,11 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/term"
-
 	"github.com/gm2211/grove/internal/apiclient"
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/registryauth"
+	"github.com/gm2211/grove/internal/tui"
 )
 
 // maxStepTries is how many times the walkthrough re-checks one step before moving on.
@@ -43,11 +42,6 @@ var (
 			return err
 		}
 		return doctorRunner.RunAttached(ctx, exe, args...)
-	}
-	// doctorReadSecret reads a line from the terminal without echoing it.
-	doctorReadSecret = func() (string, error) {
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		return strings.TrimSpace(string(b)), err
 	}
 	// doctorRegistryAPI is the control plane's registry-pull API, as the operator.
 	doctorRegistryAPI = func() (registryPullAPI, error) { return newOperatorAPIClient() }
@@ -79,7 +73,8 @@ var _ registryPullAPI = (*apiclient.Client)(nil)
 // walkThrough takes the person through each failure only they can fix, one at a time: what is
 // wrong in a line, what to do, and a re-check once they say it's done. It returns an error when
 // anything is still failing at the end.
-func walkThrough(ctx context.Context, in io.Reader, out io.Writer, person []install.CheckResult) error {
+func walkThrough(ctx context.Context, pr *tui.Prompter, person []install.CheckResult) error {
+	out, p := pr.Out, tui.For(pr.Out)
 	if len(person) == 1 {
 		fmt.Fprintf(out, "\nOne thing needs you. I'll walk you through it.\n")
 	} else {
@@ -87,12 +82,12 @@ func walkThrough(ctx context.Context, in io.Reader, out io.Writer, person []inst
 	}
 	var fixed, left []string
 	for i, r := range person {
-		fmt.Fprintf(out, "\n[%d/%d] %s\n", i+1, len(person), r.Name)
+		fmt.Fprintf(out, "\n%s %s\n", p.Muted(fmt.Sprintf("[%d/%d]", i+1, len(person))), p.Heading(r.Name))
 		var ok, quit bool
 		if r.Name == "registry-login" && len(r.Items) > 0 && strings.Contains(r.Detail, "without a login") {
-			ok, quit = walkRegistryLogin(ctx, in, out, r)
+			ok, quit = walkRegistryLogin(ctx, pr, r)
 		} else {
-			ok, quit = walkGeneric(ctx, in, out, r)
+			ok, quit = walkGeneric(ctx, pr, r)
 		}
 		if ok {
 			fixed = append(fixed, r.Name)
@@ -108,49 +103,56 @@ func walkThrough(ctx context.Context, in io.Reader, out io.Writer, person []inst
 	}
 	fmt.Fprintln(out)
 	if len(left) == 0 {
-		fmt.Fprintln(out, "✓ All fixed.")
+		fmt.Fprintln(out, p.Color(tui.ToneGood, "✓ All fixed."))
 		return nil
 	}
 	if len(fixed) > 0 {
-		fmt.Fprintf(out, "Fixed: %s. ", strings.Join(fixed, ", "))
+		fmt.Fprintf(out, "%s ", p.Color(tui.ToneGood, "Fixed: "+strings.Join(fixed, ", ")+"."))
 	}
-	fmt.Fprintf(out, "Still to do: %s. Run `grove doctor` again whenever you're ready.\n", strings.Join(left, ", "))
+	fmt.Fprintf(out, "Still to do: %s. Run %s again whenever you're ready.\n", strings.Join(left, ", "), p.Code("grove doctor"))
 	return errors.New("one or more checks failed")
+}
+
+// stepChoice turns a prompt's answer into what the step does next.
+func stepChoice(choice string, err error) (skip, quit bool) {
+	if err != nil {
+		return false, true // Esc, Ctrl-C, or no more answers
+	}
+	return choice == "s", choice == "q"
 }
 
 // walkGeneric is one step for any check: the problem, the one thing to do (or an offer to run the
 // grove command that does it), then a re-check.
-func walkGeneric(ctx context.Context, in io.Reader, out io.Writer, r install.CheckResult) (ok, quit bool) {
+func walkGeneric(ctx context.Context, pr *tui.Prompter, r install.CheckResult) (ok, quit bool) {
+	out, p := pr.Out, tui.For(pr.Out)
 	for try := 1; try <= maxStepTries; try++ {
-		fmt.Fprintf(out, "  Problem: %s\n", r.Detail)
+		fmt.Fprintf(out, "  %s %s\n", p.Color(tui.ToneBad, "Problem:"), codeSpans(p, r.Detail))
 		if len(r.Run) > 0 {
 			cmd := "grove " + strings.Join(r.Run, " ")
-			fmt.Fprintf(out, "  I can fix it by running `%s`.\n", cmd)
-			switch ask(in, out, "  Run it now? [Y]es / [s]kip / [q]uit: ") {
-			case "s":
-				return false, false
-			case "q":
-				return false, true
+			fmt.Fprintf(out, "  I can fix it by running %s.\n", p.Code(cmd))
+			if skip, quit := stepChoice(pr.Select("  Run it now?", []tui.Choice{
+				{Key: "", Label: "Run " + cmd}, {Key: "s", Label: "Skip for now"}, {Key: "q", Label: "Quit"},
+			})); skip || quit {
+				return false, quit
 			}
 			if err := doctorRunGrove(ctx, r.Run...); err != nil {
-				fmt.Fprintf(out, "  `%s` failed: %v\n", cmd, err)
+				fmt.Fprintf(out, "  %s failed: %v\n", cmd, err)
 			}
 		} else {
 			if r.Remediation != "" {
-				fmt.Fprintf(out, "  To do:   %s\n", r.Remediation)
+				fmt.Fprintf(out, "  %s   %s\n", p.Color(tui.ToneGood, "To do:"), codeSpans(p, r.Remediation))
 			}
-			switch ask(in, out, "  Press Enter when it's done and I'll check again ([s]kip, [q]uit): ") {
-			case "s":
-				return false, false
-			case "q":
-				return false, true
+			if skip, quit := stepChoice(pr.Select("  When it's done:", []tui.Choice{
+				{Key: "", Label: "Done, check again"}, {Key: "s", Label: "Skip for now"}, {Key: "q", Label: "Quit"},
+			})); skip || quit {
+				return false, quit
 			}
 		}
 		if r = doctorRecheck(ctx, r.Name); r.OK {
-			fmt.Fprintln(out, "  ✓ Fixed.")
+			fmt.Fprintln(out, "  "+p.Color(tui.ToneGood, "✓ Fixed."))
 			return true, false
 		}
-		fmt.Fprintln(out, "  ✗ Not yet.")
+		fmt.Fprintln(out, "  "+p.Color(tui.ToneBad, "✗ Not yet."))
 	}
 	fmt.Fprintln(out, "  Moving on; this one is still open.")
 	return false, false
@@ -158,9 +160,10 @@ func walkGeneric(ctx context.Context, in io.Reader, out io.Writer, r install.Che
 
 // walkRegistryLogin gets this worker's VM images pullable: made public on GitHub, or a token the
 // person types (hidden) that grove arms on the control plane, so no worker stores it.
-func walkRegistryLogin(ctx context.Context, in io.Reader, out io.Writer, r install.CheckResult) (ok, quit bool) {
+func walkRegistryLogin(ctx context.Context, pr *tui.Prompter, r install.CheckResult) (ok, quit bool) {
+	out, p := pr.Out, tui.For(pr.Out)
 	fmt.Fprintf(out, "  This Mac's VMs come from %s, and ghcr.io won't hand %s over without a login.\n",
-		strings.Join(r.Items, ", "), them(len(r.Items)))
+		p.Code(strings.Join(r.Items, ", ")), them(len(r.Items)))
 	var armed *registryauth.Status
 	api, apiErr := doctorRegistryAPI()
 	if apiErr == nil {
@@ -169,44 +172,39 @@ func walkRegistryLogin(ctx context.Context, in io.Reader, out io.Writer, r insta
 		}
 	}
 	for try := 1; try <= maxStepTries; try++ {
-		fmt.Fprintf(out, "  How should this Mac get %s?\n", them(len(r.Items)))
-		fmt.Fprintln(out, "    1  Make the package public on GitHub (no login needed anywhere; best for images with nothing secret in them)")
+		choices := []tui.Choice{{Key: "1", Label: "Make the package public on GitHub (no login anywhere; best when nothing in it is secret)"}}
 		if armed != nil {
-			fmt.Fprintf(out, "    2  Let the control plane's ghcr.io login (%s) cover them too (no token to type)\n", armed.User)
-			fmt.Fprintln(out, "    3  Type a new GitHub token with read:packages (hidden as you type)")
+			choices = append(choices,
+				tui.Choice{Key: "2", Label: "Let the control plane's ghcr.io login (" + armed.User + ") cover " + them(len(r.Items)) + " too, no token to type"},
+				tui.Choice{Key: "3", Label: "Type a new GitHub token with read:packages (hidden)"})
 		} else {
-			fmt.Fprintln(out, "    2  Type a GitHub token with read:packages (hidden as you type)")
+			choices = append(choices, tui.Choice{Key: "2", Label: "Type a GitHub token with read:packages (hidden)"})
 		}
-		fmt.Fprintln(out, "    s  Skip for now     q  Quit")
-		choice := ask(in, out, "  Choice [1]: ")
-		if choice == "" {
-			choice = "1"
+		choices = append(choices, tui.Choice{Key: "s", Label: "Skip for now"}, tui.Choice{Key: "q", Label: "Quit"})
+		choice, err := pr.Select(fmt.Sprintf("  How should this Mac get %s?", them(len(r.Items))), choices)
+		if skip, quit := stepChoice(choice, err); skip || quit {
+			return false, quit
 		}
-		var err error
 		switch {
-		case choice == "s":
-			return false, false
-		case choice == "q":
-			return false, true
 		case choice == "1":
-			err = makePublic(ctx, in, out, r.Items)
+			err = makePublic(ctx, pr, r.Items)
 		case choice == "2" && armed != nil:
 			err = widenArmedLogin(ctx, out, api, r.Items)
-		case choice == "2" || (choice == "3" && armed != nil):
-			err = armToken(ctx, in, out, api, apiErr, armed, r.Items)
 		default:
-			fmt.Fprintf(out, "  %q isn't one of the choices.\n", choice)
-			continue
+			err = armToken(ctx, pr, api, apiErr, armed, r.Items)
+		}
+		if errors.Is(err, tui.ErrAborted) {
+			return false, true
 		}
 		if err != nil {
-			fmt.Fprintf(out, "  ✗ %v\n", err)
+			fmt.Fprintf(out, "  %s %v\n", p.Color(tui.ToneBad, "✗"), err)
 			continue
 		}
 		if res := waitForRegistryLogin(ctx, out, choice != "1"); res.OK {
-			fmt.Fprintf(out, "  ✓ Fixed: %s\n", res.Detail)
+			fmt.Fprintf(out, "  %s %s\n", p.Color(tui.ToneGood, "✓ Fixed:"), res.Detail)
 			return true, false
 		} else {
-			fmt.Fprintf(out, "  ✗ Not yet: %s\n", res.Detail)
+			fmt.Fprintf(out, "  %s %s\n", p.Color(tui.ToneBad, "✗ Not yet:"), res.Detail)
 			if res.Name == "registry-login" && len(res.Items) > 0 {
 				r.Items = res.Items
 			}
@@ -224,19 +222,24 @@ func them(n int) string {
 }
 
 // makePublic sends the person to each package's settings page and waits for them.
-func makePublic(ctx context.Context, in io.Reader, out io.Writer, images []string) error {
-	fmt.Fprintln(out, "  On each page: scroll to \"Danger Zone\" -> Change visibility -> Public -> type the name to confirm.")
+func makePublic(ctx context.Context, pr *tui.Prompter, images []string) error {
+	out, p := pr.Out, tui.For(pr.Out)
+	fmt.Fprintln(out, "  On each page: Danger Zone -> Change visibility -> Public -> type the name to confirm.")
 	for _, image := range images {
 		u, ok := packageSettingsURL(image)
 		if !ok {
 			return fmt.Errorf("can't tell the GitHub package behind %s", image)
 		}
-		fmt.Fprintf(out, "    %s\n", u)
+		fmt.Fprintf(out, "    %s\n", p.Code(u))
 		doctorOpenURL(ctx, u)
 	}
-	fmt.Fprintln(out, "  (A 404 there means the image was never pushed: see docs/IMAGES.md.)")
-	if a := ask(in, out, "  Press Enter once they say Public: "); a == "q" || a == "s" {
-		return errors.New("skipped")
+	fmt.Fprintln(out, "  "+p.Muted("(A 404 there means the image was never pushed: see docs/IMAGES.md.)"))
+	choice, err := pr.Select("  Once it says Public:", []tui.Choice{{Key: "", Label: "Done, check again"}, {Key: "s", Label: "Back"}})
+	if err != nil {
+		return err
+	}
+	if choice == "s" {
+		return errors.New("not made public yet")
 	}
 	return nil
 }
@@ -275,24 +278,24 @@ func widenArmedLogin(ctx context.Context, out io.Writer, api registryPullAPI, im
 
 // armToken asks for a token without echoing it and arms it on the control plane, where every
 // worker fetches it in memory. Only a machine with no operator access keeps it here instead.
-func armToken(ctx context.Context, in io.Reader, out io.Writer, api registryPullAPI, apiErr error, armed *registryauth.Status, images []string) error {
+func armToken(ctx context.Context, pr *tui.Prompter, api registryPullAPI, apiErr error, armed *registryauth.Status, images []string) error {
+	out, p := pr.Out, tui.For(pr.Out)
 	owner := ""
 	if repos := imageRepos(images); len(repos) > 0 {
 		owner, _, _ = strings.Cut(repos[0], "/")
 	}
-	fmt.Fprintln(out, "  Make a classic token with only read:packages: https://github.com/settings/tokens/new?scopes=read:packages&description=grove")
-	user := ask(in, out, fmt.Sprintf("  GitHub login that owns the token [%s]: ", owner))
-	if user == "" {
-		user = owner
+	fmt.Fprintf(out, "  Make a classic token with only read:packages: %s\n",
+		p.Code("https://github.com/settings/tokens/new?scopes=read:packages&description=grove"))
+	user, err := pr.Input("  GitHub login that owns the token", owner)
+	if err != nil {
+		return err
 	}
 	if user == "" {
 		return errors.New("no GitHub login given")
 	}
-	fmt.Fprint(out, "  Paste the token (nothing shows as you type): ")
-	token, err := doctorReadSecret()
-	fmt.Fprintln(out)
+	token, err := pr.Secret("  Paste the token")
 	if err != nil {
-		return fmt.Errorf("reading the token: %w", err)
+		return err
 	}
 	if token == "" {
 		return errors.New("no token given")
@@ -346,10 +349,4 @@ func waitForRegistryLogin(ctx context.Context, out io.Writer, restart bool) inst
 		case <-time.After(3 * time.Second):
 		}
 	}
-}
-
-// ask prints prompt and returns the answer, lowercased.
-func ask(in io.Reader, out io.Writer, prompt string) string {
-	fmt.Fprint(out, prompt)
-	return strings.ToLower(readLine(in))
 }
