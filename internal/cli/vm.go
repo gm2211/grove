@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/gm2211/grove/internal/tui"
 	"io"
 	"sort"
 	"text/tabwriter"
@@ -46,8 +47,7 @@ var vmLsCmd = &cobra.Command{
 
 		sort.Slice(vms, func(i, j int) bool { return vms[i].Name < vms[j].Name })
 
-		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tWORKER\tSTATUS\tIMAGE\tAGE")
+		var rows [][]string
 
 		for _, vm := range vms {
 			age := "-"
@@ -55,10 +55,10 @@ var vmLsCmd = &cobra.Command{
 				age = time.Since(vm.CreatedAt).Round(time.Second).String()
 			}
 
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", vm.Name, vm.Worker, vm.Status, vm.Image, age)
+			rows = append(rows, []string{vm.Name, vm.Worker, vm.Status, vm.Image, age})
 		}
 
-		return w.Flush()
+		return tui.For(cmd.OutOrStdout()).Table([]string{"NAME", "WORKER", "STATUS", "IMAGE", "AGE"}, rows, tui.TableOpts{StatusCols: []int{2}})
 	},
 }
 

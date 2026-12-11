@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/server"
 )
 
@@ -176,4 +177,14 @@ func TestOwnCopyStrandedIsReported(t *testing.T) {
 	if rep := l.st.Report(); rep.UpdateState != server.UpdateStateFailed || rep.UpdateError != "run `grove doctor --fix`" {
 		t.Fatalf("report = %+v", rep)
 	}
+}
+
+type versionRunner map[string]string
+
+func (r versionRunner) runner() *install.FakeRunner {
+	f := install.NewFakeRunner()
+	for path, v := range r {
+		f.Script(path+" --version", install.FakeResult{Stdout: "grove version " + v + "\n"})
+	}
+	return f
 }

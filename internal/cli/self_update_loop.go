@@ -225,7 +225,7 @@ func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) 
 		},
 		installedNewer: func(ctx context.Context) bool {
 			// Still restart onto a binary someone else (brew) upgraded underneath.
-			return install.NewerVersion(u.diskVersion(ctx), Version)
+			return u.upgradedUnderneath(ctx)
 		},
 		restart: restart,
 		now:     time.Now,
