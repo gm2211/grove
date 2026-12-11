@@ -69,7 +69,7 @@ type CheckResult struct {
 // timeout and errors turn into a failed CheckResult rather than propagating.
 func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) []CheckResult {
 	var results []CheckResult
-	if cfg != nil && cfg.Worker.Rootless && !opts.NoAutoRootless {
+	if cfg != nil && cfg.Worker.Rootless && !opts.NoAutoRootless && !RootHelperAcceptsV2(opts) {
 		opts.Rootless = true // this worker's jobs are LaunchAgents, not LaunchDaemons
 	}
 
@@ -752,7 +752,7 @@ func checkOtherUsersWorker(ctx context.Context, r Runner, opts Options) *CheckRe
 			"under any account, so the control plane shows it offline. A worker installed with --rootless runs only " +
 			"while its user is logged in at the Mac, so it stops at every reboot",
 		Person: true, Remediation: "log the worker's user in at the Mac (fast user switching is fine), or, to have it start at " +
-			"boot with nobody logged in, run `grove setup --user <worker user>` from this admin account",
+			"boot with nobody logged in, " + otherUsersWorkerFix(),
 	}
 }
 

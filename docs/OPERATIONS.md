@@ -1125,6 +1125,31 @@ Limits:
 - A job can't call home while it runs (the grove API, your orchestrator, anything on your tailnet). Whatever
   it needs goes in with it; whatever it produces comes out as its log, exit code and artifacts.
 
+### The root helper
+
+`com.grove.root-helper` is a root LaunchDaemon, installed once on a worker Mac by an admin's
+`sudo grove doctor --fix`, that does the root steps the worker user's grove asks for. A request is a
+JSON file in its inbox (owned by the worker user, regular, size-capped, strict JSON); the helper
+checks it against a fixed grammar and answers in `status.json` (`grove root-helper status`), by
+SHA-256, never echoing a request. Request version 1 is the VM firewall's rules. Version 2 is:
+
+- `daemons`: for `com.grove.orchard-worker` and `com.grove.broker` only, a `program`, `args`, `env`
+  and `workingDir` (inside the worker user's home). The helper renders the plist from one fixed
+  template: `UserName` is its configured user (never root, never from the request), `KeepAlive` and
+  `RunAtLoad` are true, no `GroupName`, and the logs are the helper's own, `/Library/Logs/grove/<user>/<name>.log`,
+  in a directory only root can change, each file created by root without following a symlink and
+  handed to the user. Env keys are `[A-Z_][A-Z0-9_]*` and never `DYLD_`/`LD_`. It installs the plist
+  as root's 0644, `launchctl bootout` (gui and system), waits for the unload, `launchctl bootstrap
+  system`. A daemon already installed and loaded as asked is left running (the helper repeats its
+  last request every five minutes).
+- `retire`: the same two labels: bootout and remove the plist, if it is a regular root-owned file.
+- `keepAwake: true`: `pmset -a disablesleep 1`.
+
+The helper never touches files under the user's home: the user's grove removes its own old
+LaunchAgent plist once the daemon is loaded (`retire-launchagents`). `grove doctor` shows
+`worker-daemon` and `host-firewall` remedies as `grove doctor --fix` (no admin) when the helper reads
+version 2, and as the one-time `sudo grove doctor --fix` when it is missing or version 1.
+
 ### The worker Mac's own firewall
 
 The guest fences run inside the VM, so a job that gets root in its VM could take them down. The

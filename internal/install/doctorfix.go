@@ -165,12 +165,16 @@ func FixAsRoot(ctx context.Context, r Runner, exe, version, workerHint string, o
 	if err != nil {
 		return err
 	}
+	// This process is root and renders these steps itself, so they are privileged steps here even
+	// though the helper just installed would do them for the worker user.
+	opts.NoRootHelperV2 = true
 	steps, err := PendingRootSteps(ctx, r, opts)
 	if err != nil {
 		return err
 	}
 	if len(steps) == 0 {
 		fmt.Fprintln(out, "No other root steps are needed.")
+		fmt.Fprintf(out, "From now on `grove doctor --fix` as %s needs no admin: the root helper does the worker daemons, keep-awake and the VM firewall.\n", u.Username)
 		return nil
 	}
 	script := "set -e\n"
@@ -187,5 +191,9 @@ func FixAsRoot(ctx context.Context, r Runner, exe, version, workerHint string, o
 	if _, stderr, err := r.Run(ctx, "/bin/sh", "-e", "-c", script); err != nil {
 		return fmt.Errorf("root steps %s: %w %s", strings.Join(names, ", "), err, strings.TrimSpace(stderr))
 	}
-	return recheckRootSteps(ctx, steps)
+	if err := recheckRootSteps(ctx, steps); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "From now on `grove doctor --fix` as %s needs no admin: the root helper does the worker daemons, keep-awake and the VM firewall.\n", u.Username)
+	return nil
 }

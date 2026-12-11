@@ -357,8 +357,8 @@ privileged step, printed for an admin. Keep it that way:
 root-helper install --user <worker user>` installs `com.grove.root-helper` (root, under
 `/Library/Application Support/grove/root-helper`). The worker user's grove writes a request into
 the helper's `inbox/`; the helper validates it and does it, and writes `status.json`, which the
-user's install step and `grove doctor` read. With a helper, `host-firewall` is an ordinary step.
-Keep it that way:
+user's install step and `grove doctor` read. With a helper, `host-firewall` (and, with a version 2
+helper, the worker daemons and keep-awake) is an ordinary step. Keep it that way:
 
 - The helper never runs new code. Its binary is copied once from the admin's grove (refused when
   the worker user can write it or a directory above it) and never self-updates: every release is
@@ -380,6 +380,28 @@ Keep it that way:
   `O_NOFOLLOW`, size-capped, strict JSON. It runs pfctl with fixed arguments and the rules on stdin,
   keeps the last rules that loaded and goes back to them, and never echoes a request into its
   status.
+- Request kinds: version 1, the VM firewall's rules. Version 2 (`roothelperv2.go`; the helper
+  accepts both, status `accepts: [1,2]`, and a v2 request carries no firewall): the worker's two
+  LaunchDaemons, their retirement, and `keepAwake: true` (`pmset -a disablesleep 1`, nothing else).
+  The allowlist is exactly `com.grove.orchard-worker` and `com.grove.broker`; the control plane
+  stays login-based. The helper renders every plist itself (`renderHelperDaemonPlist`, one fixed
+  template, XML-escaped request text): `UserName` is the configured user, never from the request;
+  the request holds only `program`, `args`, `env` (`[A-Z_][A-Z0-9_]*`, never `DYLD_`/`LD_`) and
+  `workingDir` (inside that user's home). Never add a field that carries a plist, a Label outside
+  the allowlist, a UserName, GroupName or any launchd key, and never a log path: the logs are
+  `/Library/Logs/grove/<user>/<name>.log` (`helperLogPaths`), in a directory only root can change,
+  created by root with `O_NOFOLLOW` and then chowned to the user. The helper never writes or removes
+  anything under the user's home; the user's grove removes its own LaunchAgent plist
+  (`retire-launchagents`). A daemon already installed and loaded as asked is left running, because
+  the helper repeats the last request every five minutes.
+- With a v2 helper (`RootHelperAcceptsV2`; `Options.NoRootHelperV2` turns it off for `FixAsRoot`,
+  which is root already and runs the same steps as root script), `worker-daemons`,
+  `retire-worker-daemons` and `disable-sleep` are ordinary steps that submit a request and wait for
+  the status that carries its SHA-256; their check accepts the helper's plist or the admin-installed
+  one. `AutoRootless` is false, and a `worker.rootless` in config.yaml gives way to daemons unless
+  `--rootless` is on the command line. With a v2 helper grove never prints a root block, "as an
+  admin" or `grove setup --user`; without one it says once: an admin runs `sudo grove doctor --fix`
+  (`RootHelperNeededHint`). `softnet-root` and `retire-other-user-stacks` are not covered.
 
 ## Self-update — nobody upgrades grove by hand
 

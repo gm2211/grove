@@ -221,7 +221,7 @@ func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) 
 			if err != nil || !install.NewerVersion(v, Version) {
 				return ""
 			}
-			return fmt.Sprintf("grove %s is installed at %s, but this Mac's worker LaunchDaemons still run %s (%s); on that Mac run `grove doctor --fix` once, which asks for an admin's password", v, own, u.exe, Version)
+			return fmt.Sprintf("grove %s is installed at %s, but this Mac's worker LaunchDaemons still run %s (%s); on that Mac run `grove doctor --fix` as the worker user (no admin needed with the root helper; without it, an admin runs `sudo grove doctor --fix` once)", v, own, u.exe, Version)
 		},
 		installedNewer: func(ctx context.Context) bool {
 			// Still restart onto a binary someone else (brew) upgraded underneath.
