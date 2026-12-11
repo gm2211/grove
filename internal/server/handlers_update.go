@@ -259,7 +259,7 @@ func (s *Server) requestWorkerUpdate(name string) (WorkerUpdateResponse, int, st
 	st := s.workerGroves.status(name)
 	switch {
 	case st == nil || st.ReportedAt.IsZero():
-		resp.Note = "this worker has not reported its grove version yet (it runs a grove older than 0.1.75, or its broker is not running); it updates on its next poll if it can"
+		resp.Note = "this worker has not reported its grove version yet (it runs a grove older than 0.1.76, or its broker is not running); it updates on its next poll if it can"
 	case st.UpdateMode == UpdateModeHomebrew:
 		resp.Note = "this worker's grove is Homebrew's, which its user can't upgrade: it installs its own verified copy in ~/.local/bin and switches its worker to it, once no job is running there"
 	case st.UpdateMode == UpdateModeReadOnly:
