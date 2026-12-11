@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **`grove worker update` prints a table you can read.** One line per Mac: the grove it runs now
+  and what happens next (up to date, updates to X once idle, offline), the latest release on top,
+  and a "Needs you" list for the Macs only a person can fix.
+
 - **A Homebrew grove's broker restarts onto `brew upgrade` again.** It compared its own Cellar
   path, which an upgrade leaves in place, so a broker could run an old grove for days (one ran
   0.1.70 while 0.1.76 was installed). It now also checks the `/opt/homebrew/bin/grove` link it was
