@@ -591,7 +591,7 @@ func checkWorkerShape(ctx context.Context, opts Options, cfg *config.Config) Che
 		return CheckResult{Name: name, OK: false,
 			Detail: fmt.Sprintf("no Orchard worker matches the workerSelector of pool(s) %s; this Mac's worker is %q with labels %q",
 				strings.Join(orphaned, ", "), id.Name, id.Labels),
-			Remediation: "re-run `grove install --role worker --name <the name the selector expects> [--labels ...]` on this Mac (on the control plane host it also rewrites fleet.yaml and deletes the old worker record)"}
+			Person: true, Remediation: "re-run `grove install --role worker --name <the name the selector expects> [--labels ...]` on this Mac (on the control plane host it also rewrites fleet.yaml and deletes the old worker record)"}
 	}
 	return CheckResult{Name: name, OK: true, Detail: "current launch shape; every pool's workerSelector matches a worker"}
 }

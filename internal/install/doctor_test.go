@@ -19,6 +19,7 @@ import (
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/pki"
+	"github.com/gm2211/grove/internal/registryauth"
 )
 
 // newHangingListener accepts TCP connections and never responds, so tests can verify doctor's
@@ -346,23 +347,73 @@ func writeFleetYAML(t *testing.T, dir, image string) string {
 	return path
 }
 
-// TestRunDoctor_WarnsOnUnauthenticatedGHCRImages covers the doctor half of the registry-login
-// feature: fleet.yaml pulling a ghcr.io image with no recorded `tart login ghcr.io` on this
-// machine must fail the registry-login check with the exact remediation text (make the packages
-// public, or re-run `grove install --role worker --registry-token …`).
+// pullAs answers every anonymous pull probe with access, recording the images asked about.
+func pullAs(access registryauth.PullAccess, asked *[]string) func(context.Context, string) (registryauth.PullAccess, error) {
+	return func(_ context.Context, image string) (registryauth.PullAccess, error) {
+		if asked != nil {
+			*asked = append(*asked, image)
+		}
+		if access == registryauth.PullUnknown {
+			return access, errors.New("network down")
+		}
+		return access, nil
+	}
+}
+
+// TestRunDoctor_WarnsOnUnauthenticatedGHCRImages: fleet.yaml pulling a ghcr.io image that ghcr.io
+// won't serve anonymously, with no login on this machine, fails registry-login as a failure only
+// the person can fix (re-running the install changes nothing), naming the image and the routes.
 func TestRunDoctor_WarnsOnUnauthenticatedGHCRImages(t *testing.T) {
 	home := t.TempDir()
 	fleetPath := writeFleetYAML(t, home, "ghcr.io/gm2211/grove-macos-worker:latest")
 	cfg := &config.Config{Fleet: fleetPath}
-	opts := Options{Home: home, GOOS: "darwin", LookPath: alwaysFailLookPath, Exists: alwaysFalseExists}
+	var asked []string
+	opts := Options{Home: home, GOOS: "darwin", LookPath: alwaysFailLookPath, Exists: alwaysFalseExists,
+		AnonymousPull: pullAs(registryauth.PullDenied, &asked)}
 
 	results := RunDoctor(context.Background(), NewFakeRunner(), opts, cfg)
 	r := findResult(t, results, "registry-login")
-	if r.OK {
-		t.Error("expected registry-login to fail: ghcr.io image with no login marker recorded")
+	if r.OK || !r.Person {
+		t.Errorf("expected registry-login to fail as a person-only fix, got %+v", r)
 	}
-	if !strings.Contains(r.Remediation, "Change visibility") || !strings.Contains(r.Remediation, "grove registry login") {
-		t.Errorf("Remediation = %q, want both the public-visibility and `grove registry login` options", r.Remediation)
+	if len(asked) != 1 || asked[0] != "ghcr.io/gm2211/grove-macos-worker:latest" {
+		t.Errorf("probed %v", asked)
+	}
+	if len(r.Items) != 1 || r.Items[0] != asked[0] || !strings.Contains(r.Detail, asked[0]) {
+		t.Errorf("the failure must name the image: %+v", r)
+	}
+	if !strings.Contains(r.Remediation, "Change visibility") || !strings.Contains(r.Remediation, "grove registry pull enable") {
+		t.Errorf("Remediation = %q, want the public-visibility and control-plane login options", r.Remediation)
+	}
+}
+
+// TestRunDoctor_RegistryLoginPassesForPublicImages: an image ghcr.io serves to anyone needs no
+// login, so there is nothing to fix (this is what made doctor --fix loop: it failed anyway).
+func TestRunDoctor_RegistryLoginPassesForPublicImages(t *testing.T) {
+	home := t.TempDir()
+	fleetPath := writeFleetYAML(t, home, "ghcr.io/cirruslabs/macos-sequoia-base:latest")
+	opts := Options{Home: home, GOOS: "darwin", LookPath: alwaysFailLookPath, Exists: alwaysFalseExists,
+		AnonymousPull: pullAs(registryauth.PullPublic, nil)}
+	r := findResult(t, RunDoctor(context.Background(), NewFakeRunner(), opts, &config.Config{Fleet: fleetPath}), "registry-login")
+	if !r.OK || r.Warn || !strings.Contains(r.Detail, "public") {
+		t.Errorf("a public image needs no login, got %+v", r)
+	}
+}
+
+// TestRunDoctor_RegistryLoginMissingTagAndUnreachable: a missing tag fails (person-only), and a
+// registry doctor couldn't ask only warns: never a failure doctor can't stand behind.
+func TestRunDoctor_RegistryLoginMissingTagAndUnreachable(t *testing.T) {
+	home := t.TempDir()
+	fleetPath := writeFleetYAML(t, home, "ghcr.io/acme/base:nope")
+	cfg := &config.Config{Fleet: fleetPath}
+	opts := Options{Home: home, GOOS: "darwin", LookPath: alwaysFailLookPath, Exists: alwaysFalseExists,
+		AnonymousPull: pullAs(registryauth.PullMissing, nil)}
+	if r := findResult(t, RunDoctor(context.Background(), NewFakeRunner(), opts, cfg), "registry-login"); r.OK || !r.Person || !strings.Contains(r.Detail, "tag") {
+		t.Errorf("missing tag: %+v", r)
+	}
+	opts.AnonymousPull = pullAs(registryauth.PullUnknown, nil)
+	if r := findResult(t, RunDoctor(context.Background(), NewFakeRunner(), opts, cfg), "registry-login"); !r.OK || !r.Warn {
+		t.Errorf("unreachable registry: %+v", r)
 	}
 }
 

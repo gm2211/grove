@@ -17,6 +17,7 @@ import (
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/provenance"
+	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/wire"
 )
 
@@ -113,6 +114,10 @@ type Options struct {
 	// OrchardClient builds the Orchard client doctor uses. Test override; defaults to
 	// wire.NewOrchardClient.
 	OrchardClient func(config.Endpoint) (orchard.Client, error)
+
+	// AnonymousPull asks a registry, with no credential, whether an image can be pulled. Test
+	// override; defaults to registryauth.AnonymousPull.
+	AnonymousPull func(ctx context.Context, image string) (registryauth.PullAccess, error)
 
 	// LookPath resolves a binary name to a path like exec.LookPath. Test override.
 	LookPath func(name string) (string, error)
@@ -221,6 +226,15 @@ func (o Options) lookPath() func(string) (string, error) {
 		return o.LookPath
 	}
 	return exec.LookPath
+}
+
+func (o Options) anonymousPull(ctx context.Context, image string) (registryauth.PullAccess, error) {
+	if o.AnonymousPull != nil {
+		return o.AnonymousPull(ctx, image)
+	}
+	ctx, cancel := context.WithTimeout(ctx, httpCheckTimeout)
+	defer cancel()
+	return registryauth.AnonymousPull(ctx, nil, image)
 }
 
 func (o Options) exists() func(string) bool {
