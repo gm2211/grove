@@ -4,6 +4,20 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **grove's tables look like the panel in a terminal.** `grove worker ls`, `worker update`, `jobs
+  ls`, `vm ls`, `fleet status` and `secret ls` draw rounded tables with colored status words
+  (green good, amber waiting, red failed or offline) through the new `internal/tui` package, on
+  Charm's lipgloss. Piped, with `NO_COLOR`, or with `TERM=dumb` the output is the same plain
+  columns as before.
+- **`grove worker update` prints a table you can read.** One line per Mac: the grove it runs now
+  and what happens next (up to date, updates to X once idle, offline), the latest release on top,
+  and a "Needs you" list for the Macs only a person can fix.
+
+- **A Homebrew grove's broker restarts onto `brew upgrade` again.** It compared its own Cellar
+  path, which an upgrade leaves in place, so a broker could run an old grove for days (one ran
+  0.1.70 while 0.1.76 was installed). It now also checks the `/opt/homebrew/bin/grove` link it was
+  started from.
+
 - **Update grove on workers from the control plane, no SSH.** Each worker's broker now reports its
   grove version on its existing poll, and the Map shows it next to every worker (flagged when it
   trails the control plane), as does `grove worker ls`. **Update grove** on the Map, or
