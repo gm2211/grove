@@ -3,7 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"text/tabwriter"
+	"github.com/gm2211/grove/internal/tui"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -27,12 +27,11 @@ func init() {
 			if err != nil {
 				return err
 			}
-			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 2, 2, ' ', 0)
-			fmt.Fprintln(tw, "ID\tKIND\tPOOL\tSTATUS\tSUBMITTED")
+			var rows [][]string
 			for _, j := range jobs {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", j.ID, j.Request.Kind, j.Request.Pool, j.Status, j.SubmittedAt.Format(time.RFC3339))
+				rows = append(rows, []string{j.ID, string(j.Request.Kind), j.Request.Pool, string(j.Status), j.SubmittedAt.Format(time.RFC3339)})
 			}
-			return tw.Flush()
+			return tui.For(cmd.OutOrStdout()).Table([]string{"ID", "KIND", "POOL", "STATUS", "SUBMITTED"}, rows, tui.TableOpts{StatusCols: []int{3}})
 		},
 	}
 

@@ -3,12 +3,12 @@ package cli
 import (
 	"context"
 	"fmt"
+	"github.com/gm2211/grove/internal/tui"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"sort"
-	"text/tabwriter"
 	"time"
 
 	"github.com/gm2211/grove/internal/apiclient"
@@ -144,8 +144,7 @@ var fleetStatusCmd = &cobra.Command{
 
 		sort.Slice(vms, func(i, j int) bool { return vms[i].Name < vms[j].Name })
 
-		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "POOL\tWORKER\tVM\tSTATUS\tAGE\tTTL")
+		var rows [][]string
 
 		for _, vm := range vms {
 			pool, worker := fleet.PoolAndHost(vm)
@@ -160,10 +159,10 @@ var fleetStatusCmd = &cobra.Command{
 				ttl = vm.TTL.String()
 			}
 
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", pool, worker, vm.Name, vm.Status, age, ttl)
+			rows = append(rows, []string{pool, worker, vm.Name, vm.Status, age, ttl})
 		}
 
-		if err := w.Flush(); err != nil {
+		if err := tui.For(cmd.OutOrStdout()).Table([]string{"POOL", "WORKER", "VM", "STATUS", "AGE", "TTL"}, rows, tui.TableOpts{StatusCols: []int{3}}); err != nil {
 			return err
 		}
 

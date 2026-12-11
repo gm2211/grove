@@ -3,10 +3,10 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/gm2211/grove/internal/tui"
 	"io"
 	"sort"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -150,23 +150,35 @@ func orNewest(latest string) string {
 }
 
 func writeUpdateRows(out io.Writer, rows []updateRow, latest string) {
+	p := tui.For(out)
 	if latest != "" {
-		fmt.Fprintf(out, "Latest grove: %s\n\n", latest)
+		p.Println(p.Heading("Latest grove:") + " " + latest + "\n")
 	}
-	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "MAC\tNOW\tNEXT")
+	table := make([][]string, 0, len(rows))
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%s\n", r.Name, r.Now, r.Next)
+		table = append(table, []string{r.Name, r.Now, r.Next})
 	}
-	w.Flush()
+	_ = p.Table([]string{"MAC", "NOW", "NEXT"}, table, tui.TableOpts{StatusCols: []int{1, 2}})
 	var todo []string
 	for _, r := range rows {
 		if r.Todo != "" {
-			todo = append(todo, fmt.Sprintf("  %s: %s", r.Name, r.Todo))
+			todo = append(todo, "  "+r.Name+": "+codeSpans(p, r.Todo))
 		}
 	}
 	if len(todo) > 0 {
-		fmt.Fprintf(out, "\nNeeds you:\n%s\n", strings.Join(todo, "\n"))
+		p.Println("\n" + p.Color(tui.ToneWait, "Needs you:") + "\n" + strings.Join(todo, "\n"))
 	}
-	fmt.Fprintln(out, "\nProgress: `grove worker ls`.")
+	p.Println("\n" + p.Muted("Progress:") + " " + codeSpans(p, "`grove worker ls`."))
+}
+
+// codeSpans styles each `command` in s as code on a terminal (keeping the backticks off it).
+func codeSpans(p tui.Printer, s string) string {
+	if !p.Styled {
+		return s
+	}
+	parts := strings.Split(s, "`")
+	for i := 1; i < len(parts); i += 2 {
+		parts[i] = p.Code(parts[i])
+	}
+	return strings.Join(parts, "")
 }

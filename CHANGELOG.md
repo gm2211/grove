@@ -4,6 +4,11 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **grove's tables look like the panel in a terminal.** `grove worker ls`, `worker update`, `jobs
+  ls`, `vm ls`, `fleet status` and `secret ls` draw rounded tables with colored status words
+  (green good, amber waiting, red failed or offline) through the new `internal/tui` package, on
+  Charm's lipgloss. Piped, with `NO_COLOR`, or with `TERM=dumb` the output is the same plain
+  columns as before.
 - **`grove worker update` prints a table you can read.** One line per Mac: the grove it runs now
   and what happens next (up to date, updates to X once idle, offline), the latest release on top,
   and a "Needs you" list for the Macs only a person can fix.

@@ -3,10 +3,10 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"github.com/gm2211/grove/internal/tui"
 	"io"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -124,8 +124,7 @@ func printSecrets(out io.Writer, list []secrets.Secret) {
 		fmt.Fprintln(out, "no named secrets")
 		return
 	}
-	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tALLOW\tFINGERPRINT\tUPDATED\tLAST USED")
+	var rows [][]string
 	for _, s := range list {
 		who := "(operators only)"
 		if len(s.Allow) > 0 {
@@ -135,7 +134,7 @@ func printSecrets(out io.Writer, list []secrets.Secret) {
 		if s.LastUsedAt != nil {
 			used = s.LastUsedAt.Format(time.RFC3339)
 		}
-		fmt.Fprintf(tw, "%s\t%s\tsha256:%s\t%s\t%s\n", s.Name, who, s.Fingerprint, s.UpdatedAt.Format(time.RFC3339), used)
+		rows = append(rows, []string{s.Name, who, "sha256:" + s.Fingerprint, s.UpdatedAt.Format(time.RFC3339), used})
 	}
-	_ = tw.Flush()
+	_ = tui.For(out).Table([]string{"NAME", "ALLOW", "FINGERPRINT", "UPDATED", "LAST USED"}, rows, tui.TableOpts{})
 }

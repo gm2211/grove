@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
+	"github.com/gm2211/grove/internal/tui"
 	"sort"
+	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/gm2211/grove/internal/server"
@@ -35,8 +35,9 @@ var workerLsCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tARCH\tRUNTIME\tONLINE\tPAUSED\tSNOOZED\tLAST SEEN\tGROVE")
+		p := tui.For(cmd.OutOrStdout())
+		headers := []string{"NAME", "ARCH", "RUNTIME", "ONLINE", "PAUSED", "SNOOZED", "LAST SEEN", "GROVE"}
+		opts := tui.TableOpts{StatusCols: []int{3, 7}}
 
 		// The control plane's /fleet knows about snoozes; Orchard alone does not. A device with a
 		// server URL goes through the API, and only falls back to Orchard (with a warning) when it
@@ -44,8 +45,7 @@ var workerLsCmd = &cobra.Command{
 		if cfg.Server.URL != "" {
 			fl, ferr := fetchFleet(cmd.Context())
 			if ferr == nil {
-				writeWorkerRows(w, fl.Workers, time.Now())
-				return w.Flush()
+				return p.Table(headers, workerRows(fl.Workers, time.Now()), opts)
 			}
 			if cfg.Orchard.URL == "" {
 				return fmt.Errorf("list workers through %s: %w", cfg.Server.URL, ferr)
@@ -62,14 +62,15 @@ var workerLsCmd = &cobra.Command{
 			return err
 		}
 		sort.Slice(workers, func(i, j int) bool { return workers[i].Name < workers[j].Name })
+		var rows [][]string
 		for _, wk := range workers {
 			lastSeen := "-"
 			if !wk.LastSeen.IsZero() {
 				lastSeen = time.Since(wk.LastSeen).Round(time.Second).String() + " ago"
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\t%s\n", wk.Name, wk.Arch, wk.Runtime, !wk.Offline, wk.SchedulingPaused, "?", lastSeen, "?")
+			rows = append(rows, []string{wk.Name, wk.Arch, string(wk.Runtime), strconv.FormatBool(!wk.Offline), strconv.FormatBool(wk.SchedulingPaused), "?", lastSeen, "?"})
 		}
-		return w.Flush()
+		return p.Table(headers, rows, opts)
 	},
 }
 
@@ -82,8 +83,9 @@ func fetchFleet(ctx context.Context) (*server.FleetResponse, error) {
 	return api.Fleet(ctx)
 }
 
-// writeWorkerRows renders /fleet's worker entries as `grove worker ls` rows.
-func writeWorkerRows(w io.Writer, workers []server.FleetEntry, now time.Time) {
+// workerRows renders /fleet's worker entries as `grove worker ls` rows.
+func workerRows(workers []server.FleetEntry, now time.Time) [][]string {
+	var rows [][]string
 	for _, e := range workers {
 		var raw struct {
 			Runtime  string    `json:"runtime"`
@@ -96,8 +98,9 @@ func writeWorkerRows(w io.Writer, workers []server.FleetEntry, now time.Time) {
 		if !raw.LastSeen.IsZero() {
 			lastSeen = now.Sub(raw.LastSeen).Round(time.Second).String() + " ago"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\t%s\n", e.Name, e.Arch, raw.Runtime, e.Online, e.Cordoned, snoozedColumn(e.SnoozedUntil), lastSeen, groveColumn(e.Grove))
+		rows = append(rows, []string{e.Name, e.Arch, raw.Runtime, strconv.FormatBool(e.Online), strconv.FormatBool(e.Cordoned), snoozedColumn(e.SnoozedUntil), lastSeen, groveColumn(e.Grove)})
 	}
+	return rows
 }
 
 // groveColumn is a worker's grove version and, when there is one, what its update is doing.
