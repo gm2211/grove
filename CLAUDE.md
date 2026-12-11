@@ -575,7 +575,10 @@ changes what a release ships, `.github/workflows/autorelease.yml` tags the next 
 refuses a tag that is not `vX.Y.Z` or whose commit is not on `main`, and only the `goreleaser` job
 holds write permissions: the UI is built (`npm ci --ignore-scripts`) in a read-only job and handed
 over as an artifact. Keep both: no npm, and no step that runs repository-chosen code beyond `go
-build`, in the job that can publish. Never ask the operator to
+build`, in the job that can publish. A release whose provenance
+attestation failed (Sigstore's log answering 500; release.yml tries three times) is one no machine
+installs, so the next green main cuts the following patch version from the same code
+(`lacks_provenance` in next-release-tag.sh; an unknown answer never releases). Never ask the operator to
 push a tag for a patch release; a hand-pushed `v*` tag is only for a new minor or major version.
 goreleaser also regenerates `Formula/grove.rb` in
 this same repo — grove is its own Homebrew tap, no separate `gm2211/homebrew-tap` repo or PAT.

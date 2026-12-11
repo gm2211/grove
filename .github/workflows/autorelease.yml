@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # pushing the tag
+      attestations: read # does the latest release have its provenance? (next-release-tag.sh)
     outputs:
       tag: ${{ steps.next.outputs.tag }}
     steps:
@@ -41,6 +42,8 @@ jobs:
         id: next
         env:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          # Read-only use: asking whether the latest release has its provenance attestation.
+          GH_TOKEN: ${{ github.token }}
         run: .github/scripts/next-release-tag.sh "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Push the tag
