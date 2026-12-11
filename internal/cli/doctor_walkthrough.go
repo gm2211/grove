@@ -102,6 +102,10 @@ func walkThrough(ctx context.Context, pr *tui.Prompter, person []install.CheckRe
 		}
 	}
 	fmt.Fprintln(out)
+	if pr.Closed {
+		fmt.Fprintf(out, "No answer (stdin closed); run %s at a terminal to continue.\n", p.Code("grove doctor"))
+		return errors.New("one or more checks failed")
+	}
 	if len(left) == 0 {
 		fmt.Fprintln(out, p.Color(tui.ToneGood, "✓ All fixed."))
 		return nil
@@ -193,7 +197,7 @@ func walkRegistryLogin(ctx context.Context, pr *tui.Prompter, r install.CheckRes
 		default:
 			err = armToken(ctx, pr, api, apiErr, armed, r.Items)
 		}
-		if errors.Is(err, tui.ErrAborted) {
+		if errors.Is(err, tui.ErrAborted) || errors.Is(err, io.EOF) || pr.Closed {
 			return false, true
 		}
 		if err != nil {

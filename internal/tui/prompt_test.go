@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -49,5 +50,47 @@ func TestPlainSelectDefaultAndRunningOut(t *testing.T) {
 	p, _ = plain("nope\n")
 	if _, err := p.Select("Pick", []Choice{{"1", "one"}}); !errors.Is(err, ErrAborted) {
 		t.Errorf("a script with no valid answer must not loop forever: %v", err)
+	}
+}
+
+// A closed stdin is nobody answering: never the default.
+func TestPlainConfirmEOFIsAnErrorNeverTheDefault(t *testing.T) {
+	for _, def := range []bool{true, false} {
+		p, _ := plain("")
+		v, err := p.Confirm("Fix now?", def)
+		if v || !errors.Is(err, io.EOF) {
+			t.Errorf("def=%v: got %v, %v; want false, io.EOF", def, v, err)
+		}
+		if !p.Closed {
+			t.Error("Closed not set")
+		}
+	}
+}
+
+func TestPlainConfirmAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		in       string
+		def, ans bool
+	}{
+		{"y\n", false, true}, {"n\n", true, false}, {"\n", true, true}, {"\n", false, false}, {"y", false, true},
+	} {
+		p, _ := plain(tc.in)
+		v, err := p.Confirm("Q?", tc.def)
+		if err != nil || v != tc.ans {
+			t.Errorf("%q def=%v: got %v, %v; want %v", tc.in, tc.def, v, err, tc.ans)
+		}
+	}
+}
+
+func TestPlainSelectInputSecretEOFAreErrors(t *testing.T) {
+	p, _ := plain("")
+	if _, err := p.Select("How?", []Choice{{"1", "a"}, {"2", "b"}}); !errors.Is(err, io.EOF) {
+		t.Errorf("select err = %v", err)
+	}
+	if _, err := p.Input("Login", "def"); !errors.Is(err, io.EOF) {
+		t.Errorf("input err = %v", err)
+	}
+	if _, err := p.Secret("Token"); !errors.Is(err, io.EOF) {
+		t.Errorf("secret err = %v", err)
 	}
 }

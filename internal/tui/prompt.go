@@ -29,6 +29,9 @@ type Prompter struct {
 	In     io.Reader
 	Out    io.Writer
 	Styled bool
+	// Closed is set once a plain prompt read end of input with no answer (stdin closed, /dev/null):
+	// callers use it to stop asking instead of retrying.
+	Closed bool
 	br     *bufio.Reader
 }
 
@@ -39,8 +42,11 @@ func Prompts(in io.Reader, out io.Writer) *Prompter {
 	return &Prompter{In: in, Out: out, Styled: styled}
 }
 
-// line reads one trimmed line, sharing one buffer across prompts so no answer is lost.
-func (p *Prompter) line() string {
+// line reads one trimmed line, sharing one buffer across prompts so no answer is lost. End of
+// input (or any read error) with no text is an error, never an empty answer: an empty line is
+// "take the default", a closed stdin is nobody answering. A last line with text but no newline is
+// still an answer.
+func (p *Prompter) line() (string, error) {
 	if p.br == nil {
 		if br, ok := p.In.(*bufio.Reader); ok {
 			p.br = br
@@ -48,8 +54,12 @@ func (p *Prompter) line() string {
 			p.br = bufio.NewReader(p.In)
 		}
 	}
-	s, _ := p.br.ReadString('\n')
-	return strings.TrimSpace(s)
+	s, err := p.br.ReadString('\n')
+	if err != nil && strings.TrimSpace(s) == "" {
+		p.Closed = true
+		return "", err
+	}
+	return strings.TrimSpace(s), nil
 }
 
 // run shows one form field, then replaces it with done(): the question and its answer on one line,
@@ -106,7 +116,12 @@ func (p *Prompter) Confirm(title string, def bool) (bool, error) {
 		hint = "[y/N]"
 	}
 	fmt.Fprintf(p.Out, "%s %s ", title, hint)
-	switch strings.ToLower(p.line()) {
+	a, err := p.line()
+	if err != nil {
+		fmt.Fprintln(p.Out)
+		return false, err
+	}
+	switch strings.ToLower(a) {
 	case "":
 		return def, nil
 	case "y", "yes":
@@ -153,7 +168,12 @@ func (p *Prompter) Select(title string, choices []Choice) (string, error) {
 	}
 	for {
 		fmt.Fprintf(p.Out, "  > ")
-		a := strings.ToLower(p.line())
+		a, err := p.line()
+		if err != nil {
+			fmt.Fprintln(p.Out)
+			return "", err
+		}
+		a = strings.ToLower(a)
 		if a == "" {
 			return choices[0].Key, nil
 		}
@@ -189,7 +209,12 @@ func (p *Prompter) Input(title, def string) (string, error) {
 	} else {
 		fmt.Fprintf(p.Out, "%s: ", title)
 	}
-	if a := p.line(); a != "" {
+	a, err := p.line()
+	if err != nil {
+		fmt.Fprintln(p.Out)
+		return "", err
+	}
+	if a != "" {
 		return a, nil
 	}
 	return def, nil
@@ -214,9 +239,9 @@ func (p *Prompter) Secret(title string) (string, error) {
 		fmt.Fprintln(p.Out)
 		return strings.TrimSpace(string(b)), err
 	}
-	v := p.line()
+	v, err := p.line()
 	fmt.Fprintln(p.Out)
-	return v, nil
+	return v, err
 }
 
 // answered is a finished question: the title, then the answer in green.
