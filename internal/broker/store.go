@@ -1,6 +1,7 @@
 // Package broker is the credential broker that runs on each worker Mac's host, outside the
 // hypervisor. A job never holds a real credential: it gets a placeholder ("gph1_…"), and its
-// requests to a short list of upstreams (GitHub, Anthropic, OpenAI/ChatGPT) go through the broker,
+// requests to a short list of upstreams (GitHub, Anthropic, OpenAI/ChatGPT, Google's coding-agent
+// API) go through the broker,
 // which swaps the placeholder for the real token on the way out and strips the real token from the
 // response on the way back. Everything else a job does goes direct; the broker only tunnels it
 // (to public addresses only) because tools send all their traffic to one HTTPS_PROXY.
@@ -50,6 +51,11 @@ const (
 	KindTerraform  Kind = "terraform"
 	KindRender     Kind = "render"
 	KindCloudflare Kind = "cloudflare"
+	// Google's Antigravity CLI (agy): a Google OAuth access token, sent as a Bearer token to the
+	// Gemini coding-agent API only. Never oauth2.googleapis.com: the job's agy is given a sign-in
+	// that does not expire and never refreshes; whoever submitted the job refreshes the real token
+	// and puts the new one behind the same placeholder (PUT /jobs/{id}/credentials).
+	KindGoogle Kind = "google"
 )
 
 var kindHosts = map[Kind][]string{
@@ -60,6 +66,7 @@ var kindHosts = map[Kind][]string{
 	KindTerraform:  {"app.terraform.io"},
 	KindRender:     {"api.render.com"},
 	KindCloudflare: {"api.cloudflare.com"},
+	KindGoogle:     {"aicode.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"},
 }
 
 // Hosts returns the upstream hosts a kind's token may be sent to.

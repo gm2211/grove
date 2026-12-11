@@ -158,7 +158,12 @@ sees (see docs/OPERATIONS.md "The credential broker"):
 `Submit` mints a placeholder (`gph1_…`) for each and puts the placeholder in `env_json` under
 `env`. The token stays in the control plane's memory, where the broker on the worker the job lands
 on pulls it. `kind` is `github`, `anthropic`, `openai`, `ghcr` (ghcr.io), `terraform` (app.terraform.io), `render`
-(api.render.com) or `cloudflare` (api.cloudflare.com) and fixes the hosts the token can reach.
+(api.render.com), `cloudflare` (api.cloudflare.com) or `google` (aicode.googleapis.com,
+cloudcode-pa.googleapis.com and daily-cloudcode-pa.googleapis.com: an OAuth access token for
+Google's Antigravity CLI, `agy`) and fixes the hosts the token can reach. A `google` token is never
+sent to oauth2.googleapis.com, so give the job's `agy` a sign-in that does not expire and refresh
+the real token yourself with `PUT /jobs/{id}/credentials`. `GET /healthz` lists
+`credential:google` in `features` on a grove that knows the kind.
 The stored job and the API keep `kind` and `env` only. Credentials are refused on a sealed pool,
 whose VMs can't reach a broker, and a job with credentials never falls back onto one. An unknown
 kind, an `env` that is also an `env` key or named secret, a name given twice, more than 8, or a

@@ -88,6 +88,27 @@ GROVE_CA_CONSTRAINTS
   case "$grove_ca_excluded" in *" IP:::/0"*) ;; *) return 1 ;; esac
 }
 
+# macOS: tools that verify TLS with the system's trust store (Go and Swift binaries such as
+# Antigravity's agy) ignore SSL_CERT_FILE, so the guest also trusts the broker's CA system-wide,
+# for SSL only. Its name constraints, checked above, still bound it to the broker's hosts, and the
+# VM is rebuilt when the broker's CA changes. Adding a trust root needs the trust-settings right,
+# which asks a person unless opened, so it is opened for this one call and put back.
+grove_broker_trust() {
+  grove_trust_rule=$(grove_priv security authorizationdb read com.apple.trust-settings.admin 2>/dev/null) || grove_trust_rule=""
+  if grove_priv security authorizationdb write com.apple.trust-settings.admin allow >/dev/null 2>&1 &&
+    grove_priv security add-trusted-cert -d -r trustRoot -p ssl -k /Library/Keychains/System.keychain "$1" >/dev/null 2>&1; then
+    grove_trusted=1
+  else
+    grove_trusted=0
+  fi
+  if [ -n "$grove_trust_rule" ]; then
+    printf '%s\n' "$grove_trust_rule" | grove_priv security authorizationdb write com.apple.trust-settings.admin >/dev/null 2>&1 || true
+  fi
+  if [ "$grove_trusted" = 0 ]; then
+    echo "grove: this macOS guest could not trust the broker's CA system-wide; tools that ignore SSL_CERT_FILE get no brokered credentials here" >&2
+  fi
+}
+
 grove_broker_ca=""
 grove_broker_dir=$(mktemp -d)
 if [ -n "$grove_gateway" ]; then
@@ -107,6 +128,9 @@ if [ -s "$grove_broker_dir/ca.pem" ]; then
     case "$grove_broker_ca" in
       "" | *[!A-Za-z0-9+/=]*) grove_broker_ca="" ;;
     esac
+    if [ -n "$grove_broker_ca" ] && [ "$(uname -s)" = "Darwin" ]; then
+      grove_broker_trust "$grove_broker_dir/ca.pem"
+    fi
   else
     echo "grove: the CA served on $grove_gateway:@PORT@ is not a grove credential broker's; this VM gets no broker" >&2
   fi

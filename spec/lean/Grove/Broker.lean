@@ -25,7 +25,7 @@ namespace Grove.Broker
 
 open Grove
 
-inductive Kind | github | anthropic | openai | ghcr | terraform | render | cloudflare
+inductive Kind | github | anthropic | openai | ghcr | terraform | render | cloudflare | google
   deriving DecidableEq, Repr
 
 /-- `kindHosts`: fixed in code, never configured. -/
@@ -37,6 +37,8 @@ def kindHosts : Kind → List Str
   | .terraform => ["app.terraform.io".toList]
   | .render => ["api.render.com".toList]
   | .cloudflare => ["api.cloudflare.com".toList]
+  | .google => ["aicode.googleapis.com".toList, "cloudcode-pa.googleapis.com".toList,
+      "daily-cloudcode-pa.googleapis.com".toList]
 
 def hostAllowed (k : Kind) (host : Str) : Bool := (kindHosts k).contains host
 
