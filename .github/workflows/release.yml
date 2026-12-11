@@ -213,7 +213,40 @@ jobs:
       # signed with this run's OIDC identity (this workflow, this tag, this commit) and stored with
       # the repository, so `gh attestation verify <file> --repo gm2211/grove` (scripts/install.sh
       # does it when gh is there) tells an archive this workflow built from one swapped in later.
+      # Signing writes to Sigstore's public transparency log, which sometimes answers 500
+      # (v0.1.79 was published with no provenance that way, and no machine would install it). By
+      # now the release is public, so try three times over six minutes before giving up.
       - name: Attest build provenance
+        id: attest1
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/grove_*.tar.gz
+            dist/checksums.txt
+            orchard-assets/orchard_*.tar.gz
+
+      - name: Wait before attesting again
+        if: steps.attest1.outcome == 'failure'
+        run: sleep 60
+
+      - name: Attest build provenance (second try)
+        id: attest2
+        if: steps.attest1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/grove_*.tar.gz
+            dist/checksums.txt
+            orchard-assets/orchard_*.tar.gz
+
+      - name: Wait before the last try
+        if: steps.attest2.outcome == 'failure'
+        run: sleep 300
+
+      - name: Attest build provenance (last try)
+        if: steps.attest2.outcome == 'failure'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |

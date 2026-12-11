@@ -4,6 +4,11 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A release without build provenance heals itself.** v0.1.79 was published while Sigstore's
+  transparency log answered 500, so it has no attestation and no machine installs it. The release
+  workflow now tries the attestation three times, and when the latest release still has none the
+  next green `main` releases the same code again under the next patch version.
+
 - **Security review follow-ups (December, low severity).**
   - A join request from a running worker's own address is no longer a one-click approval. The
     address says which machine asks, not who on it (another user's process, or a VM behind that
