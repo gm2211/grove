@@ -20,6 +20,10 @@ type BrokerEntriesResponse struct {
 	// at start) and an armed credential covers one of those images. Never in the broker's own
 	// polls, never for a job or VM identity (only this route's broker-scoped credential gets here).
 	VMImagePull *VMImagePullLogin `json:"vmImagePull,omitempty"`
+	// UpdateGrove asks the worker to update grove now: an operator asked for it
+	// (POST /workers/{name}/update or /fleet/update) and the worker has not answered yet. It names
+	// no version; the worker installs only the latest verified release (handlers_update.go).
+	UpdateGrove bool `json:"updateGrove,omitempty"`
 }
 
 // VMImagePullLogin is the registry login a worker's Orchard worker hands Tart to pull its pools' VM
@@ -88,6 +92,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.observeBrokerCA(r, p.Name)
+	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	if pw, ok := s.keychainUnlocks.take(p.Name); ok {
 		resp.KeychainUnlock = pw
 		s.log.Info("keychain unlock collected by the worker's broker", "worker", p.Name)

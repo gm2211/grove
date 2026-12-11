@@ -4,6 +4,16 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Update grove on workers from the control plane, no SSH.** Each worker's broker now reports its
+  grove version on its existing poll, and the Map shows it next to every worker (flagged when it
+  trails the control plane), as does `grove worker ls`. **Update grove** on the Map, or
+  `grove worker update <worker>` / `--all`, asks a worker (or every worker and the control plane) to
+  update now. The worker still decides what to install: the latest release, only if newer, only if
+  its checksum and build provenance verify, and only once no job is running there. A worker on
+  Homebrew's grove that its user can't upgrade installs its own verified copy in `~/.local/bin`
+  and switches its LaunchAgents to it. `update.auto: false` now turns off only the hourly round;
+  an operator's request still updates.
+
 - **`hostXcode.components` fetches what Xcode.app does not carry.** The Metal Toolchain is a
   separate Apple download outside `Xcode.app`, so a VM sharing a Mac's Xcode failed shader builds
   with "missing Metal Toolchain". List it (`components: [MetalToolchain]`) and each shared VM that

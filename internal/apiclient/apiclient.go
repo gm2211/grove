@@ -123,10 +123,20 @@ func (c *Client) BrokerSync(ctx context.Context) (*server.BrokerEntriesResponse,
 // serves (server.BrokerCAMadeHeader), so it can rebuild the VMs that booted trusting an older one.
 // A zero caMade sends nothing.
 func (c *Client) BrokerSyncCA(ctx context.Context, caMade time.Time) (*server.BrokerEntriesResponse, error) {
+	return c.BrokerSyncReport(ctx, caMade, nil)
+}
+
+// BrokerSyncReport is BrokerSyncCA that also reports this grove's version and self-update state
+// (server.GroveReport, as headers); the answer's UpdateGrove says an operator asked it to update.
+// A nil report sends none.
+func (c *Client) BrokerSyncReport(ctx context.Context, caMade time.Time, report *server.GroveReport) (*server.BrokerEntriesResponse, error) {
 	var out server.BrokerEntriesResponse
-	var header http.Header
+	header := http.Header{}
 	if !caMade.IsZero() {
-		header = http.Header{server.BrokerCAMadeHeader: {caMade.UTC().Format(time.RFC3339)}}
+		header.Set(server.BrokerCAMadeHeader, caMade.UTC().Format(time.RFC3339))
+	}
+	if report != nil {
+		report.SetHeaders(header)
 	}
 	if err := c.doJSONHeader(ctx, http.MethodGet, "/broker/entries", header, nil, &out); err != nil {
 		return nil, err
@@ -142,6 +152,25 @@ func (c *Client) BrokerVMImagePull(ctx context.Context) (*server.VMImagePullLogi
 		return nil, err
 	}
 	return out.VMImagePull, nil
+}
+
+// UpdateWorker asks worker to update grove to the latest verified release once it is idle
+// (POST /workers/{name}/update).
+func (c *Client) UpdateWorker(ctx context.Context, worker string) (*server.WorkerUpdateResponse, error) {
+	var out server.WorkerUpdateResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/workers/"+url.PathEscape(worker)+"/update", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateFleet asks every worker and the control plane to update grove (POST /fleet/update).
+func (c *Client) UpdateFleet(ctx context.Context) (*server.FleetUpdateResponse, error) {
+	var out server.FleetUpdateResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/fleet/update", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Fleet returns the normalised fleet view: {workers, vms, nodes}.

@@ -129,3 +129,33 @@ func TestUnattendedPath_PutsHomebrewFirstAndKeepsTheRest(t *testing.T) {
 		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }
+
+// Once this user has its own grove (what a requested update installs over a Homebrew grove it
+// can't upgrade), the worker's daemons and agents are rendered to run it, not Homebrew's.
+func TestGroveExecutablePrefersThisUsersOwnCopy(t *testing.T) {
+	home := t.TempDir()
+	opts := Options{Home: home, LookPath: func(string) (string, error) { return "/opt/homebrew/bin/grove", nil }}
+	if got := groveExecutable(opts); got != "/opt/homebrew/bin/grove" {
+		t.Fatalf("no own copy: %s", got)
+	}
+	dest, err := HomebrewTakeoverTarget(opts)
+	if err != nil || dest != filepath.Join(home, ".local", "bin", "grove") {
+		t.Fatalf("takeover target = %q, %v", dest, err)
+	}
+	if err := os.Symlink("/opt/homebrew/bin/grove", dest); err != nil {
+		t.Fatal(err)
+	}
+	if got := groveExecutable(opts); got != "/opt/homebrew/bin/grove" {
+		t.Fatalf("a symlink counted as this user's own copy: %s", got)
+	}
+	if _, err := HomebrewTakeoverTarget(opts); err == nil {
+		t.Fatal("a symlink at the destination was accepted")
+	}
+	os.Remove(dest)
+	if err := os.WriteFile(dest, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := groveExecutable(opts); got != dest {
+		t.Fatalf("own copy not preferred: %s", got)
+	}
+}

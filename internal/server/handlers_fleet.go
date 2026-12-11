@@ -40,7 +40,10 @@ type FleetEntry struct {
 	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
 	SnoozeMode   string     `json:"snoozeMode,omitempty"`
 	PauseReasons []string   `json:"pauseReasons,omitempty"`
-	Raw          any        `json:"raw"`
+	// Grove is set on worker entries: the grove its broker last reported, and any update an
+	// operator asked of it (handlers_update.go).
+	Grove *WorkerGrove `json:"grove,omitempty"`
+	Raw   any          `json:"raw"`
 }
 
 // FleetResponse is the body of GET /fleet.
@@ -54,6 +57,8 @@ type FleetResponse struct {
 	// Problems are the VMs that can't take jobs, and why (fleet.Problems): boot loops, locked
 	// keychains, failures, VMs that never joined Nomad. Empty, never null, when all is well.
 	Problems []fleet.Problem `json:"problems"`
+	// ControlPlane is the grove `grove serve` runs and how its own self-update is doing.
+	ControlPlane GroveReport `json:"controlPlane"`
 }
 
 // FleetTotals is a set of at-a-glance counts derived from the same fleet snapshot as
@@ -126,6 +131,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		if e := s.opts.Pauses.Get(wrk.Name); e.Snooze != nil || e.Health != nil || e.Operator != nil {
 			applyPauses(&entry, e, now)
 		}
+		entry.Grove = s.workerGroves.status(wrk.Name)
 		if entry.SnoozedUntil != nil {
 			resp.Totals.WorkersSnoozed++
 			snoozed[wrk.Name] = true
@@ -171,6 +177,10 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp.Reconcile = s.fleetReconcile.summary()
+	resp.ControlPlane = GroveReport{Version: s.opts.Version}
+	if s.opts.SelfUpdate != nil {
+		resp.ControlPlane = s.opts.SelfUpdate.Report()
+	}
 	resp.Problems = append(fleet.Problems(vms, nodes, now),
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
 	if resp.Problems == nil {

@@ -1,12 +1,9 @@
 package cli
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +29,9 @@ installed for this user, its install is re-run with the new binary (no sudo).
 
 ` + "`grove serve`" + ` and the worker's broker do this by themselves, hourly, while no job is
 running, and then restart onto the new binary. Set ` + "`update: {auto: false}`" + ` in config.yaml to turn
-that off. A Homebrew-installed grove is upgraded with ` + "`brew upgrade grove`" + ` instead.`,
+that off (an operator's ` + "`grove worker update`" + ` still updates a worker). A Homebrew-installed grove is
+upgraded with ` + "`brew upgrade grove`" + ` instead. To update workers from the control plane, see
+` + "`grove worker update`" + `.`,
 	Args: cobra.NoArgs,
 	RunE: runSelfUpdate,
 }
@@ -83,6 +82,37 @@ type updater struct {
 	opts   install.Options
 	exe    string // this binary, symlinks resolved
 	dir    string // the grove config directory, for the lock and the pending marker
+	// dest is where an update goes: exe, or, for a Homebrew grove this user can't upgrade,
+	// this user's own copy (install.UserGroveBin), when an operator asked (useOwnCopy).
+	dest string
+}
+
+// useOwnCopy points updates at this user's own grove (install.UserGroveBin) instead of the
+// Homebrew binary this process runs: the worker install that follows renders the worker's
+// daemons or agents to run that copy, so this and every later update takes effect.
+func (u *updater) useOwnCopy() error {
+	dest, err := install.HomebrewTakeoverTarget(u.opts)
+	if err != nil {
+		return err
+	}
+	u.dest = dest
+	return nil
+}
+
+func (u *updater) destination() string {
+	if u.dest != "" {
+		return u.dest
+	}
+	return u.exe
+}
+
+// destVersion is the version an update would replace: the destination's, or this process's when
+// there is nothing there yet.
+func (u *updater) destVersion(ctx context.Context) string {
+	if v, err := install.InstalledGroveVersion(ctx, u.runner, u.destination()); err == nil {
+		return v
+	}
+	return Version
 }
 
 func newUpdater() (*updater, error) {
@@ -119,15 +149,15 @@ func (u *updater) update(ctx context.Context, latest string, out io.Writer) erro
 		return err
 	}
 	defer unlock()
-	if !install.NewerVersion(latest, u.diskVersion(ctx)) {
+	if !install.NewerVersion(latest, u.destVersion(ctx)) {
 		return nil // another process installed it while this one waited
 	}
 	// Written first: if this process dies between the new binary and the worker install (the
 	// install restarts the broker, which may be this process), the next start finishes it.
-	if err := os.WriteFile(u.pendingPath(), []byte(latest+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(u.pendingPath(), []byte(latest+"\n"+u.destination()+"\n"), 0o600); err != nil {
 		return err
 	}
-	if err := install.SelfUpdate(ctx, u.runner, u.opts, u.exe, latest, out); err != nil {
+	if err := install.SelfUpdate(ctx, u.runner, u.opts, u.destination(), latest, out); err != nil {
 		os.Remove(u.pendingPath())
 		return err
 	}
@@ -148,23 +178,40 @@ func (u *updater) finishPending(ctx context.Context, out io.Writer) error {
 }
 
 func (u *updater) finishPendingLocked(ctx context.Context, out io.Writer) error {
-	if _, err := os.Stat(u.pendingPath()); err != nil {
+	marker, err := os.ReadFile(u.pendingPath())
+	if err != nil {
 		return nil
 	}
 	if install.WorkerInstalledHere(u.opts) {
-		// The new binary's own install: it rewrites what changed (the worker wrapper) and restarts
-		// what it rewrote. --no-sudo: a root step that changed is printed, never run from here.
-		ictx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+		// The new binary's own install: it rewrites what changed (the worker wrapper, and the
+		// program the daemons or agents run once this user has its own copy) and restarts what it
+		// rewrote. --no-sudo: a root step that changed is printed, never run from here.
+		bin := u.exe
+		if lines := strings.Split(string(marker), "\n"); len(lines) > 1 && lines[1] == install.UserGroveBin(u.opts) {
+			bin = lines[1] // the copy the update went to; never any other path a file names
+		}
+		// Its own session and no tie to this process: a rootless install reloads the broker's
+		// LaunchAgent, which stops this process and its process group, and the install must
+		// live through that to load the new agent.
+		ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
 		defer cancel()
-		c := exec.CommandContext(ictx, u.exe, "install", "--role", "worker", "--no-sudo")
-		var buf bytes.Buffer
-		c.Stdout, c.Stderr = &buf, &buf
+		c := exec.CommandContext(ictx, bin, "install", "--role", "worker", "--no-sudo")
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		// Output to a file, not a pipe: a pipe would close under the install if this process ends.
+		logPath := filepath.Join(u.dir, "update-install.log")
+		logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		defer logf.Close()
+		c.Stdout, c.Stderr = logf, logf
 		home, _ := os.UserHomeDir()
 		c.Env = append(os.Environ(),
 			"PATH="+install.UnattendedPath(os.Getenv("PATH"), home),
 			install.UnattendedEnv+"=1")
 		if err := c.Run(); err != nil {
-			return fmt.Errorf("re-run the worker install with the new grove: %w\n%s", err, tail(buf.String(), 6000))
+			text, _ := os.ReadFile(logPath)
+			return fmt.Errorf("re-run the worker install with the new grove: %w\n%s", err, tail(string(text), 6000))
 		}
 		fmt.Fprintln(out, "worker install re-run with the new grove")
 	}
@@ -191,80 +238,6 @@ func lockFile(path string) (func(), error) {
 		return nil, err
 	}
 	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
-}
-
-const (
-	autoUpdateFirstCheck = 2 * time.Minute
-	autoUpdateTick       = 10 * time.Minute
-	autoUpdateEvery      = 6 // ticks between look-ups of the latest release: hourly
-)
-
-// runAutoUpdate keeps a long-running grove daemon (name, for the log) on the latest release:
-// hourly, while idle() says no job depends on this process, it installs a newer release; and
-// whenever the binary on disk is newer than this process, it calls restart, which must end the
-// process so its supervisor (launchd KeepAlive, systemd Restart=always) starts the new binary.
-// It returns at once for a development build, an install it can't replace, or update.auto: false.
-func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) bool, restart func()) {
-	u, err := newUpdater()
-	if err != nil {
-		return
-	}
-	if !install.NewerVersion("v999999.0.0", Version) {
-		return // not a release build
-	}
-	if cfg, _, err := config.Load(); err == nil && !cfg.AutoUpdate() {
-		slog.Info(name + ": self-update is off (update.auto: false)")
-		return
-	}
-	if err := install.SelfUpdatable(u.exe); err != nil {
-		slog.Info(name+": not updating grove by itself", "reason", err.Error())
-		// Still restart onto a binary someone else (brew) upgraded underneath.
-	}
-	timer := time.NewTimer(autoUpdateFirstCheck)
-	defer timer.Stop()
-	for n := 0; ; n++ {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-		timer.Reset(autoUpdateTick)
-		if !idle(ctx) {
-			continue
-		}
-		if n%autoUpdateEvery == 0 && install.SelfUpdatable(u.exe) == nil {
-			if err := u.check(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				slog.Warn(name+": self-update failed; trying again in an hour", "err", err)
-			}
-		}
-		if disk := u.diskVersion(ctx); install.NewerVersion(disk, Version) {
-			slog.Info(name+": restarting onto the grove now installed", "running", Version, "installed", disk)
-			restart()
-			return
-		}
-	}
-}
-
-func (u *updater) check(ctx context.Context) error {
-	var log bytes.Buffer
-	// A pending worker re-install that fails must not stop the look for a newer release: the
-	// newer grove may be what fixes it (0.1.45 could never get past its own failing re-install to
-	// the release that repaired it).
-	pendingErr := u.finishPending(ctx, &log)
-	latest, err := install.LatestGroveRelease(ctx, u.runner)
-	if err != nil {
-		return errors.Join(pendingErr, err)
-	}
-	if !install.NewerVersion(latest, u.diskVersion(ctx)) {
-		return pendingErr
-	}
-	err = u.update(ctx, latest, &log)
-	for _, line := range strings.Split(strings.TrimSpace(log.String()), "\n") {
-		if line != "" {
-			slog.Info("self-update: " + line)
-		}
-	}
-	return err
 }
 
 // restartSelf ends this process the way its supervisor's stop would, so it shuts down cleanly and

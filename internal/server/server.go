@@ -72,7 +72,10 @@ type Options struct {
 	// for the drained node's allocations to reach zero. Defaults to 5s; tests shrink this.
 	RecyclePollInterval time.Duration
 	// Version is a caller-supplied build version string reported by GET /healthz. Empty is fine.
-	Version              string
+	Version string
+	// SelfUpdate is `grove serve`'s own self-update: its line in GET /fleet, and what
+	// POST /fleet/update nudges. Nil leaves both out.
+	SelfUpdate           SelfUpdater
 	ControllerURL        string
 	ServerURL            string
 	IssueWorkerBootstrap func(context.Context, string) (string, error)
@@ -91,6 +94,9 @@ type Server struct {
 	// keychainUnlocks holds passwords typed into the panel until their worker's broker collects them
 	// (handlers_keychain.go). Memory only.
 	keychainUnlocks *keychainUnlocks
+	// workerGroves holds each worker's reported grove version and pending update request
+	// (handlers_update.go). Memory only.
+	workerGroves *workerGroves
 	// token is the operator token in force: Options.Token at start, then whatever
 	// SetOperatorToken last set (`grove token rotate`, picked up on SIGHUP).
 	token atomic.Pointer[string]
@@ -146,6 +152,7 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.C
 		joins:           newJoinStore(),
 		workerHosts:     &workerHosts{},
 		keychainUnlocks: &keychainUnlocks{},
+		workerGroves:    &workerGroves{},
 	}
 	s.token.Store(&opts.Token)
 	s.handler = s.routes()
@@ -218,6 +225,8 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("GET /broker/entries", s.handleBrokerEntries)
 	api.HandleFunc("POST /workers/{name}/unlock-keychain", s.handleQueueKeychainUnlock)
 	api.HandleFunc("GET /workers/{name}/unlock-keychain", s.handleKeychainUnlockStatus)
+	api.HandleFunc("POST /workers/{name}/update", s.handleWorkerUpdate)
+	api.HandleFunc("POST /fleet/update", s.handleFleetUpdate)
 
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", http.StripPrefix("/api/v1", s.withMiddleware(api)))
