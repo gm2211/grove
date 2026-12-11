@@ -240,7 +240,7 @@ A worker running Homebrew's grove that its user can't upgrade installs its own v
 LaunchDaemons) at that copy and restarts them; from then on it keeps itself current like any other.
 A rootless worker (LaunchAgents) switches by itself. One with LaunchDaemons needs an admin once:
 the Map then says so, and `grove doctor --fix` on that Mac does it. A worker on a grove older than
-0.1.75 doesn't report or listen yet: bring it to 0.1.75 once by hand (`brew upgrade grove` and
+0.1.76 doesn't report or listen yet: bring it to 0.1.76 once by hand (`brew upgrade grove` and
 restarting its worker, or `grove update`), and every later update can come from here. To roll back, move
 `grove.<version>.bak` over `grove` and set `update: {auto: false}`.
 
