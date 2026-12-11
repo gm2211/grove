@@ -217,7 +217,8 @@ in config.yaml.
 Where grove is Homebrew's, the brew user runs `brew upgrade grove`; the daemons notice the newer
 binary within ten minutes and restart onto it by themselves once idle. A worker whose user can't
 upgrade Homebrew (argos, with the brew prefix owned by an admin) is updated from the control plane
-instead, below.
+instead, below. To roll back, move `grove.<version>.bak` over `grove` and set
+`update: {auto: false}`.
 
 ### Updating workers from the control plane (no SSH)
 
@@ -241,8 +242,7 @@ LaunchDaemons) at that copy and restarts them; from then on it keeps itself curr
 A rootless worker (LaunchAgents) switches by itself. One with LaunchDaemons needs an admin once:
 the Map then says so, and `grove doctor --fix` on that Mac does it. A worker on a grove older than
 0.1.76 doesn't report or listen yet: bring it to 0.1.76 once by hand (`brew upgrade grove` and
-restarting its worker, or `grove update`), and every later update can come from here. To roll back, move
-`grove.<version>.bak` over `grove` and set `update: {auto: false}`.
+restarting its worker, or `grove update`), and every later update can come from here.
 
 A restart of the Orchard worker loses a keychain unlock typed into the Map (it lives in that
 process's session), so a Mac that relies on it needs the unlock again after an update that changed
