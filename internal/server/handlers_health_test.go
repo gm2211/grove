@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -20,8 +21,8 @@ func TestHealthz_OK(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Features) != 2 || out.Features[0] != "environment" || out.Features[1] != "toolchain" {
-		t.Errorf("features = %v, want [environment toolchain]", out.Features)
+	if strings.Join(out.Features, ",") != "environment,toolchain,credential:google" {
+		t.Errorf("features = %v, want [environment toolchain credential:google]", out.Features)
 	}
 }
 

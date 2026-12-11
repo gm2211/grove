@@ -607,8 +607,9 @@ larger body gets a 400.
 A job never holds a real credential. It gets a placeholder (`gph1_…`), and each worker Mac runs
 `grove broker`, the proxy its job VMs send traffic through (port 3128 on the VM bridge address,
 192.168.64.1 unless vmnet is configured otherwise). For a request to one of the fixed upstreams
-(github.com, api.github.com, api.anthropic.com, api.openai.com, chatgpt.com, and for deploy
-jobs ghcr.io, app.terraform.io, api.render.com and api.cloudflare.com) the broker:
+(github.com, api.github.com, api.anthropic.com, api.openai.com, chatgpt.com, Google's coding-agent
+API for `agy` (aicode.googleapis.com, cloudcode-pa.googleapis.com, daily-cloudcode-pa.googleapis.com),
+and for deploy jobs ghcr.io, app.terraform.io, api.render.com and api.cloudflare.com) the broker:
 
 - terminates TLS with its own CA (`<grove config dir>/broker/broker-ca.pem`), which is
   name-constrained to those hosts, so it can't be used to impersonate any other site. A CA kept
@@ -1004,9 +1005,12 @@ loads; a guest with no IPv4 default route gets no exception.
 At boot a shared VM fetches the broker's CA from `http://<gateway>:3128/ca.pem` and keeps it only
 if it is a single CA certificate (pathlen 0) whose critical name constraints permit only the
 broker's hosts (github.com, api.github.com, api.anthropic.com, api.openai.com, chatgpt.com,
-ghcr.io, app.terraform.io, api.render.com, api.cloudflare.com, or
+ghcr.io, app.terraform.io, api.render.com, api.cloudflare.com, aicode.googleapis.com,
+cloudcode-pa.googleapis.com, daily-cloudcode-pa.googleapis.com, or
 some of them) and exclude every IP address; even a forged CA that passes can vouch for no other
-site. The VM then
+site. A macOS guest also trusts that CA system-wide, for SSL only, because Go and Swift tools there
+(such as `agy`) verify with the system trust store and ignore `SSL_CERT_FILE`; the trust-settings
+right is opened for that one call and put back. The VM then
 advertises the broker as Nomad node meta (`grove_broker`, `grove_broker_ca`, in
 `grove-broker.hcl`), and each build/agent/shell job's `run.sh` sets `HTTPS_PROXY`/`HTTP_PROXY` to
 it and `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `REQUESTS_CA_BUNDLE` and

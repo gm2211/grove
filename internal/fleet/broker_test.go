@@ -209,3 +209,111 @@ func TestBuildStartupScript_FindsBrokerBeforeNomadRestarts(t *testing.T) {
 		}
 	}
 }
+
+// runDarwinBrokerScript runs brokerScript as a macOS guest would, with a stub security that logs
+// every call to security.log and fails `add-trusted-cert` when addFails. It returns the Nomad meta
+// file it wrote, the security log and the script's output.
+func runDarwinBrokerScript(t *testing.T, ca string, addFails bool) (meta, security, output string) {
+	t.Helper()
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl not installed")
+	}
+	fakeBin := newFakeBin(t)
+	dir := t.TempDir()
+	caFile := filepath.Join(dir, "served.pem")
+	if err := os.WriteFile(caFile, []byte(ca), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	addExit := "0"
+	if addFails {
+		addExit = "1"
+	}
+	for name, body := range map[string]string{
+		"uname": "#!/bin/sh\necho Darwin\n",
+		"route": "#!/bin/sh\n[ \"$*\" = \"-n get default\" ] || exit 64\necho '   gateway: 192.168.64.1'\n",
+		"sleep": "#!/bin/sh\nexit 0\n",
+		"curl":  "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift 2 ;; *) shift ;; esac; done\ncp \"$GROVE_TEST_CA\" \"$out\"\n",
+		"security": `#!/bin/sh
+echo "$*" >> "$GROVE_TEST_DIR/security.log"
+case "$*" in
+  "authorizationdb read com.apple.trust-settings.admin") echo '<plist>original-rule</plist>' ;;
+  "authorizationdb write com.apple.trust-settings.admin") echo "stdin: $(cat)" >> "$GROVE_TEST_DIR/security.log" ;;
+  add-trusted-cert*) head -1 "$9" | grep -q 'BEGIN CERTIFICATE' || exit 2; exit ` + addExit + ` ;;
+esac
+exit 0
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(fakeBin, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	metaDir := filepath.Join(dir, "nomad.d")
+	if err := os.MkdirAll(metaDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "set -eu\ngrove_priv() { \"$@\"; }\n" + strings.ReplaceAll(brokerScript(), "/usr/local/etc/nomad.d", metaDir)
+	cmd := guestCmd(t, fakeBin, "-c", script)
+	cmd.Env = append(cmd.Env, "GROVE_TEST_DIR="+dir, "GROVE_TEST_CA="+caFile)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("broker script failed: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(filepath.Join(metaDir, "grove-broker.hcl"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(filepath.Join(dir, "security.log"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(data), string(log), string(out)
+}
+
+// A macOS guest trusts the broker's CA system-wide, for SSL only, so Go and Swift tools that
+// ignore SSL_CERT_FILE can use brokered credentials; the trust-settings right is opened only for
+// that call and put back as it was, even when the call fails. A CA that fails the check is never
+// trusted.
+func TestBrokerScript_MacOSGuestTrustsOnlyGrovesBrokerCA(t *testing.T) {
+	real, err := broker.LoadOrCreateCA("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, log, out := runDarwinBrokerScript(t, string(real.CertPEM()), false)
+	if !strings.Contains(meta, `grove_broker    = "http://192.168.64.1:3128"`) {
+		t.Fatalf("no broker advertised:\n%s\noutput:\n%s", meta, out)
+	}
+	want := []string{
+		"authorizationdb read com.apple.trust-settings.admin",
+		"authorizationdb write com.apple.trust-settings.admin allow",
+		"add-trusted-cert -d -r trustRoot -p ssl -k /Library/Keychains/System.keychain ",
+		"authorizationdb write com.apple.trust-settings.admin",
+		"stdin: <plist>original-rule</plist>",
+	}
+	lines := strings.Split(strings.TrimSpace(log), "\n")
+	if len(lines) != len(want) {
+		t.Fatalf("security calls:\n%s\nwant %d lines", log, len(want))
+	}
+	for i, w := range want {
+		if !strings.HasPrefix(lines[i], w) {
+			t.Errorf("security call %d = %q, want prefix %q", i, lines[i], w)
+		}
+	}
+	if strings.Contains(out, "could not trust") {
+		t.Errorf("complained about a trust that worked:\n%s", out)
+	}
+
+	// A failed trust still restores the right, says why, and keeps the broker for jobs that read
+	// SSL_CERT_FILE.
+	meta, log, out = runDarwinBrokerScript(t, string(real.CertPEM()), true)
+	if meta == "" || !strings.Contains(out, "could not trust the broker's CA system-wide") {
+		t.Fatalf("failed trust: meta=%q output:\n%s", meta, out)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(log), "stdin: <plist>original-rule</plist>") {
+		t.Errorf("trust-settings right not put back:\n%s", log)
+	}
+
+	wider := testCA(t, brokerCATemplate(append(broker.InjectHosts(), "evil.example")))
+	if meta, log, _ := runDarwinBrokerScript(t, wider, false); meta != "" || log != "" {
+		t.Errorf("a looser CA was advertised or trusted: meta=%q security:\n%s", meta, log)
+	}
+}
