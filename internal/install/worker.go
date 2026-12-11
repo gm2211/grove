@@ -226,7 +226,7 @@ func buildWorkerSteps(r Runner, opts Options, out io.Writer) []Step {
 		return append(steps, rootlessTailSteps(r, opts)...)
 	}
 	steps = append(steps, daemonStageStep(opts, daemons[0]))
-	steps = append(steps, workerSleepStep(r))
+	steps = append(steps, workerSleepStep(r, opts))
 	steps = append(steps, brokerSteps(r, opts, daemons[1])...)
 	steps = append(steps, workerDaemonsStep(r, opts, daemons))
 	steps = append(steps, retireOtherUserStacksStep(r, opts, opts.hostname()))
@@ -647,7 +647,10 @@ func buildOrchardFromSource(ctx context.Context, r Runner, dest string, out io.W
 }
 
 // workerSleepStep keeps the Mac awake: a privileged, opt-in host setting.
-func workerSleepStep(r Runner) Step {
+func workerSleepStep(r Runner, opts Options) Step {
+	if _, ok := rootHelperV2For(opts); ok {
+		return helperKeepAwakeStep(r)
+	}
 	return Step{
 		Name:        "disable-sleep",
 		Privileged:  true,

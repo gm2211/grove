@@ -71,6 +71,10 @@ type Options struct {
 	// independent of how the worker launches. Once the firewall is installed, later rootless runs
 	// keep it up to date without the flag.
 	Firewall bool
+	// NoRootHelperV2 renders the root steps the way a Mac without a version 2 root helper does
+	// (privileged steps for root's own script), even when one is installed. `sudo grove doctor
+	// --fix` sets it: it is root already, and runs those steps itself.
+	NoRootHelperV2 bool
 
 	// Hostname names this machine to grove: the worker's Orchard name (`grove install --name`).
 	// Empty means the worker name already installed on this Mac, else os.Hostname().

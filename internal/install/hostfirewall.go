@@ -402,7 +402,7 @@ func checkHostFirewall(ctx context.Context, r Runner, opts Options) CheckResult 
 		}
 		result := CheckResult{Name: name, OK: ok, Detail: detail}
 		if !ok {
-			result.Remediation = "run `grove doctor --fix` as " + opts.userLabel() + ": it sends the rules to the root helper, no sudo. If the helper refused them as too new, the same command asks for an admin's password once"
+			result.Remediation = "run `grove doctor --fix` as " + opts.userLabel() + ": it sends the rules to the root helper, no admin and no sudo. " + rootHelperRefusedHint(opts)
 		}
 		return result
 	}
@@ -415,7 +415,7 @@ func checkHostFirewall(ctx context.Context, r Runner, opts Options) CheckResult 
 	result := CheckResult{Name: name, OK: ok, Detail: detail}
 	if !ok {
 		result.Detail += ", so a VM whose root removes its own fence reaches every port on this Mac"
-		result.Remediation = "run `grove doctor --fix`: it asks for an admin's password once and sets up the root helper, which keeps the VM firewall current from then on"
+		result.Remediation = RootHelperNeededHint
 	}
 	return result
 }

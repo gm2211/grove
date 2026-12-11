@@ -34,14 +34,17 @@ var doctorCmd = &cobra.Command{
 
 With --fix (or answering yes when it asks), grove first updates itself to the latest verified
 release, then repairs everything: as the worker user it re-runs the worker install, and when a
-step needs root it asks for an admin's password once (su, then sudo) and does that part too.
-Run as root (sudo grove doctor --fix), it does the root part for this Mac's worker user.`,
+step needs root and this Mac has no root helper yet, it asks for an admin's password once (su, then
+sudo), installs the helper, and never asks again: with the helper, the worker daemons, keep-awake
+and the VM firewall are done by the helper, no admin.
+Run as root (sudo grove doctor --fix), it installs or updates the helper for this Mac's worker
+user and does the rest of the root part.`,
 	Args: cobra.NoArgs,
 	RunE: runDoctor,
 }
 
 func init() {
-	doctorCmd.Flags().BoolVar(&doctorFixFlag, "fix", false, "repair what the checks find, asking for an admin's password if root is needed")
+	doctorCmd.Flags().BoolVar(&doctorFixFlag, "fix", false, "repair what the checks find (an admin's password is asked for once, to install the root helper, if this Mac has none)")
 	doctorCmd.Flags().StringVar(&doctorWorkerUser, "worker-user", "", "")
 	_ = doctorCmd.Flags().MarkHidden("worker-user")
 	Root.AddCommand(doctorCmd)
@@ -272,6 +275,7 @@ func fixDoctor(ctx context.Context, in io.Reader, out io.Writer) error {
 	if !stdinIsTerminal() {
 		return fmt.Errorf("%s need root: run `grove doctor --fix` on a terminal, where it asks for an admin's password", strings.Join(need, ", "))
 	}
+	fmt.Fprintln(out, "This Mac's root helper is missing or too old. One admin password now installs it, and grove never asks for an admin again for the worker daemons, keep-awake or the VM firewall.")
 	who, err := chooseAdmin(ctx, r, in, out)
 	if err != nil {
 		return err

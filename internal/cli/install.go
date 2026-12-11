@@ -170,12 +170,17 @@ func applyInstall(cmd *cobra.Command, opts install.Options, dryRun, yes, noSudo 
 	if opts.Role == install.RoleWorker && install.AutoRootless(cmd.Context(), runner, opts, out) {
 		opts.Rootless = true
 	}
+	hint := installFlags.adminHint
+	if hint == "" && opts.Role == install.RoleWorker && !noSudo && admin == "" {
+		// A user who can't sudo gets the one thing that ends this for good, not a block to paste.
+		hint = install.RootHelperNeededHint
+	}
 	ro := install.RootOptions{
 		Interactive: stdinIsTerminal(),
 		Yes:         yes,
 		NoSudo:      noSudo,
 		Admin:       admin,
-		AdminHint:   installFlags.adminHint,
+		AdminHint:   hint,
 		In:          cmd.InOrStdin(),
 		Out:         out,
 	}

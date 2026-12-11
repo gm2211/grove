@@ -30,9 +30,11 @@ import (
 // can put a commit on main; a root process that trusted "a verified release" would trust them.
 // What a request may ask is data the helper checks against a fixed grammar (pfgrammar.go), chosen
 // so that the worst a request can do is loosen the fence around the user's own VMs, which the
-// user could already do by running a VM without it. Request kinds today: the VM firewall's rules.
-// A grove that needs a new kind of root step needs the helper reinstalled (the helper refuses a
-// request version it doesn't know, and `grove doctor` names the command).
+// user could already do by running a VM without it. Request kinds: version 1, the VM firewall's
+// rules; version 2 (roothelperv2.go), the worker's two LaunchDaemons (rendered by the helper from a
+// fixed template for fixed labels), their retirement, and pmset disablesleep. A grove that needs a
+// new kind of root step needs the helper reinstalled (the helper refuses a request version it
+// doesn't know, and `grove doctor` names the command).
 //
 // Files (rootHelperHome, root-owned 0755):
 //
@@ -44,7 +46,7 @@ import (
 
 const (
 	RootHelperLabel      = "com.grove.root-helper"
-	rootHelperVersion    = 1 // the request version this helper reads
+	rootHelperVersion    = 1 // the VM firewall's request version; version 2 is rootHelperVersionV2
 	rootHelperMaxRequest = 64 << 10
 	rootHelperLog        = "/Library/Logs/grove-root-helper.log"
 )
@@ -83,7 +85,14 @@ type RootHelperConfig struct {
 // RootHelperRequest is what the worker user's grove asks for. Unknown fields are refused.
 type RootHelperRequest struct {
 	Version  int                   `json:"version"`
-	Firewall *RootHelperFirewallV1 `json:"firewall,omitempty"`
+	Firewall *RootHelperFirewallV1 `json:"firewall,omitempty"` // version 1 only
+
+	// Version 2 only (roothelperv2.go).
+	Daemons   []RootHelperDaemonV2 `json:"daemons,omitempty"`
+	Retire    []string             `json:"retire,omitempty"`
+	KeepAwake *bool                `json:"keepAwake,omitempty"`
+
+	sha string // SHA-256 of the file's bytes, set when the helper reads it
 }
 
 // RootHelperFirewallV1 is the VM firewall's rules, inside pfgrammar.go's grammar.
@@ -102,6 +111,9 @@ type RootHelperStatus struct {
 	Loaded        bool      `json:"loaded"`                  // the anchor is loaded and pf on
 	RequestSHA256 string    `json:"requestSHA256,omitempty"` // the rules the request asked for
 	Error         string    `json:"error,omitempty"`
+
+	// V2 is the answer to the last version 2 request (roothelperv2.go).
+	V2 *RootHelperV2Status `json:"v2,omitempty"`
 }
 
 func sha256Hex(s string) string {
@@ -223,16 +235,9 @@ func helperFirewallLoaded(ctx context.Context, r Runner, opts Options) (bool, st
 	}
 }
 
-// submitRootHelperFirewall writes the request into the helper's inbox (a new file renamed into
-// place, so the helper never reads half of one) and waits for the helper's answer.
-func submitRootHelperFirewall(ctx context.Context, rules string) error {
-	if err := ValidateVMFirewallRules(rules); err != nil {
-		return fmt.Errorf("this grove's VM firewall rules are outside what the root helper accepts (%v): run `sudo grove root-helper install --user <this user>` from an admin account with this grove", err)
-	}
-	b, err := json.Marshal(RootHelperRequest{Version: rootHelperVersion, Firewall: &RootHelperFirewallV1{Rules: rules}})
-	if err != nil {
-		return err
-	}
+// writeRootHelperInbox puts a request into the helper's inbox (a new file renamed into place, so the
+// helper never reads half of one).
+func writeRootHelperInbox(b []byte) error {
 	tmp, err := os.CreateTemp(rootHelperInbox(), ".request-*")
 	if err != nil {
 		return fmt.Errorf("write a request for %s: %w", RootHelperLabel, err)
@@ -250,19 +255,21 @@ func submitRootHelperFirewall(ctx context.Context, rules string) error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	want := sha256Hex(rules)
+	return nil
+}
+
+// waitRootHelper polls the helper's status until done says the request was answered (or failed),
+// the helper stays silent for rootHelperWait, or ctx ends.
+func waitRootHelper(ctx context.Context, what string, done func(RootHelperStatus) (bool, error)) error {
 	deadline := time.Now().Add(rootHelperWait)
 	for {
-		if st, err := ReadRootHelperStatus(); err == nil && st.RequestSHA256 == want {
-			if st.RulesSHA256 == want && st.Loaded {
-				return nil
-			}
-			if st.Error != "" {
-				return fmt.Errorf("%s did not load this grove's VM firewall: %s", RootHelperLabel, st.Error)
+		if st, err := ReadRootHelperStatus(); err == nil {
+			if ok, err := done(st); err != nil || ok {
+				return err
 			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s has not answered the VM firewall request in %s (is it loaded? `launchctl print system/%s`)", RootHelperLabel, rootHelperWait, RootHelperLabel)
+			return fmt.Errorf("%s has not answered the %s request in %s (is it loaded? `launchctl print system/%s`)", RootHelperLabel, what, rootHelperWait, RootHelperLabel)
 		}
 		select {
 		case <-ctx.Done():
@@ -270,6 +277,33 @@ func submitRootHelperFirewall(ctx context.Context, rules string) error {
 		case <-time.After(rootHelperPoll):
 		}
 	}
+}
+
+// submitRootHelperFirewall sends the VM firewall's rules to the helper and waits for its answer.
+func submitRootHelperFirewall(ctx context.Context, rules string) error {
+	if err := ValidateVMFirewallRules(rules); err != nil {
+		return fmt.Errorf("this grove's VM firewall rules are outside what the root helper accepts (%v): update this grove, or report a grove bug", err)
+	}
+	b, err := json.Marshal(RootHelperRequest{Version: rootHelperVersion, Firewall: &RootHelperFirewallV1{Rules: rules}})
+	if err != nil {
+		return err
+	}
+	if err := writeRootHelperInbox(b); err != nil {
+		return err
+	}
+	want := sha256Hex(rules)
+	return waitRootHelper(ctx, "VM firewall", func(st RootHelperStatus) (bool, error) {
+		if st.RequestSHA256 != want {
+			return false, nil
+		}
+		if st.RulesSHA256 == want && st.Loaded {
+			return true, nil
+		}
+		if st.Error != "" {
+			return false, fmt.Errorf("%s did not load this grove's VM firewall: %s", RootHelperLabel, st.Error)
+		}
+		return false, nil
+	})
 }
 
 // --- root's side ---
@@ -287,7 +321,7 @@ func RootHelperApply(ctx context.Context, r Runner, groveVersion string, out io.
 		return err
 	}
 	retireOldFirewallDaemon(ctx, r, Options{})
-	st := RootHelperStatus{Version: 1, Accepts: []int{rootHelperVersion}, GroveVersion: groveVersion, User: cfg.User}
+	st := RootHelperStatus{Version: 1, Accepts: []int{rootHelperVersion, rootHelperVersionV2}, GroveVersion: groveVersion, User: cfg.User}
 	lastGood, _ := os.ReadFile(rootHelperLastGood())
 	current := string(lastGood)
 
@@ -295,6 +329,11 @@ func RootHelperApply(ctx context.Context, r Runner, groveVersion string, out io.
 	switch {
 	case reqErr != nil && !errors.Is(reqErr, os.ErrNotExist):
 		st.Error = "request refused: " + reqErr.Error()
+	case req != nil && req.Version == rootHelperVersionV2:
+		st.V2 = rootHelperApplyV2(ctx, r, cfg, req)
+		if st.V2.Error != "" {
+			fmt.Fprintf(out, "%s root-helper: version 2 request %s: %s\n", time.Now().Format(time.RFC3339), st.V2.RequestSHA256[:12], st.V2.Error)
+		}
 	case req != nil && req.Firewall != nil:
 		candidate := req.Firewall.Rules
 		st.RequestSHA256 = sha256Hex(candidate)
@@ -383,9 +422,20 @@ func readRootHelperRequest(cfg RootHelperConfig) (*RootHelperRequest, error) {
 	if err := strictJSON(b, &req); err != nil {
 		return nil, fmt.Errorf("request.json: %v", err)
 	}
-	if req.Version != rootHelperVersion {
-		return nil, fmt.Errorf("request version %d; this helper reads version %d (reinstall it: sudo grove root-helper install --user %s)", req.Version, rootHelperVersion, cfg.User)
+	switch req.Version {
+	case rootHelperVersion:
+		if len(req.Daemons) > 0 || len(req.Retire) > 0 || req.KeepAwake != nil {
+			return nil, errors.New("a version 1 request carries only firewall rules")
+		}
+	case rootHelperVersionV2:
+		if req.Firewall != nil {
+			return nil, errors.New("a version 2 request carries no firewall rules")
+		}
+		// Its other fields are checked against the grammar when it is applied.
+	default:
+		return nil, fmt.Errorf("request version %d; this helper reads versions %d and %d (reinstall it: sudo grove doctor --fix)", req.Version, rootHelperVersion, rootHelperVersionV2)
 	}
+	req.sha = sha256Hex(string(b))
 	return &req, nil
 }
 
@@ -521,7 +571,8 @@ func InstallRootHelper(ctx context.Context, r Runner, in RootHelperInstall) erro
 	if err := writeRootFile(rootHelperLastGood(), rules, 0o600); err != nil {
 		return err
 	}
-	_ = os.Remove(rootHelperRequest()) // a stale request from before must not replace these rules
+	_ = os.Remove(rootHelperRequest())    // a stale request from before must not replace these rules
+	_ = os.Remove(rootHelperStatusPath()) // an older helper's status must not say what this one accepts
 
 	if retireOldFirewallDaemon(ctx, r, opts) {
 		fmt.Fprintln(in.Out, "Removed "+hostFirewallLabel+": the helper loads the VM firewall now.")

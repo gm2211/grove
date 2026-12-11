@@ -29,11 +29,14 @@ var rootHelperInstallCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Install the root helper for a worker user (once, with sudo, from an admin account)",
 	Long: "sudo grove root-helper install --user <worker user>\n\n" +
-		"Installs com.grove.root-helper: a root LaunchDaemon that loads the VM firewall the worker user's\n" +
-		"grove asks for, after checking the rules against a fixed grammar, so a grove upgrade that changes\n" +
-		"the rules needs no admin. It copies this grove (which the worker user must not be able to write)\n" +
-		"as the helper's binary and never updates it. It also retires com.grove.pf-vm and sets the Mac\n" +
-		"never to sleep and to start again after a power cut.",
+		"Installs com.grove.root-helper: a root LaunchDaemon that does the root steps the worker user's grove\n" +
+		"asks for, after checking each request against a fixed grammar: the VM firewall's rules, the worker\n" +
+		"and broker LaunchDaemons (rendered by the helper, for two fixed labels, running as the worker user),\n" +
+		"their retirement, and keeping the Mac awake. After this one install no admin is needed for them.\n" +
+		"It copies this grove (which the worker user must not be able to write) as the helper's binary and\n" +
+		"never updates it: a Mac with an older helper runs this again once. It also retires\n" +
+		"com.grove.pf-vm and sets the Mac never to sleep and to start again after a power cut.\n" +
+		"Usually reached as `sudo grove doctor --fix`.",
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if os.Geteuid() != 0 {

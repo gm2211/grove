@@ -140,6 +140,10 @@ grove setup
   never over the network, so it needs no macOS **Local Network** permission. Leave that permission
   off for **Grove Orchard Worker**. Every VM image must run the Tart Guest Agent (both of grove's
   images do).
+- **With the root helper** (below) installed and reading request version 2, none of the next
+  paragraph applies to `worker-daemons`, `retire-worker-daemons`, `disable-sleep` and `host-firewall`:
+  they are ordinary steps the worker user's own grove asks the helper for, with no sudo, no admin and
+  no block. Without it, grove says once what is needed: an admin runs `sudo grove doctor --fix` once.
 - The **root steps** (`worker-daemons`, `disable-sleep`, `host-firewall`, and `softnet-root` with
   `--softnet`) run last, together, as ONE script through ONE `sudo`. If the user is an admin and on a
   terminal, grove shows the script, asks `[Y/n]`, and macOS asks for the password once (`--yes`
@@ -253,6 +257,28 @@ Terminal over `ssh -t`.
 `grove setup --admin <account>` works the same way. Printing the block (`--no-sudo`, or an account
 that can't use `--admin`) stays as the fallback. The admin account is not remembered; pass it each
 time.
+
+#### The root helper: an admin types a password once
+
+`sudo grove doctor --fix`, run once from an admin account on a worker Mac, installs
+`com.grove.root-helper` (a root LaunchDaemon) for the worker user. From then on the worker user's own
+`grove install --role worker` and `grove doctor --fix` never need an admin for:
+
+- the worker and broker LaunchDaemons (`com.grove.orchard-worker`, `com.grove.broker`): the helper
+  renders their plists itself, to run as the worker user, with its own log directory
+  `/Library/Logs/grove/<user>/`, and (re)loads them;
+- retiring those two daemons (switching a root install to `--rootless`);
+- `pmset -a disablesleep 1` (keep the Mac awake);
+- the VM firewall's rules.
+
+It reads a request only from the worker user (a file in its inbox, checked against a fixed grammar),
+never runs new code and never updates itself, so a grove release that needs a new kind of root step
+needs this one admin command again (`grove doctor` says so). A helper installed by an older grove
+(request version 1, the firewall only) needs that one reinstall to read version 2. Once a version 2
+helper is there, `--rootless` is never chosen automatically, and a `worker.rootless: true` the
+automatic choice wrote is cleared by the next `grove install --role worker`, which moves the worker
+to LaunchDaemons with no prompt; pass `--rootless` yourself to keep a rootless worker. Not covered:
+`softnet-root` and `retire-other-user-stacks`, which still go to an admin as before.
 
 #### A worker with no root (`--rootless`)
 

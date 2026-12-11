@@ -204,6 +204,9 @@ func daemonLoaded(ctx context.Context, r Runner, d daemon) bool {
 // is run as part of the root script, like pmset and the VM firewall. Its check compares what is installed
 // with what grove renders, never with the staged copy.
 func workerDaemonsStep(r Runner, opts Options, ds []daemon) Step {
+	if cfg, ok := rootHelperV2For(opts); ok {
+		return helperDaemonsStep(r, opts, cfg, ds)
+	}
 	user, _ := opts.workerUser() // BuildPlan has already refused a root user
 	return Step{
 		Name:        "worker-daemons",
@@ -270,7 +273,7 @@ func checkLoginSession(ctx context.Context, r Runner, opts Options) CheckResult 
 // daemonsRemediation is what `grove doctor` tells an operator to do about a daemon that isn't
 // installed or loaded.
 func daemonsRemediation(opts Options) string {
-	return "run `grove doctor --fix` (it asks for an admin's password for the root part)"
+	return rootHelperV2Fix(opts)
 }
 
 // checkWorkerDaemon reports on the Orchard worker's LaunchDaemon: that it is the one this grove
@@ -284,7 +287,7 @@ func checkWorkerDaemon(ctx context.Context, r Runner, opts Options) CheckResult 
 	}
 	d := workerDaemons(opts)[0]
 	_, installed := daemonPaths(opts, d.Label)
-	same, err := fileHasContent(installed, d.Render)(ctx)
+	same, err := daemonPlistCurrent(ctx, opts, d)
 	if err != nil {
 		return CheckResult{Name: name, OK: false, Detail: err.Error()}
 	}
@@ -301,7 +304,7 @@ func checkWorkerDaemon(ctx context.Context, r Runner, opts Options) CheckResult 
 	if _, err := os.Stat(legacyAgentPlist(opts, d.Label)); err == nil {
 		return CheckResult{Name: name, OK: false,
 			Detail:      legacyAgentPlist(opts, d.Label) + " is still there and would start a second worker at login",
-			Remediation: "run `grove doctor --fix`, which removes it now that the daemon is loaded"}
+			Remediation: "run `grove doctor --fix` as " + user + ", which removes it now that the daemon is loaded"}
 	}
 	return CheckResult{Name: name, OK: true, Detail: d.Label + " runs at boot as " + user}
 }
