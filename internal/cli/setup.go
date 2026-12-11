@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/install"
@@ -316,8 +317,8 @@ func discoverGrove(ctx context.Context, st *install.TailscaleStatus, probe func(
 }
 
 var stdinIsTerminal = func() bool {
-	fi, err := os.Stdin.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+	// A real terminal, not just a character device: /dev/null is one too.
+	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
 // chooseGrove turns discovery results into the server setup will enrol with. A discovered peer is

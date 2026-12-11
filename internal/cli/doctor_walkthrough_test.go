@@ -193,3 +193,47 @@ func TestReadLineKeepsTheRestForTheNextPrompt(t *testing.T) {
 		t.Error("lines lost from an unbuffered reader")
 	}
 }
+
+// stdin at EOF (ssh host 'grove doctor </dev/null') with the terminal check fooled: the automatic
+// fix is never taken as the default.
+func TestDoctor_EOFStdinNeverRunsTheAutoFix(t *testing.T) {
+	broken := install.CheckResult{Name: "broker", Detail: "not loaded", Remediation: "grove doctor --fix"}
+	fixes := stubDoctor(t, true, []install.CheckResult{broken})
+	out, err := runDoctorWith(t, "")
+	if *fixes != 0 || err == nil {
+		t.Errorf("fixes=%d err=%v\n%s", *fixes, err, out)
+	}
+}
+
+func TestDoctor_NoTerminalNeverPromptsOrFixes(t *testing.T) {
+	broken := install.CheckResult{Name: "broker", Detail: "not loaded", Remediation: "grove doctor --fix"}
+	fixes := stubDoctor(t, false, []install.CheckResult{broken})
+	out, err := runDoctorWith(t, "y\ny\n")
+	if *fixes != 0 || err == nil || strings.Contains(out, "Fix now?") {
+		t.Errorf("fixes=%d err=%v\n%s", *fixes, err, out)
+	}
+}
+
+// The walkthrough on a closed stdin asks once, says why it stopped, and returns.
+func TestDoctor_WalkthroughEOFAsksOnceAndReturns(t *testing.T) {
+	stubDoctor(t, true, []install.CheckResult{okRow, registryRow})
+	out, err := runDoctorWith(t, "")
+	if err == nil {
+		t.Error("must still fail")
+	}
+	if n := strings.Count(out, "How should this Mac get"); n != 1 {
+		t.Errorf("asked %d times:\n%s", n, out)
+	}
+	if !strings.Contains(out, "No answer (stdin closed)") || strings.Contains(out, "Moving on") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestDoctor_WalkthroughGenericEOFAsksOnce(t *testing.T) {
+	tailscale := install.CheckResult{Name: "tailscale", Person: true, Detail: "not connected", Remediation: "run `tailscale up`"}
+	stubDoctor(t, true, []install.CheckResult{tailscale})
+	out, err := runDoctorWith(t, "")
+	if err == nil || strings.Count(out, "When it's done:") != 1 || !strings.Contains(out, "No answer (stdin closed)") {
+		t.Errorf("err=%v\n%s", err, out)
+	}
+}
