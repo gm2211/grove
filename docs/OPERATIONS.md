@@ -301,8 +301,11 @@ Homebrew's, as at every boot), never the worker user's. When the control plane r
 Mac (the same Tailscale node), "everywhere" asks that worker once.
 
 A Mac whose root helper predates this (it reads requests up to version 2), or that has none, shows
-"needs `grove doctor --fix` there" instead of the button: run it once on that Mac as the worker
-user; it asks for an admin's password once and installs the current helper. That is the one admin
+the exact command instead of the button, e.g. `sudo -iu argos /Users/argos/.local/bin/grove doctor
+--fix`, to run once in a terminal on that Mac from any admin account. The worker's grove often lives
+in its own home, on no other account's PATH, which is why the command names it by path; an admin
+never runs that copy itself (the worker user can rewrite it). It asks for an admin's password once
+and installs the current helper. That is the one admin
 step: grove never stores a password to do it for you.
 
 ## Releases

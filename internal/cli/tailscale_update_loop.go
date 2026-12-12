@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -248,9 +250,9 @@ func tailscaleBlocked(goos string, info install.TailscaleInfo, opts install.Opti
 	case install.RootHelperUpdatesTailscale(opts):
 		return ""
 	case install.RootHelperLacksTailscale(opts):
-		return "this Mac's root helper predates Tailscale updates; `grove doctor --fix` there installs the current one (one admin password, once)"
+		return "this Mac's root helper predates Tailscale updates; " + doctorFixHint() + " installs the current one (one admin password, once)"
 	default:
-		return "updating Tailscale needs this Mac's root helper, which " + currentAccount() + " has none of; `grove doctor --fix` there installs it (one admin password, once)"
+		return "updating Tailscale needs this Mac's root helper, which " + currentAccount() + " has none of; " + doctorFixHint() + " installs it (one admin password, once)"
 	}
 }
 
@@ -328,4 +330,33 @@ func splitNonEmpty(s string) []string {
 		}
 	}
 	return out
+}
+
+// doctorFixHint is the exact command that runs this grove's `doctor --fix` from any account in a
+// terminal on this Mac: the worker's grove often lives in its own home (~/.local/bin), on no other
+// account's PATH, and an admin must never run a copy the worker user can rewrite, so it runs as
+// this account, by absolute path, and asks for an admin's password itself.
+func doctorFixHint() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "`grove doctor --fix` there"
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	acct := currentAccount()
+	if acct == "" || os.Geteuid() == 0 {
+		return "`" + shellWord(exe) + " doctor --fix` there"
+	}
+	return "`sudo -iu " + shellWord(acct) + " " + shellWord(exe) + " doctor --fix` in a terminal on that Mac, from any admin account,"
+}
+
+// shellWord quotes s for a shell only when it needs it.
+func shellWord(s string) string {
+	for _, c := range s {
+		if !(c == '/' || c == '.' || c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+		}
+	}
+	return s
 }

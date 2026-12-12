@@ -119,7 +119,7 @@ function makeWorkers(): FleetEntry[] {
           : h.host === "mac-mini-2"
             ? { variant: "standalone", version: "1.106.4", latest: "1.106.5", node: `${h.host}.tail1234.ts.net`, backendState: "Running",
                 autoUpdate: "on", updateAvailable: true, reportedAt: new Date(NOW).toISOString(),
-                updateBlocked: "this Mac's root helper predates Tailscale updates; `grove doctor --fix` there installs the current one (one admin password, once)" }
+                updateBlocked: "this Mac's root helper predates Tailscale updates; `sudo -iu argos /Users/argos/.local/bin/grove doctor --fix` in a terminal on that Mac, from any admin account, installs the current one (one admin password, once)" }
             : { variant: "standalone", version: "1.106.5", latest: "1.106.5", node: `${h.host}.tail1234.ts.net`, backendState: "Running",
                 autoUpdate: "on", reportedAt: new Date(NOW).toISOString() }
         : undefined,

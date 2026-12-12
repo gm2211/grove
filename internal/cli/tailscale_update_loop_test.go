@@ -3,6 +3,9 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,5 +94,22 @@ func TestTailscaleBlocked_NamesTheOneFix(t *testing.T) {
 	// No root helper on this test machine: the standalone app needs one, named with its fix.
 	if got := tailscaleBlocked("darwin", install.TailscaleInfo{Variant: install.TailscaleStandalone}, install.Options{}); got == "" {
 		t.Fatal("standalone with no root helper not blocked")
+	}
+}
+
+func TestDoctorFixHint_NamesThisGroveByPathAndAccount(t *testing.T) {
+	h := doctorFixHint()
+	exe, _ := os.Executable()
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	if !strings.Contains(h, "doctor --fix") || !strings.Contains(h, shellWord(exe)) {
+		t.Fatalf("hint %q doesn't name %s", h, exe)
+	}
+	if os.Geteuid() != 0 && !strings.Contains(h, "sudo -iu "+shellWord(currentAccount())+" ") {
+		t.Fatalf("hint %q doesn't run as %s", h, currentAccount())
+	}
+	if got := shellWord("/Users/a b/grove"); got != `'/Users/a b/grove'` {
+		t.Fatalf("shellWord = %s", got)
 	}
 }
