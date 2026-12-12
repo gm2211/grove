@@ -20,3 +20,19 @@ func TestOpenRefusesForeignOwner(t *testing.T) {
 		t.Fatal("foreign-owned file accepted")
 	}
 }
+
+func TestCredentialRefusesForeignOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credentials", "server")
+	if err := WriteCredential(path, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	orig := getuid
+	getuid = func() int { return os.Getuid() + 1 }
+	t.Cleanup(func() { getuid = orig })
+	if _, err := ReadCredential(path); err == nil {
+		t.Fatal("read foreign credential")
+	}
+	if err := WriteCredential(path, "changed"); err == nil {
+		t.Fatal("overwrote foreign credential")
+	}
+}

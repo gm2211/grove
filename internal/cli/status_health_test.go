@@ -28,7 +28,7 @@ func (v vmsOrchard) ListVMs(context.Context) ([]orchard.VM, error) { return v.vm
 func TestPrintNomadPermissions(t *testing.T) {
 	var out bytes.Buffer
 	printNomadPermissions(context.Background(), &out, deniedNomad{err: fmt.Errorf("nomad: list ACL tokens: %w", nomad.ErrPermissionDenied)})
-	if got := out.String(); !strings.Contains(got, "DENIED") || !strings.Contains(got, "set config.yaml nomad.token to a management token") {
+	if got := out.String(); !strings.Contains(got, "DENIED") || !strings.Contains(got, "set a management token with `grove config set nomad.token -`") {
 		t.Errorf("denied output = %q", got)
 	}
 	out.Reset()

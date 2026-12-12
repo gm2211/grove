@@ -559,7 +559,7 @@ func TestNomadTokenResult(t *testing.T) {
 	ctx := context.Background()
 	denied := fakeTokenNomad{err: fmt.Errorf("nomad: list ACL tokens: %w", nomad.ErrPermissionDenied)}
 	r := nomadTokenResult(ctx, denied)
-	if r.OK || !strings.Contains(r.Remediation, "set config.yaml nomad.token to a management token") || !strings.Contains(r.Detail, "permission denied") {
+	if r.OK || !strings.Contains(r.Remediation, "set a management token with `grove config set nomad.token -`") || !strings.Contains(r.Detail, "permission denied") {
 		t.Errorf("denied: %+v", r)
 	}
 	if r := nomadTokenResult(ctx, fakeTokenNomad{}); !r.OK {

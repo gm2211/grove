@@ -20,17 +20,17 @@ var tokenCmd = &cobra.Command{
 var tokenRotateCmd = &cobra.Command{
 	Use:   "rotate",
 	Short: "Replace the operator token with a new random one and print it once.",
-	Long: `Replace the control plane's operator token (server.token in config.yaml) with a new
+	Long: `Replace the control plane's operator token (credentials/server) with a new
 256-bit random one. Run it on the control plane, as the user ` + "`grove serve`" + ` runs as.
 
-The new token is written to config.yaml (atomically, mode 0600) and printed to stdout exactly
+The new token is written to credentials/server (atomically, mode 0600) and printed to stdout exactly
 once; everything else goes to stderr, so ` + "`grove token rotate > token.txt`" + ` captures just the
 token. The running ` + "`grove serve`" + ` keeps accepting the OLD token until it re-reads the
 config: send it SIGHUP (it reloads only the operator token and keeps running jobs' credentials),
 or restart it. The command prints how.
 
 On the control plane nothing else holds a copy: the launchd/systemd units carry no token, and
-every grove command there reads config.yaml when it starts. A long-running ` + "`grove mcp`" + ` that
+every grove command there reads the credential file when it starts. A long-running ` + "`grove mcp`" + ` that
 uses the operator token must be restarted. Any other machine or script you gave the old token
 (` + "`grove install --role client --token`" + `, ` + "`grove config set server.token`" + `, a CI
 variable, the token box of the web UI) stops working and needs the new one.
@@ -65,14 +65,14 @@ func runTokenRotate(cmd *cobra.Command, _ []string) error {
 	had := cfg.Server.Token != ""
 	cfg.Server.Token = token
 	if err := config.SaveAtomic(path, cfg); err != nil {
-		return fmt.Errorf("write %s: %w (the operator token is unchanged)", path, err)
+		return fmt.Errorf("save operator credential for %s: %w", path, err)
 	}
 
 	errOut := cmd.ErrOrStderr()
 	if had {
-		fmt.Fprintf(errOut, "New operator token written to %s. The old one still works until `grove serve` reloads.\n", path)
+		fmt.Fprintf(errOut, "New operator token written to credentials/server for %s. The old one still works until `grove serve` reloads.\n", path)
 	} else {
-		fmt.Fprintf(errOut, "Operator token written to %s (there was none before).\n", path)
+		fmt.Fprintf(errOut, "Operator token written to credentials/server for %s (there was none before).\n", path)
 	}
 	fmt.Fprintln(errOut, "\nMake the running server take it up, either way:")
 	if runtime.GOOS == "darwin" {

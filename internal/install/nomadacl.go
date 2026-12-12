@@ -23,14 +23,14 @@ var (
 
 // nomadACLBootstrapStep bootstraps Nomad's ACL system once the server is running with
 // `acl { enabled = true }` (see RenderNomadServerConfig) and stores the management token in
-// config.yaml's nomad.token, which grove serve and the CLI already send as X-Nomad-Token. The
+// credentials/nomad, which grove serve and the CLI already send as X-Nomad-Token. The
 // token comes back on stdout, never argv. A control plane installed while ACLs were off has its
 // Nomad restarted once so the re-rendered server.hcl takes effect.
 func nomadACLBootstrapStep(r Runner, opts Options, isDarwin bool) Step {
 	cfgDir := opts.ConfigDir()
 	return Step{
 		Name:        "nomad-acl-bootstrap",
-		Description: "Bootstrap Nomad ACLs and store the management token in config.yaml (nomad.token); anonymous requests to Nomad get nothing.",
+		Description: "Bootstrap Nomad ACLs and store the management token in credentials/nomad; anonymous requests to Nomad get nothing.",
 		Check: func(ctx context.Context) (bool, error) {
 			cfg, err := loadOrInitConfig(cfgDir)
 			if err != nil {
@@ -69,7 +69,7 @@ func nomadACLBootstrapStep(r Runner, opts Options, isDarwin bool) Step {
 				msg := stderr + " " + err.Error()
 				switch {
 				case strings.Contains(msg, "bootstrap already done"):
-					return errors.New("Nomad's ACLs were already bootstrapped but config.yaml has no nomad.token: " +
+					return errors.New("Nomad's ACLs were already bootstrapped but the Nomad credential is missing: " +
 						"set the existing management token with `grove config set nomad.token -` (the token on stdin), " +
 						"or reset the bootstrap (Nomad docs: \"Reset the ACL system\") and re-run this install")
 				case strings.Contains(msg, "ACL support disabled") && !restarted:
@@ -145,7 +145,7 @@ func nomadSandboxIntroStep(r Runner, opts Options, isDarwin bool) Step {
 				return err
 			}
 			if cfg.Nomad.Token == "" {
-				return errors.New("config.yaml has no nomad.token; the nomad-acl-bootstrap step must run first")
+				return errors.New("the Nomad credential is missing; the nomad-acl-bootstrap step must run first")
 			}
 			nc, err := opts.nomadClient(cfg.Nomad)
 			if err != nil {
