@@ -742,9 +742,9 @@ at boot, before anyone logs in), and stages the `com.grove.broker` LaunchDaemon,
 and logs to `~/Library/Logs/grove/broker.log` and `broker.err.log`. The control plane's own worker never joins Orchard that way, so when no broker credential is stored `grove install --role worker` there joins for the broker credential alone (a `brokerOnly` join request it approves itself with the operator token it holds: no Orchard account, no dispatch credential), bound to the address that host reaches its own `grove serve` from. If it says the running `grove serve` predates broker-only joins, restart the server (it is still the old binary) and run the install again. A worker set up by an earlier
 grove has the credential in Keychain (service `com.gm2211.grove.broker`, account `broker`); the
 broker still falls back to that item, and re-running the install copies it into the file. Running
-setup again replaces the credential, revokes the old one and restarts the broker. A Mac set up against a control plane
+`grove setup --rejoin` replaces the credential, revokes the old one and restarts the broker. A Mac set up against a control plane
 from before the broker gets a warning and a broker with no credential: it still serves its CA and
-plain tunnels, every sync fails, and jobs there can't use credentials until setup runs again.
+plain tunnels, every sync fails, and jobs there can't use credentials until `grove setup --rejoin` runs.
 
 `grove doctor` on a worker has a `worker-daemon` row (the Orchard worker's LaunchDaemon is the one
 grove renders, loaded in the system domain, with no leftover LaunchAgent) and a `broker` row:
@@ -795,7 +795,7 @@ credential that reads it is kept narrower than the operator token:
 **After upgrading from a grove without bindings.** Existing broker credentials have no binding.
 They keep working from any address, and the server logs once per credential, per start:
 `broker: this worker's broker credential is not bound to its machine`. `grove access list` marks
-them `NOT bound to a machine`. To bind one, run `grove setup` (or `grove setup --user <user>
+them `NOT bound to a machine`. To bind one, run `grove setup --rejoin` (or `grove setup --user <user>
 --rejoin`) on that Mac again and approve it with `grove join approve CODE --replace`; the
 override is needed that one time because an unbound credential can't show the request comes from
 the same Mac, so read the address in the refusal before you give it. Once the worker is back

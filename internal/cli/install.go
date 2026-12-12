@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -268,14 +269,26 @@ func runInstallPlan(cmd *cobra.Command, runner install.Runner, opts install.Opti
 		return nil, nil, err
 	}
 	fmt.Fprintf(out, "grove install --role %s (%d steps%s)\n", opts.Role, len(steps), dryRunSuffix(dryRun))
+	prev, hadPrev := install.LoadSetupState(opts, opts.Role)
+	install.PrintSetupDiff(out, prev, hadPrev, opts.GroveVersion, steps)
 	results, err := install.RunPlan(cmd.Context(), steps, install.PlanOptions{
 		DryRun: dryRun,
 		Yes:    yes,
 		IsRoot: os.Geteuid() == 0,
 		Out:    out,
 	})
+	if !dryRun {
+		fmt.Fprintf(out, "%s\n", install.SummarizePlan(steps, results))
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("install: %w", err)
+	}
+	if !dryRun {
+		// The record says which grove's plan this machine was last brought to, so the next re-run
+		// can say what a newer grove adds or drops. Failing to write it never fails the install.
+		if rerr := install.RecordSetupState(opts, opts.Role, opts.GroveVersion, steps, time.Now()); rerr != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: could not record this setup (%v)\n", rerr)
+		}
 	}
 	return steps, results, nil
 }

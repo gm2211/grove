@@ -84,6 +84,22 @@ grove setup
   `http://<control-plane>:6130/join` in its browser: the page carries these same commands and a
   QR code of its own address, so you can send the link to another device by scanning it. It needs
   no credential — a Mac that has not joined yet does not have one.
+- On a terminal, `grove setup` is a guided wizard. Before anything else it checks Apple's Command
+  Line Tools (`xcode-select -p`) and, if they are missing, starts Apple's installer
+  (`xcode-select --install`) and waits for you to click Install; it notes when full Xcode
+  (`/Applications/Xcode.app`) is missing, which only `hostXcode` pools and app builds need, and
+  offers its App Store page. On a first setup from an admin account it then asks which account the
+  worker runs as: a dedicated standard account (recommended: an existing one, or a new one it
+  creates with `sudo sysadminctl -addUser <name> -password -`, where **sysadminctl** prompts for the
+  new password and grove never sees or stores it; you need that password to unlock the account's
+  keychain after each reboot if it runs macOS VMs), or this account. A dedicated account continues
+  as `grove setup --user <name>` (below). Each of these is a check, so a re-run prints `[ok]` and
+  asks nothing; `--yes` or no terminal skips the questions and keeps this account, as before.
+- On Linux, `grove setup` sets the machine up as the control plane the same way: the account
+  question (a new account is made with `useradd` and gets no password: grove runs as it with
+  `sudo -u`), then `loginctl enable-linger` so its `systemd --user` services run at boot with
+  nobody logged in, then `grove install --role control-plane` as that account. Re-run, it
+  reconciles the installed control plane.
 - `grove setup` first gets this Mac onto the tailnet (installing, starting and signing in to
   Tailscale as needed, see Prerequisites), then discovers Grove peers through Tailscale and creates a ten-minute enrollment
   request. It prints an approval code and waits.
@@ -213,6 +229,9 @@ grove recognises this failure and retries such a VM once an hour instead of ever
    and asks for sudo only to run root steps that fail their check. To start over with a fresh join
    (new credentials, or another control plane), pass `--rejoin`; `--server` naming a different
    control plane than the installed one is refused without it.
+
+   The same holds for plain `grove setup` run as the worker user itself (see "Re-running `grove
+   setup`" below).
 
    If Homebrew belongs to another user (the Mac's owner), `argos` can read its taps but not change
    them: if the `brew-trust:<tap>` step fails, run the `brew tap X && brew trust X` it prints as
@@ -407,6 +426,39 @@ that change on the control plane, then re-run with `--force`.
 `grove doctor` has a `worker-shape` check that flags a legacy or drifted worker (no guest-agent
 transport, bare program paths, a leftover LaunchAgent or `run-worker.sh`, a second account's
 stack, a pool whose `workerSelector` matches no worker) and tells you to re-run this command.
+
+#### Re-running `grove setup`
+
+`grove setup` is safe to run again, any time. On a Mac whose worker is already installed for this
+account (`~/.config/grove/run-orchard-worker.zsh` exists) it does not join again: no approval, no
+new credentials. It reconciles, the way `grove doctor --fix` does:
+
+1. updates grove to the latest verified release and re-runs itself with it, so the setup it
+   reconciles to is the newest one;
+2. says what that setup has that the last one here didn't (from `~/.config/grove/setup-state.json`,
+   which every install run writes: the grove version, the time and the step names, nothing else):
+
+   ```
+   Last set up here by grove 0.1.80 on 2026-12-01 09:30; reconciling to grove 0.1.83's setup.
+     new steps since then:   disable-sleep
+     steps no longer in it:  launchagent:orchard-worker
+   ```
+
+3. checks every step and applies only those whose check fails (a step a newer grove added fails
+   its check until it is applied), ending with a count such as `checked 31 steps: 29 already right,
+   2 changed`; root steps go through sudo, the root helper or a printed block, as on the first run;
+4. runs `grove doctor`'s checks and fails if any still fail.
+
+`--server` naming a control plane other than the one in `config.yaml` is refused. `--rejoin` starts
+over with a new approval and new credentials.
+
+From an admin account on a Mac whose worker runs as another account (the root-owned
+`/Library/LaunchDaemons/com.grove.orchard-worker.plist` names it), `grove setup`, `grove doctor
+--fix` and `grove install --role worker` all recognise that worker instead of treating the Mac as
+new: setup and doctor reconcile it as `grove setup --user <that account>` (no join, its own
+controller), and install says so instead of asking for `--controller` and `--token`. Doctor's
+walkthrough offers to run the grove command that fixes a row (`grove setup`, `grove setup
+--rejoin` for a missing broker credential, `grove setup --user <account>`) instead of printing it.
 
 ### Control plane (the always-on machine, Linux or a Mac)
 

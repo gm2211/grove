@@ -36,6 +36,9 @@ func BuildPlan(r Runner, opts Options, out io.Writer) ([]Step, error) {
 			opts.Controller = installedWorkerController(opts)
 		}
 		if opts.Controller == "" {
+			if owner := OtherUsersWorker(opts); owner != "" {
+				return nil, fmt.Errorf("this Mac's worker runs as %s, not this account: `grove doctor --fix` (or `grove setup`) from this admin account checks and repairs it as %s; `grove setup --rejoin` would set up a second worker here instead", owner, owner)
+			}
 			return nil, errors.New("this Mac has no worker installed yet, so it needs --controller and --token; `grove setup` supplies both when it joins")
 		}
 		var cfgErr error

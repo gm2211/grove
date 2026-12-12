@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -74,13 +75,25 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 	}
 
 	results = append(results, checkTailscale(ctx, opts))
+	if opts.goos() == "darwin" {
+		results = append(results, checkXcodeCLT(ctx, r, opts))
+	}
+	if opts.goos() == "linux" && cfg != nil && cfg.Server.Listen != "" {
+		results = append(results, checkLinger(ctx, r, opts))
+	}
 
-	if cfg == nil {
+	if cfg == nil && OtherUsersWorker(opts) != "" && opts.goos() == "darwin" {
+		results = append(results, CheckResult{
+			Name: "config", OK: true,
+			Detail: "this account has no grove of its own; this Mac's worker runs as " + OtherUsersWorker(opts),
+		})
+	} else if cfg == nil {
 		results = append(results, CheckResult{
 			Name:   "config",
 			OK:     false,
 			Detail: "no config.yaml found",
 			Person: true, Remediation: "run `grove install --role worker|control-plane|client`",
+			Run: setupRun(opts),
 		})
 	} else {
 		results = append(results,
@@ -363,18 +376,19 @@ func checkTailscale(ctx context.Context, opts Options) CheckResult {
 			OK:     false,
 			Detail: err.Error(),
 			Person: true, Remediation: "install the standalone Tailscale client and run `tailscale up`",
+			Run: setupRun(opts),
 		}
 	}
 	st, err := GetTailscaleStatus(ctx, ExecRunner{}, bin)
 	if err != nil {
-		return CheckResult{Name: "tailscale", OK: false, Detail: err.Error(), Person: true, Remediation: "run `tailscale up`"}
+		return CheckResult{Name: "tailscale", OK: false, Detail: err.Error(), Person: true, Remediation: "run `tailscale up`", Run: setupRun(opts)}
 	}
 	if st.BackendState != "Running" {
 		return CheckResult{
 			Name:   "tailscale",
 			OK:     false,
 			Detail: "backend state: " + st.BackendState,
-			Person: true, Remediation: "run `tailscale up`",
+			Person: true, Remediation: "run `tailscale up`", Run: setupRun(opts),
 		}
 	}
 	return CheckResult{Name: "tailscale", OK: true, Detail: fmt.Sprintf("%s (%s)", st.TailnetIP(), st.Self.DNSName)}
@@ -564,16 +578,43 @@ func checkNomadTLS(ep config.Endpoint, now time.Time) CheckResult {
 // workerInstalled reports whether this Mac has a worker: its LaunchDaemon, a LaunchAgent from an
 // earlier grove, or the wrapper either runs.
 func workerInstalled(opts Options) bool {
+	daemon := filepath.Join(opts.launchDaemonsDir(), orchardWorkerLabel+".plist")
+	if OtherUsersWorker(opts) != "" {
+		daemon = "" // the LaunchDaemon is another account's worker, not this one's
+	}
 	for _, p := range []string{
-		filepath.Join(opts.launchDaemonsDir(), orchardWorkerLabel+".plist"),
+		daemon,
 		legacyAgentPlist(opts, orchardWorkerLabel),
 		workerWrapperPath(opts),
 	} {
+		if p == "" {
+			continue
+		}
 		if _, err := os.Stat(p); err == nil {
 			return true
 		}
 	}
 	return false
+}
+
+// OtherUsersWorker is the account this Mac's installed Orchard worker LaunchDaemon runs as, when
+// that is not the account this grove runs as (or opts.User), else "". The plist is root-owned in
+// /Library/LaunchDaemons, so what it says can be relied on.
+func OtherUsersWorker(opts Options) string {
+	b, err := os.ReadFile(filepath.Join(opts.launchDaemonsDir(), orchardWorkerLabel+".plist"))
+	if err != nil {
+		return ""
+	}
+	m := plistUserNameRE.FindSubmatch(b)
+	if m == nil {
+		return ""
+	}
+	owner := html.UnescapeString(string(m[1]))
+	me, err := opts.workerUser()
+	if err != nil || owner == "" || owner == "root" || owner == me {
+		return ""
+	}
+	return owner
 }
 
 // checkServiceUnits reports whether grove's launchd jobs (macOS: per-user agents, and system
@@ -734,17 +775,34 @@ func checkLocalSocket(path string, users []string) CheckResult {
 // list, which any user can read, says whether an Orchard worker runs on it and as whom. Returns
 // nil on a Mac that is not a worker.
 func checkOtherUsersWorker(ctx context.Context, r Runner, opts Options) *CheckResult {
-	if _, installed := hostFirewallPaths(opts); !fileExists(installed) {
+	owner := OtherUsersWorker(opts)
+	if _, installed := hostFirewallPaths(opts); !fileExists(installed) && owner == "" {
 		return nil
 	}
 	const name = "worker"
+	var run []string
+	if owner != "" {
+		// An admin's `grove setup --user` reconciles that account's worker: its own steps as it,
+		// the root steps through one sudo.
+		run = []string{"setup", "--user", owner}
+	}
 	stdout, _, err := r.Run(ctx, "/bin/ps", "-axo", "user=,command=")
 	if err != nil {
 		return &CheckResult{Name: name, OK: false, Detail: "this Mac has grove's VM firewall, but `ps` failed: " + err.Error()}
 	}
 	if users := orchardWorkerUsers(stdout); len(users) > 0 {
-		return &CheckResult{Name: name, OK: true, Detail: fmt.Sprintf(
-			"runs as %s; `sudo -u %s -H grove doctor` checks it", strings.Join(users, ", "), users[0])}
+		detail := fmt.Sprintf("runs as %s; `sudo -u %s -H grove doctor` checks it", strings.Join(users, ", "), users[0])
+		if owner != "" {
+			detail += "; `grove doctor --fix` here repairs it"
+		}
+		return &CheckResult{Name: name, OK: true, Detail: detail}
+	}
+	if owner != "" {
+		return &CheckResult{
+			Name: name, OK: false,
+			Detail: "this Mac's worker is installed to run as " + owner + ", but it isn't running",
+			Person: true, Run: run, Remediation: "run `grove setup --user " + owner + "` from an admin account: it checks and repairs " + owner + "'s worker",
+		}
 	}
 	return &CheckResult{
 		Name: name, OK: false,
@@ -781,4 +839,15 @@ func orchardWorkerUsers(ps string) []string {
 	}
 	sort.Strings(users)
 	return users
+}
+
+// setupRun is the grove command that does a first setup, or reconciles one, here: `grove setup`
+// guides every prerequisite (Tailscale, Apple's Command Line Tools, linger) and the install, so
+// doctor offers to run it instead of telling the person a command. nil where setup doesn't run.
+func setupRun(opts Options) []string {
+	switch opts.goos() {
+	case "darwin", "linux":
+		return []string{"setup"}
+	}
+	return nil
 }

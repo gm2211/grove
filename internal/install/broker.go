@@ -151,11 +151,11 @@ func checkBroker(ctx context.Context, r Runner, opts Options) CheckResult {
 	credential := credentialPath(opts, brokerCredentialName)
 	switch token, err := readSecretFile(credential); {
 	case errors.Is(err, os.ErrNotExist):
-		return CheckResult{Name: name, OK: false, Detail: "no broker credential file (" + credential + ")", Remediation: setup}
+		return CheckResult{Name: name, OK: false, Detail: "no broker credential file (" + credential + ")", Remediation: setup, Person: true, Run: rejoinRun}
 	case err != nil:
 		return CheckResult{Name: name, OK: false, Detail: err.Error(), Remediation: "run `chmod 600 " + credential + "`, or " + setup}
 	case token == "":
-		return CheckResult{Name: name, OK: false, Detail: "the broker credential file " + credential + " is empty", Remediation: setup}
+		return CheckResult{Name: name, OK: false, Detail: "the broker credential file " + credential + " is empty", Remediation: setup, Person: true, Run: rejoinRun}
 	}
 	if info, err := os.Lstat(credential); err == nil {
 		if err := checkOwnedByUs(credential, info); err != nil {
@@ -208,3 +208,7 @@ func brokerHealth(ctx context.Context, base string) CheckResult {
 	}
 	return CheckResult{Name: name, OK: true, Detail: fmt.Sprintf("answering on %s, synced, %d entries", base, health.Entries)}
 }
+
+// rejoinRun is the grove command that gets this Mac new worker credentials: only a join hands
+// them out, so a re-run of the install can't, and doctor offers this instead of failing a fix.
+var rejoinRun = []string{"setup", "--rejoin"}

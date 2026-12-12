@@ -89,7 +89,12 @@ var joinApproveReplace bool
 func init() {
 	setupCmd := &cobra.Command{
 		Use: "setup", Short: "Discover and securely join this Mac to Grove.",
-		Long: "Discovers an existing Grove control plane on the current Tailscale network, requests approval, installs the worker, and verifies that the control plane can see it.",
+		Long: "Discovers an existing Grove control plane on the current Tailscale network, requests approval, installs the worker, and verifies that the control plane can see it.\n\n" +
+			"Safe to re-run. On a Mac whose worker is already installed, setup does not join again: it\n" +
+			"updates grove to the latest verified release, checks every setup step against what that\n" +
+			"grove's setup wants, changes only the steps that differ (including steps a newer grove\n" +
+			"added), says what changed since the last setup, and ends with `grove doctor`'s checks.\n" +
+			"--rejoin starts over with a new approval and new credentials.",
 		RunE: runSetup,
 	}
 	setupCmd.Flags().StringVar(&setupServer, "server", "", "Grove server URL; normally discovered over Tailscale")
@@ -99,7 +104,7 @@ func init() {
 	setupCmd.Flags().BoolVar(&setupRootless, "rootless", false, "install the worker with no root, as this user's own LaunchAgents (chosen automatically for a user who isn't an admin; --rootless=false keeps the root-based install; see docs/INSTALL.md)")
 	setupCmd.Flags().StringVar(&setupRegistryUser, "registry-user", "", "registry username; password/PAT is read from GROVE_REGISTRY_TOKEN")
 	setupCmd.Flags().StringVar(&setupUser, "user", "", "run from an admin account: set this Mac up as a worker that runs as this (standard) user, with one sudo password prompt and no `su`")
-	setupCmd.Flags().BoolVar(&setupRejoin, "rejoin", false, "with --user: join again (new approval, new credentials) even if that user's worker is already installed, instead of repairing it in place")
+	setupCmd.Flags().BoolVar(&setupRejoin, "rejoin", false, "join again (new approval, new credentials) even though this Mac's worker (or, with --user, that user's) is already installed, instead of reconciling it in place")
 	// --from-admin and --grove-bin are how `grove setup --user` runs the worker user's half; the
 	// join result arrives on stdin.
 	setupCmd.Flags().BoolVar(&setupFromAdmin, "from-admin", false, "")
@@ -130,8 +135,12 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 	if setupFromAdmin {
 		return runSetupFromAdmin(cmd)
 	}
-	if runtimeOS() != "darwin" {
-		return errors.New("`grove setup` currently joins Apple Silicon worker Macs; use `grove install --role control-plane` to create a control plane")
+	switch runtimeOS() {
+	case "darwin":
+	case "linux":
+		return runSetupLinux(cmd)
+	default:
+		return errors.New("`grove setup` joins Apple Silicon worker Macs and sets up Linux control planes")
 	}
 	if err := checkAdminFlag(setupAdmin, setupNoSudo); err != nil {
 		return err
@@ -140,6 +149,29 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		return errors.New("--admin is for the worker account that has no sudo; --user already runs from an admin account, drop --admin")
 	}
 	r := install.ExecRunner{}
+	installedHere := install.WorkerInstalledHere(install.Options{})
+	other, otherOK := install.FindInstalledWorker(install.Options{})
+	if err := runPrerequisites(cmd, "darwin", !installedHere && !otherOK); err != nil {
+		return err
+	}
+	if setupUser == "" && !setupRejoin && !installedHere && setupAdmin == "" && !setupNoSudo {
+		if !otherOK {
+			if u := install.OtherUsersWorker(install.Options{}); u != "" {
+				other, otherOK = install.InstalledWorker{User: u}, true
+			}
+		}
+		if otherOK && other.User != wizardCurrentUser() && canAdminister(cmd.Context(), wizardRunner, "darwin") {
+			// This admin set the Mac up for another account before: reconcile that one.
+			fmt.Fprintf(cmd.OutOrStdout(), "This Mac's worker runs as %s; reconciling it (`grove setup --user %s`).\n", other.User, other.User)
+			setupUser = other.User
+		} else if !otherOK {
+			account, err := chooseAccount(cmd, "darwin")
+			if err != nil {
+				return err
+			}
+			setupUser = account
+		}
+	}
 	var target *workerTarget
 	if setupUser != "" {
 		if setupNoSudo {
@@ -152,14 +184,20 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		if target, err = lookupWorkerTarget(cmd.Context(), r, setupUser); err != nil {
 			return err
 		}
-		if inst, ok := install.FindInstalledWorker(target.options()); ok && inst.User == target.User && !setupRejoin {
+		inst, ok := install.FindInstalledWorker(target.options())
+		if !ok && !setupRejoin && install.OtherUsersWorker(install.Options{}) == target.User {
+			// Its Orchard worker daemon is installed but not the whole pair (no broker yet, say):
+			// still that user's worker, repaired in place, never a second join.
+			inst, ok = install.InstalledWorker{User: target.User}, true
+		}
+		if ok && inst.User == target.User && !setupRejoin {
 			if s := strings.TrimRight(setupServer, "/"); s != "" && s != inst.ServerURL {
 				return fmt.Errorf("%s's worker is already joined to %s; pass --rejoin to join %s instead", target.User, inst.ServerURL, s)
 			}
 			return repairForUser(cmd, r, target, inst)
 		}
-	} else if setupRejoin {
-		return errors.New("--rejoin goes with --user; without it `grove setup` always joins")
+	} else if !setupRejoin && installedHere {
+		return reconcileSetup(cmd)
 	}
 	st, err := ensureTailscale(cmd.Context(), newTailscaleSetup(r, cmd.OutOrStdout()))
 	if err != nil {
@@ -331,24 +369,24 @@ func chooseGrove(found []groveCandidate, in io.Reader, out io.Writer, interactiv
 		return "", errors.New("no Grove control plane answered on this tailnet; rerun with `grove setup --server http://<control-plane>:6130`")
 	case 1:
 		c := found[0]
-		fmt.Fprintf(out, "Discovered a Grove control plane on this tailnet:\n\n  %s  (%s)\n\n", c.URL, c.Name)
+		fmt.Fprintf(out, "Found a grove control plane on your tailnet: %s (%s, %s).\n", machineName(c.Name), c.Name, c.URL)
 		if yes {
 			return c.URL, nil
 		}
 		if !interactive {
 			return "", fmt.Errorf("refusing to enrol with a discovered control plane unattended; confirm it is yours, then rerun with `--yes` or `--server %s`", c.URL)
 		}
-		fmt.Fprint(out, "Is this your control plane? This Mac will send it an enrollment request and later run its jobs. [y/N] ")
+		fmt.Fprintf(out, "Is %s yours? Answer y to join it: this Mac asks it for approval, then runs its jobs. [y/N] ", machineName(c.Name))
 		answer, _ := bufio.NewReader(in).ReadString('\n')
 		switch strings.ToLower(strings.TrimSpace(answer)) {
 		case "y", "yes":
 			return c.URL, nil
 		}
-		return "", errors.New("setup cancelled; rerun with `grove setup --server URL` to pick a control plane explicitly")
+		return "", fmt.Errorf("setup stopped: nothing was sent to %s. If it isn't your control plane, take it off your tailnet (or out of grove) and run `grove setup` again", machineName(c.Name))
 	}
 	var list strings.Builder
 	for i, c := range found {
-		fmt.Fprintf(&list, "  %d) %s  (%s)\n", i+1, c.URL, c.Name)
+		fmt.Fprintf(&list, "  %d) %s  (%s, %s)\n", i+1, machineName(c.Name), c.Name, c.URL)
 	}
 	fmt.Fprintf(out, "Several tailnet peers answer like a Grove control plane:\n\n%s\n", list.String())
 	if !interactive {
@@ -358,7 +396,7 @@ func chooseGrove(found []groveCandidate, in io.Reader, out io.Writer, interactiv
 	answer, _ := bufio.NewReader(in).ReadString('\n')
 	n, err := strconv.Atoi(strings.TrimSpace(answer))
 	if err != nil || n < 1 || n > len(found) {
-		return "", errors.New("setup cancelled; rerun with `grove setup --server URL` to pick a control plane explicitly")
+		return "", errors.New("setup stopped: nothing was sent; run `grove setup` again and pick one by its number")
 	}
 	return found[n-1].URL, nil
 }
@@ -552,4 +590,17 @@ func waitForWorker(ctx context.Context, serverURL string, start *joinStart) erro
 		case <-ticker.C:
 		}
 	}
+}
+
+// machineName is a tailnet peer's MagicDNS name as a person knows it: its first label
+// ("g-studio" for g-studio.tail4bb5af.ts.net), keeping any note such as " (this machine)".
+func machineName(dnsName string) string {
+	host, note, _ := strings.Cut(dnsName, " ")
+	if i := strings.Index(host, "."); i > 0 {
+		host = host[:i]
+	}
+	if note != "" {
+		return host + " " + note
+	}
+	return host
 }

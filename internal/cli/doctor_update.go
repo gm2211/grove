@@ -171,19 +171,26 @@ const doctorUpdatedEnv = "GROVE_DOCTOR_UPDATED"
 // doctor --fix in this process's place, so the fixes are the latest grove's. Any failure to update
 // is reported and the fix goes on with this grove.
 func updateBeforeFix(ctx context.Context, out io.Writer) {
+	updateThenReexec(ctx, out, []string{"doctor", "--fix"}, "fixing")
+}
+
+// updateThenReexec installs a newer verified release, if there is one, and runs args with the new
+// binary in this process's place (doing names what goes on with this grove when it can't). It
+// never returns once the new binary runs.
+func updateThenReexec(ctx context.Context, out io.Writer, args []string, doing string) {
 	if os.Getenv(doctorUpdatedEnv) != "" || !install.NewerVersion("v999999.0.0", Version) {
 		return // already updated, or a development build
 	}
 	bin, err := updateGrove(ctx, out)
 	if err != nil {
-		fmt.Fprintf(out, "Couldn't update grove (%v); fixing with this one.\n", err)
+		fmt.Fprintf(out, "Couldn't update grove (%v); %s with this one.\n", err, doing)
 		return
 	}
 	if bin == "" {
 		return
 	}
-	err = doctorExec(bin, []string{bin, "doctor", "--fix"}, append(os.Environ(), doctorUpdatedEnv+"=1"))
-	fmt.Fprintf(out, "Couldn't start the updated grove (%v); fixing with this one.\n", err)
+	err = doctorExec(bin, append([]string{bin}, args...), append(os.Environ(), doctorUpdatedEnv+"=1"))
+	fmt.Fprintf(out, "Couldn't start the updated grove (%v); %s with this one.\n", err, doing)
 }
 
 // doctorUpdateOnly is the fix when a newer grove is all doctor found: update, then the new
