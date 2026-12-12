@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -89,6 +91,9 @@ func (ExecRunner) RunStreaming(ctx context.Context, stdin string, name string, a
 
 func execRun(ctx context.Context, stdin string, detach bool, name string, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if env, ok := tailscaleCLIEnv(runtime.GOOS, name, os.Environ()); ok {
+		cmd.Env = env
+	}
 	if stdin != "" {
 		// Some macOS tools (notably `security ... -w`) prefer the controlling terminal over
 		// cmd.Stdin. Detach secret-consuming children from that terminal so they must consume the
@@ -213,4 +218,22 @@ func (f *FakeRunner) StdinFor(cmdLine string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// tailscaleCLIEnv returns the environment to run the macOS Tailscale app's binary in as a CLI.
+// That binary (/Applications/Tailscale.app/Contents/MacOS/Tailscale) acts as the CLI only when
+// it looks started from a shell, which it judges by SHLVL; under launchd (the broker and the
+// worker install its self-update runs) there is none, so it tries to start the GUI, prints
+// "The Tailscale GUI failed to start" and every `tailscale status --json` fails to parse.
+// ok is false when nothing needs changing.
+func tailscaleCLIEnv(goos, name string, environ []string) (env []string, ok bool) {
+	if goos != "darwin" || !strings.EqualFold(filepath.Base(name), "tailscale") {
+		return nil, false
+	}
+	for _, kv := range environ {
+		if strings.HasPrefix(kv, "SHLVL=") {
+			return nil, false
+		}
+	}
+	return append(append([]string(nil), environ...), "SHLVL=1"), true
 }
