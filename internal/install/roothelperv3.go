@@ -238,7 +238,7 @@ func updateStandaloneTailscale(ctx context.Context, r Runner) (from, to string, 
 		return from, from, nil // already the latest: nothing to do
 	}
 	dir := rootHelperTailscaleDir()
-	if err := rootDir(dir, 0o700, 0); err != nil {
+	if err := tailscalePkgDir(dir); err != nil {
 		return from, "", err
 	}
 	pkg := filepath.Join(dir, "Tailscale-"+latest+"-macos.pkg")
@@ -486,4 +486,19 @@ func writeRootHelperInboxFile(path string, b []byte) error {
 		return err
 	}
 	return nil
+}
+
+// tailscalePkgDir makes the root-only directory the pkg is downloaded into (rootDir, with the
+// chown through rootHelperChown so tests can stand in for root).
+func tailscalePkgDir(dir string) error {
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+		return fmt.Errorf("%s exists and is not a directory", dir)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := rootHelperChown(dir, 0, 0); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0o700)
 }

@@ -56,6 +56,9 @@ func tailscaleHelperEnv(t *testing.T, latest string) (uid uint32, r *hookRunner,
 	rootHelperDaemonsDir = filepath.Join(dir, "LaunchDaemons")
 	rootHelperDaemonWait = 50 * time.Millisecond
 	rootHelperOwnerName = func(uint32) (string, error) { return "gm2211", nil }
+	oldChown := rootHelperChown
+	t.Cleanup(func() { rootHelperChown = oldChown })
+	rootHelperChown = func(string, int, int) error { return nil } // tests stand in for root
 	if err := os.MkdirAll(rootHelperDaemonsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
