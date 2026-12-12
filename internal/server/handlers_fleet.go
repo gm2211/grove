@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -191,6 +192,13 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
 	if resp.Problems == nil {
 		resp.Problems = []fleet.Problem{}
+	}
+	for i := range resp.Problems {
+		p := &resp.Problems[i]
+		if g := s.workerGroves.status(p.Worker); g != nil && p.Worker != "" && g.Account != "" {
+			p.Account = g.Account
+			p.Detail = strings.Replace(p.Detail, "the worker user on "+p.Worker, "the account "+g.Account+" on "+p.Worker, 1)
+		}
 	}
 
 	s.writeJSON(w, http.StatusOK, resp)

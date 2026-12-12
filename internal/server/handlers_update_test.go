@@ -211,3 +211,30 @@ func TestFleet_WorkerUpdateErrorIsForOperatorsOnly(t *testing.T) {
 		t.Fatal("hiding the error from a reader cleared it for operators")
 	}
 }
+
+// A locked-keychain VM names the account whose keychain it waits for, once the worker's broker
+// has reported which account it runs as.
+func TestFleet_NeedsUnlockNamesTheWorkersAccount(t *testing.T) {
+	access, err := NewAccessStore(filepath.Join(t.TempDir(), "devices.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc := &fakeOrchard{
+		workers: []orchard.Worker{{Name: "mac-1"}},
+		vms: []orchard.VM{{Name: "macos-mac-1-0", Worker: "mac-1", Status: "failed",
+			StatusMessage: "VZErrorDomain -9: The virtual machine encountered a security error"}},
+	}
+	srv := newTestServer(oc, nil, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, Options{Token: "operator", AccessStore: access})
+	mac1, _, _ := access.IssueJoinedBound("mac-1", []string{ScopeBroker}, Binding{IP: "127.0.0.1"})
+
+	_, fr := fleetWorker(t, srv, "mac-1")
+	if len(fr.Problems) != 1 || fr.Problems[0].Account != "" {
+		t.Fatalf("before any report: %+v", fr.Problems)
+	}
+	brokerSync(srv, mac1, GroveReport{Version: "0.1.86", Account: "server"})
+	_, fr = fleetWorker(t, srv, "mac-1")
+	p := fr.Problems[0]
+	if p.Kind != "needs-unlock" || p.Account != "server" || !strings.Contains(p.Detail, "the account server on mac-1") {
+		t.Fatalf("problem = %+v", p)
+	}
+}
