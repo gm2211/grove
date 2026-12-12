@@ -244,6 +244,12 @@ func fixDoctor(ctx context.Context, in io.Reader, out io.Writer) error {
 		if !admin {
 			return errors.New("this account has no grove worker and isn't an admin: run `grove doctor --fix` as the worker's account")
 		}
+		if owner := install.OtherUsersWorker(install.Options{}); owner != "" {
+			// That account's worker, repaired as it: its own steps as it, the root steps through
+			// one sudo, no new join.
+			fmt.Fprintf(out, "This Mac's worker runs as %s; checking and repairing it as %s.\n", owner, owner)
+			return r.RunAttached(ctx, exe, "setup", "--user", owner)
+		}
 		fmt.Fprintln(out, "No worker runs as this account; doing the root part for this Mac's worker through sudo.")
 		return r.RunAttached(ctx, "/usr/bin/sudo", exe, "doctor", "--fix")
 	}

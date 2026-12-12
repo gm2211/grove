@@ -452,6 +452,14 @@ new credentials. It reconciles, the way `grove doctor --fix` does:
 `--server` naming a control plane other than the one in `config.yaml` is refused. `--rejoin` starts
 over with a new approval and new credentials.
 
+From an admin account on a Mac whose worker runs as another account (the root-owned
+`/Library/LaunchDaemons/com.grove.orchard-worker.plist` names it), `grove setup`, `grove doctor
+--fix` and `grove install --role worker` all recognise that worker instead of treating the Mac as
+new: setup and doctor reconcile it as `grove setup --user <that account>` (no join, its own
+controller), and install says so instead of asking for `--controller` and `--token`. Doctor's
+walkthrough offers to run the grove command that fixes a row (`grove setup`, `grove setup
+--rejoin` for a missing broker credential, `grove setup --user <account>`) instead of printing it.
+
 ### Control plane (the always-on machine, Linux or a Mac)
 
 ```bash

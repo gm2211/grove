@@ -34,13 +34,14 @@ func XcodeCLTInstalled(ctx context.Context, r Runner) bool {
 }
 
 // checkXcodeCLT is doctor's row for the Command Line Tools on a Mac.
-func checkXcodeCLT(ctx context.Context, r Runner) CheckResult {
+func checkXcodeCLT(ctx context.Context, r Runner, opts Options) CheckResult {
 	if XcodeCLTInstalled(ctx, r) {
 		return CheckResult{Name: "xcode-clt", OK: true, Detail: "Command Line Tools installed"}
 	}
 	return CheckResult{
 		Name: "xcode-clt", Detail: "the Command Line Tools are not installed (Homebrew, git and the worker's Tart install need them)",
 		Person: true, Remediation: "run `xcode-select --install` and click Install in the dialog, or run `grove setup`, which waits for it",
+		Run: setupRun(opts),
 	}
 }
 
@@ -132,7 +133,7 @@ func LingerEnabled(ctx context.Context, r Runner, user string) bool {
 
 // checkLinger is doctor's row for a Linux control plane: without linger, its systemd --user units
 // stop when the account's last session ends and don't start at boot.
-func checkLinger(ctx context.Context, r Runner) CheckResult {
+func checkLinger(ctx context.Context, r Runner, opts Options) CheckResult {
 	u := os.Getenv("USER")
 	if u == "" {
 		return CheckResult{Name: "linger", OK: true, Warn: true, Detail: "can't tell which account this is ($USER unset)"}
@@ -143,5 +144,6 @@ func checkLinger(ctx context.Context, r Runner) CheckResult {
 	return CheckResult{
 		Name: "linger", Detail: "systemd stops " + u + "'s grove services when the last session ends, and doesn't start them at boot",
 		Person: true, Remediation: "run `sudo loginctl enable-linger " + u + "` (or `grove setup`, which offers it)",
+		Run: setupRun(opts),
 	}
 }
