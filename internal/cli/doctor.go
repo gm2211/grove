@@ -226,6 +226,13 @@ const doctorUpdatedEnv = "GROVE_DOCTOR_UPDATED"
 // the new binary's doctor --fix in this process's place, so the fixes are the latest grove's. Any
 // failure to update is reported and the fix goes on with this grove.
 func updateBeforeFix(ctx context.Context, out io.Writer) {
+	updateThenReexec(ctx, out, []string{"doctor", "--fix"}, "fixing")
+}
+
+// updateThenReexec installs a newer verified release over this binary, if there is one, and runs
+// args with the new binary in this process's place (doing names what goes on with this grove when
+// it can't). It never returns once the new binary runs.
+func updateThenReexec(ctx context.Context, out io.Writer, args []string, doing string) {
 	if os.Getenv(doctorUpdatedEnv) != "" || !install.NewerVersion("v999999.0.0", Version) {
 		return // already updated, or a development build
 	}
@@ -235,7 +242,7 @@ func updateBeforeFix(ctx context.Context, out io.Writer) {
 	}
 	latest, err := install.LatestGroveRelease(ctx, u.runner)
 	if err != nil {
-		fmt.Fprintf(out, "Couldn't check for a newer grove (%v); fixing with this one.\n", err)
+		fmt.Fprintf(out, "Couldn't check for a newer grove (%v); %s with this one.\n", err, doing)
 		return
 	}
 	if !install.NewerVersion(latest, u.diskVersion(ctx)) {
@@ -243,12 +250,12 @@ func updateBeforeFix(ctx context.Context, out io.Writer) {
 	}
 	fmt.Fprintf(out, "Updating grove to %s first.\n", strings.TrimPrefix(latest, "v"))
 	if err := u.update(ctx, latest, out); err != nil {
-		fmt.Fprintf(out, "Couldn't update grove (%v); fixing with this one.\n", err)
+		fmt.Fprintf(out, "Couldn't update grove (%v); %s with this one.\n", err, doing)
 		return
 	}
 	env := append(os.Environ(), doctorUpdatedEnv+"=1")
-	err = syscall.Exec(u.exe, []string{u.exe, "doctor", "--fix"}, env)
-	fmt.Fprintf(out, "Couldn't start the updated grove (%v); fixing with this one.\n", err)
+	err = syscall.Exec(u.exe, append([]string{u.exe}, args...), env)
+	fmt.Fprintf(out, "Couldn't start the updated grove (%v); %s with this one.\n", err, doing)
 }
 
 // fixDoctor is `grove doctor --fix` for an ordinary account.

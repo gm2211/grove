@@ -214,6 +214,9 @@ grove recognises this failure and retries such a VM once an hour instead of ever
    (new credentials, or another control plane), pass `--rejoin`; `--server` naming a different
    control plane than the installed one is refused without it.
 
+   The same holds for plain `grove setup` run as the worker user itself (see "Re-running `grove
+   setup`" below).
+
    If Homebrew belongs to another user (the Mac's owner), `argos` can read its taps but not change
    them: if the `brew-trust:<tap>` step fails, run the `brew tap X && brew trust X` it prints as
    Homebrew's owner, then re-run setup. A registry login also cannot reach `argos`'s Keychain; setup
@@ -407,6 +410,31 @@ that change on the control plane, then re-run with `--force`.
 `grove doctor` has a `worker-shape` check that flags a legacy or drifted worker (no guest-agent
 transport, bare program paths, a leftover LaunchAgent or `run-worker.sh`, a second account's
 stack, a pool whose `workerSelector` matches no worker) and tells you to re-run this command.
+
+#### Re-running `grove setup`
+
+`grove setup` is safe to run again, any time. On a Mac whose worker is already installed for this
+account (`~/.config/grove/run-orchard-worker.zsh` exists) it does not join again: no approval, no
+new credentials. It reconciles, the way `grove doctor --fix` does:
+
+1. updates grove to the latest verified release and re-runs itself with it, so the setup it
+   reconciles to is the newest one;
+2. says what that setup has that the last one here didn't (from `~/.config/grove/setup-state.json`,
+   which every install run writes: the grove version, the time and the step names, nothing else):
+
+   ```
+   Last set up here by grove 0.1.80 on 2026-12-01 09:30; reconciling to grove 0.1.83's setup.
+     new steps since then:   disable-sleep
+     steps no longer in it:  launchagent:orchard-worker
+   ```
+
+3. checks every step and applies only those whose check fails (a step a newer grove added fails
+   its check until it is applied), ending with a count such as `checked 31 steps: 29 already right,
+   2 changed`; root steps go through sudo, the root helper or a printed block, as on the first run;
+4. runs `grove doctor`'s checks and fails if any still fail.
+
+`--server` naming a control plane other than the one in `config.yaml` is refused. `--rejoin` starts
+over with a new approval and new credentials.
 
 ### Control plane (the always-on machine, Linux or a Mac)
 

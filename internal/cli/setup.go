@@ -89,7 +89,12 @@ var joinApproveReplace bool
 func init() {
 	setupCmd := &cobra.Command{
 		Use: "setup", Short: "Discover and securely join this Mac to Grove.",
-		Long: "Discovers an existing Grove control plane on the current Tailscale network, requests approval, installs the worker, and verifies that the control plane can see it.",
+		Long: "Discovers an existing Grove control plane on the current Tailscale network, requests approval, installs the worker, and verifies that the control plane can see it.\n\n" +
+			"Safe to re-run. On a Mac whose worker is already installed, setup does not join again: it\n" +
+			"updates grove to the latest verified release, checks every setup step against what that\n" +
+			"grove's setup wants, changes only the steps that differ (including steps a newer grove\n" +
+			"added), says what changed since the last setup, and ends with `grove doctor`'s checks.\n" +
+			"--rejoin starts over with a new approval and new credentials.",
 		RunE: runSetup,
 	}
 	setupCmd.Flags().StringVar(&setupServer, "server", "", "Grove server URL; normally discovered over Tailscale")
@@ -99,7 +104,7 @@ func init() {
 	setupCmd.Flags().BoolVar(&setupRootless, "rootless", false, "install the worker with no root, as this user's own LaunchAgents (chosen automatically for a user who isn't an admin; --rootless=false keeps the root-based install; see docs/INSTALL.md)")
 	setupCmd.Flags().StringVar(&setupRegistryUser, "registry-user", "", "registry username; password/PAT is read from GROVE_REGISTRY_TOKEN")
 	setupCmd.Flags().StringVar(&setupUser, "user", "", "run from an admin account: set this Mac up as a worker that runs as this (standard) user, with one sudo password prompt and no `su`")
-	setupCmd.Flags().BoolVar(&setupRejoin, "rejoin", false, "with --user: join again (new approval, new credentials) even if that user's worker is already installed, instead of repairing it in place")
+	setupCmd.Flags().BoolVar(&setupRejoin, "rejoin", false, "join again (new approval, new credentials) even though this Mac's worker (or, with --user, that user's) is already installed, instead of reconciling it in place")
 	// --from-admin and --grove-bin are how `grove setup --user` runs the worker user's half; the
 	// join result arrives on stdin.
 	setupCmd.Flags().BoolVar(&setupFromAdmin, "from-admin", false, "")
@@ -158,8 +163,8 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 			}
 			return repairForUser(cmd, r, target, inst)
 		}
-	} else if setupRejoin {
-		return errors.New("--rejoin goes with --user; without it `grove setup` always joins")
+	} else if !setupRejoin && install.WorkerInstalledHere(install.Options{}) {
+		return reconcileSetup(cmd)
 	}
 	st, err := ensureTailscale(cmd.Context(), newTailscaleSetup(r, cmd.OutOrStdout()))
 	if err != nil {
