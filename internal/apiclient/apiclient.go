@@ -519,3 +519,23 @@ func (c *Client) Healthz(ctx context.Context) (*server.HealthzResponse, error) {
 	}
 	return &out, nil
 }
+
+// Cutoff returns the emergency cutoff record (GET /emergency/cutoff).
+func (c *Client) Cutoff(ctx context.Context) (*server.CutoffStatus, error) {
+	var out server.CutoffStatus
+	if err := c.doJSON(ctx, http.MethodGet, "/emergency/cutoff", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EngageCutoff pulls the emergency kill switch (POST /emergency/cutoff): every node's
+// credentials are revoked and each must be enrolled again on the machine itself.
+func (c *Client) EngageCutoff(ctx context.Context, reason string) (*server.CutoffReport, error) {
+	var out server.CutoffReport
+	req := server.CutoffRequest{Confirm: server.CutoffConfirmation, Reason: reason}
+	if err := c.doJSON(ctx, http.MethodPost, "/emergency/cutoff", req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

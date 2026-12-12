@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/artifacts"
+	"github.com/gm2211/grove/internal/cutoff"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/gitauth"
@@ -75,7 +76,10 @@ type Options struct {
 	Version string
 	// SelfUpdate is `grove serve`'s own self-update: its line in GET /fleet, and what
 	// POST /fleet/update nudges. Nil leaves both out.
-	SelfUpdate           SelfUpdater
+	SelfUpdate SelfUpdater
+	// Cutoff is the emergency cutoff record (internal/cutoff). Nil disables POST
+	// /emergency/cutoff (503) and nothing is ever treated as cut off.
+	Cutoff               *cutoff.Store
 	ControllerURL        string
 	ServerURL            string
 	IssueWorkerBootstrap func(context.Context, string) (string, error)
@@ -99,6 +103,8 @@ type Server struct {
 	workerGroves *workerGroves
 	// brokerPolls is when each worker's bound broker credential last polled (joinReplaces).
 	brokerPolls *brokerPolls
+	// live is every authenticated request in flight, for an emergency cutoff to end (live.go).
+	live liveRequests
 	// token is the operator token in force: Options.Token at start, then whatever
 	// SetOperatorToken last set (`grove token rotate`, picked up on SIGHUP).
 	token atomic.Pointer[string]
@@ -230,6 +236,8 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("GET /workers/{name}/unlock-keychain", s.handleKeychainUnlockStatus)
 	api.HandleFunc("POST /workers/{name}/update", s.handleWorkerUpdate)
 	api.HandleFunc("POST /fleet/update", s.handleFleetUpdate)
+	api.HandleFunc("GET /emergency/cutoff", s.handleCutoffStatus)
+	api.HandleFunc("POST /emergency/cutoff", s.handleEngageCutoff)
 
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", http.StripPrefix("/api/v1", s.withMiddleware(api)))

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/subtle"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gm2211/grove/internal/cutoff"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/tsauth"
 )
@@ -88,6 +90,9 @@ func requiredScope(r *http.Request) string {
 	}
 	if path == "/broker/entries" {
 		return ScopeBroker
+	}
+	if path == "/emergency/cutoff" {
+		return ScopeCutoff
 	}
 	if r.Method == http.MethodPost && path == "/jobs" ||
 		r.Method == http.MethodDelete && strings.HasPrefix(path, "/jobs/") ||
@@ -197,6 +202,10 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			principal = s.tailscalePrincipal(r)
 		}
 		if principal.ID == "" {
+			if at, ok := s.cutoffRevoked(auth); ok {
+				http.Error(w, fmt.Sprintf("unauthorized: this machine was cut off from grove by an emergency cutoff at %s; to bring it back, run `grove setup` on it and approve its join on the control plane", at.UTC().Format(time.RFC3339)), http.StatusUnauthorized)
+				return
+			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -204,8 +213,20 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalContextKey{}, principal)))
+		ctx, done := s.live.track(context.WithValue(r.Context(), principalContextKey{}, principal), principal.ID)
+		defer done()
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// cutoffRevoked reports whether the Authorization header carries a credential an emergency
+// cutoff revoked, and when.
+func (s *Server) cutoffRevoked(auth string) (time.Time, bool) {
+	token, ok := strings.CutPrefix(auth, "Bearer ")
+	if !ok || s.opts.AccessStore == nil {
+		return time.Time{}, false
+	}
+	return s.opts.AccessStore.RevokedByCutoffAt(token)
 }
 
 // tailscalePrincipal authenticates r by its TCP peer's Tailscale identity. Scopes grove doesn't
@@ -213,6 +234,11 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 func (s *Server) tailscalePrincipal(r *http.Request) Principal {
 	res, ok := s.opts.Tailscale.Authenticate(r.Context(), r.RemoteAddr)
 	if !ok {
+		return Principal{}
+	}
+	if s.opts.Cutoff.SeveredPeer(peerIP(r), s.peerNodeID(r), cutoff.HostLabel(res.Node)) {
+		s.log.Warn("auth: refusing Tailscale identity of a machine an emergency cutoff severed; it comes back through `grove setup` and join approval",
+			"node", res.Node, "principal", res.ID)
 		return Principal{}
 	}
 	if !s.opts.TrustWorkerHosts && s.isWorkerHost(r.Context(), res.Node) {
@@ -230,6 +256,18 @@ func (s *Server) tailscalePrincipal(r *http.Request) Principal {
 		return Principal{}
 	}
 	return Principal{ID: res.ID, Name: res.Name, Scopes: scopes, Tags: res.Tags}
+}
+
+// peerNodeID is the Tailscale stable node id of r's peer, "" when Tailscale can't
+// say; it is only asked while a cutoff is in force.
+func (s *Server) peerNodeID(r *http.Request) string {
+	if !s.opts.Cutoff.Status().Engaged() {
+		return ""
+	}
+	if id, ok := s.identifyPeer(r.Context(), peerIP(r)); ok {
+		return id.StableID
+	}
+	return ""
 }
 
 // withCORS allows only same-origin requests: it reflects Origin back (so a browser-hosted UI on

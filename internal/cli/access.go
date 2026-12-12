@@ -96,7 +96,8 @@ func newAccessIssueCmd() *cobra.Command {
 		Long: "Mint a revocable device credential (operator credential required) and print its raw token\n" +
 			"to stdout exactly once; the control plane keeps only a hash, so store it now.\n\n" +
 			"Scopes: read, dispatch (build + agent jobs), dispatch:build, dispatch:agent,\n" +
-			"dispatch:shell (raw shell jobs), operator. Example, for an orchestrator:\n\n" +
+			"dispatch:shell (raw shell jobs), emergency:cutoff (pull the kill switch, nothing else),\n" +
+			"operator. Example, for an orchestrator:\n\n" +
 			"  grove access issue --name ci-bot --scope read --scope dispatch\n\n" +
 			"The broker scope can't be issued here: a worker's broker credential comes only from join\n" +
 			"approval (`grove setup` on that Mac, `grove join approve`), bound to that machine.\n\n" +

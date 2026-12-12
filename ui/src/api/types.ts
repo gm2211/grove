@@ -211,3 +211,33 @@ export interface PendingJoin {
   /** Why: another machine asks for the name, or the worker's own address asks while it runs. */
   replaceReason?: "other-machine" | "live-worker";
 }
+
+/** GET /api/v1/emergency/cutoff (internal/server/handlers_cutoff.go CutoffStatus). */
+export interface CutoffWorker {
+  name: string;
+  restoredAt?: string;
+}
+
+export interface CutoffStatus {
+  engagedAt: string;
+  by?: string;
+  reason?: string;
+  workers: CutoffWorker[] | null;
+  engaged: boolean;
+  confirm: string;
+}
+
+/** POST /api/v1/emergency/cutoff's answer (CutoffReport). */
+export interface CutoffReport {
+  cutoff: Omit<CutoffStatus, "engaged" | "confirm">;
+  revokedCredentials: { id: string; name: string; scopes: string[] }[];
+  severedRequests: number;
+  droppedJoins: number;
+  canceledJobs: string[];
+  revokedNodeTokens: number;
+  drainedNodes: string[];
+  deletedVMs: string[];
+  pausedWorkers: string[];
+  errors?: string[];
+  remaining?: string[];
+}

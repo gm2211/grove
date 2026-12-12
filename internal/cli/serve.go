@@ -19,6 +19,7 @@ import (
 
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/config"
+	"github.com/gm2211/grove/internal/cutoff"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/gitauth"
@@ -161,7 +162,18 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	poolHealth.Pauses = pauseStore
 	// A snooze ends by itself: clear its reason when it lapses (resuming the worker only if no
 	// other reason remains) and re-apply the pause if Orchard lost it. Runs now and every tick.
-	expirer := &snooze.Expirer{Store: pauseStore, Orchard: oc}
+	// The emergency cutoff's record (internal/cutoff): everything below that acts on workers on
+	// its own (snooze expiry, the health monitor, the fleet reconciler) goes through the gate, so
+	// a worker the cutoff severed is never resumed, given a VM or enrolled until it joins again.
+	cutoffStore, err := cutoff.Open(filepath.Join(filepath.Dir(cfgPath), "cutoff.json"))
+	if err != nil {
+		return fmt.Errorf("emergency cutoff record: %w", err)
+	}
+	if st := cutoffStore.Status(); st.Engaged() {
+		slog.Warn("serve: an emergency cutoff is in force; severed workers stay out until each runs `grove setup` and its join is approved", "engagedAt", st.EngagedAt)
+	}
+	gated := cutoff.Gate(oc, cutoffStore)
+	expirer := &snooze.Expirer{Store: pauseStore, Orchard: gated}
 	go func() {
 		tick := func() {
 			if err := expirer.Tick(ctx); err != nil {
@@ -180,7 +192,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 			}
 		}
 	}()
-	monitor := &health.Monitor{Jobs: ds, Orchard: oc, Pauses: pauseStore}
+	monitor := &health.Monitor{Jobs: ds, Orchard: gated, Pauses: pauseStore}
 	go func() {
 		if err := monitor.Run(ctx, dispatch.DefaultReconcileInterval); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Warn("serve: machine health monitor stopped", "err", err)
@@ -192,6 +204,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate,
 		ControllerURL: cfg.Orchard.URL, ServerURL: cfg.Server.URL,
 		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore,
+		Cutoff: cutoffStore,
 	}
 	// One record of each worker broker's CA, written by its syncs and read by the reconciler.
 	brokerCAs := &fleet.BrokerCAs{}
@@ -277,7 +290,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		if interval <= 0 {
 			interval = defaultFleetReconcileInterval
 		}
-		loop := newFleetReconcileLoop(cfg, oc, srv.FleetReconcile())
+		loop := newFleetReconcileLoop(cfg, gated, srv.FleetReconcile())
 		loop.health = poolHealth
 		loop.registry = registryStore
 		loop.brokerCAs = brokerCAs

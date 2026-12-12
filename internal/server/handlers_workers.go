@@ -28,6 +28,10 @@ func (s *Server) handleWorkerPause(w http.ResponseWriter, r *http.Request) {
 // the owner (and `grove worker wake`), and resuming under it would put the Mac back to work.
 func (s *Server) handleWorkerResume(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if s.opts.Cutoff.Severed(name) {
+		http.Error(w, errCutoffSevered(name).Error(), http.StatusConflict)
+		return
+	}
 	defer s.opts.Pauses.Lock(name)() // see snooze.Store.Lock
 	if s.opts.Pauses != nil {
 		if e := s.opts.Pauses.Get(name); e.Active(time.Now()) {
