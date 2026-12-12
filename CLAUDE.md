@@ -424,6 +424,12 @@ helper, the worker daemons and keep-awake) is an ordinary step. Keep it that way
   request name a version, URL, path or package. The control plane asks through the broker poll
   (`UpdateTailscale`, spec S5: no new route), only when no job uses the broker
   (`internal/server/handlers_tailscale.go`, `internal/cli/tailscale_update_loop.go`).
+- `FixAsRoot` also installs the grove shim (`groveshim.go`, root-owned `/usr/local/bin/grove`) so
+  plain `grove` works from every account on a worker Mac. It runs the worker user's grove only as
+  the worker user (directly for that account, `sudo -u <worker> -H` for any other, root included),
+  never as anyone else, since that user can rewrite it; its text names only the account, its home
+  and the broker's grove, and it never replaces a grove at that path that isn't its own. Keep it
+  that way (`groveshim_test.go`).
 - With a v2 helper (`RootHelperAcceptsV2`; `Options.NoRootHelperV2` turns it off for `FixAsRoot`,
   which is root already and runs the same steps as root script), `worker-daemons`,
   `retire-worker-daemons` and `disable-sleep` are ordinary steps that submit a request and wait for

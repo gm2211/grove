@@ -301,12 +301,23 @@ Homebrew's, as at every boot), never the worker user's. When the control plane r
 Mac (the same Tailscale node), "everywhere" asks that worker once.
 
 A Mac whose root helper predates this (it reads requests up to version 2), or that has none, shows
-the exact command instead of the button, e.g. `sudo -iu argos /Users/argos/.local/bin/grove doctor
---fix`, to run once in a terminal on that Mac from any admin account. The worker's grove often lives
-in its own home, on no other account's PATH, which is why the command names it by path; an admin
-never runs that copy itself (the worker user can rewrite it). It asks for an admin's password once
-and installs the current helper. That is the one admin
+the command to run once in a terminal on that Mac instead of the button: plain `grove doctor --fix`
+once that Mac has grove's shim (below), else the full form, e.g. `sudo -iu argos
+/Users/argos/.local/bin/grove doctor --fix`, from any admin account. It asks for an admin's password
+once and installs the current helper, and the shim with it. That is the one admin
 step: grove never stores a password to do it for you.
+
+### `grove` from any account on a worker Mac
+
+A non-admin worker user's grove lives in its own home (`~/.local/bin/grove`, which it keeps
+current itself), on no other account's PATH, and `sudo su <worker>` keeps the caller's HOME, so even
+the worker's own shell can miss it. The root part of `grove doctor --fix` therefore installs a
+root-owned shim at `/usr/local/bin/grove` (on every account's default PATH): typed by the worker
+account it runs that grove; typed by any other account, root included, it runs it **as the worker
+account** through `sudo -u <worker> -H` (your own password, as for any sudo). It never runs the
+worker's grove as anyone else, because the worker user can rewrite that file. So `grove doctor
+--fix`, `grove update` and the rest work as typed from any account. A grove already at that path
+that isn't grove's shim (Homebrew's, on an Intel Mac) is left alone.
 
 ## Releases
 

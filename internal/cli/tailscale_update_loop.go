@@ -345,6 +345,9 @@ func doctorFixHint() string {
 		exe = r
 	}
 	acct := currentAccount()
+	if acct != "" && install.GroveShimServes(acct) {
+		return "`grove doctor --fix` there"
+	}
 	if acct == "" || os.Geteuid() == 0 {
 		return "`" + shellWord(exe) + " doctor --fix` there"
 	}

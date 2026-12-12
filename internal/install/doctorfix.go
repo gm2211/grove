@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -164,6 +165,11 @@ func FixAsRoot(ctx context.Context, r Runner, exe, version, workerHint string, o
 	opts, err := RootRepairOptions(ctx, r, u)
 	if err != nil {
 		return err
+	}
+	if runtime.GOOS == "darwin" {
+		if err := installGroveShim(u, opts.GroveBin, out); err != nil {
+			fmt.Fprintf(out, "Could not add `grove` to every account's PATH (%v); the worker is unaffected.\n", err)
+		}
 	}
 	// This process is root and renders these steps itself, so they are privileged steps here even
 	// though the helper just installed would do them for the worker user.
