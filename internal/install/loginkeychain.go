@@ -100,11 +100,16 @@ func workerWrapperUnlockScript(legacyPath, fifoPath string) string {
 	return fmt.Sprintf(`/bin/rm -f %q
 grove_unlock_fifo=%q
 grove_unlock_keychain_with() {
-  local out
+  local out grove_pw_raw="$grove_pw"
   grove_pw=${grove_pw//\\/\\\\}
   grove_pw=${grove_pw//\"/\\\"}
   out=$(print -r -- "unlock-keychain -p \"$grove_pw\" \"$HOME/%s\"" | /usr/bin/security -i 2>&1)
+  # Whatever security printed is logged on failure: never with the password in it, should a
+  # version of security ever echo its input.
+  out=${out//"$grove_pw_raw"/[password]}
+  out=${out//"$grove_pw"/[password]}
   grove_pw=""
+  grove_pw_raw=""
   if [[ "$out" == *"security: "* || "$out" == *SecKeychain* ]]; then
     print -u2 -r -- "grove: could not unlock the login keychain (macOS VMs need it): ${out}"
     return 1
