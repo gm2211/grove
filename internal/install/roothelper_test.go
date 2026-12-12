@@ -44,6 +44,9 @@ func helperEnv(t *testing.T) (uid uint32, r *pfRunner) {
 		rootHelperHome, rootHelperOwnerOK, rootHelperEUID, rootHelperPoll, rootHelperWait = oldHome, oldOwner, oldEUID, oldPoll, oldWait
 	})
 	rootHelperHome = home
+	oldShim := groveShimPath
+	t.Cleanup(func() { groveShimPath = oldShim })
+	groveShimPath = filepath.Join(home, "usr-local-bin", "grove") // never the real /usr/local/bin
 	me := uint32(os.Getuid())
 	rootHelperOwnerOK = func(st *syscall.Stat_t) bool { return st.Uid == me }
 	rootHelperEUID = func() int { return 0 }
