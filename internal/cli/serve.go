@@ -586,6 +586,7 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 	} else {
 		l.warnedEnrol.clear()
 	}
+	l.status.SetNotJoinedReasons(l.enrolment.NotJoinedReasons())
 	for _, name := range l.enrolment.Enrolled {
 		slog.Info("serve: fleet reconciler: enrolled VM into Nomad", "vm", name)
 	}

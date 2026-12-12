@@ -238,3 +238,18 @@ func TestFleet_NeedsUnlockNamesTheWorkersAccount(t *testing.T) {
 		t.Fatalf("problem = %+v", p)
 	}
 }
+
+func TestFleet_NotJoinedSaysWhy(t *testing.T) {
+	started := time.Now().Add(-20 * time.Minute)
+	oc := &fakeOrchard{
+		workers: []orchard.Worker{{Name: "mac-1"}},
+		vms:     []orchard.VM{{Name: "linux-mac-1-0", Worker: "mac-1", Status: "running", StartedAt: started}},
+	}
+	srv := newTestServer(oc, nil, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, Options{Token: "operator"})
+	srv.FleetReconcile().SetNotJoinedReasons(map[string]string{"linux-mac-1-0": "its Nomad client last logged: dial tcp 100.101.229.60:4647: i/o timeout"})
+	_, fr := fleetWorker(t, srv, "mac-1")
+	if len(fr.Problems) != 1 || fr.Problems[0].Kind != "not-joined" ||
+		!strings.Contains(fr.Problems[0].Detail, "its Nomad client last logged: dial tcp 100.101.229.60:4647: i/o timeout") {
+		t.Fatalf("problems = %+v", fr.Problems)
+	}
+}

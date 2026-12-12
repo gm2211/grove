@@ -336,6 +336,17 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
   LaunchDaemon plist (`internal/install/broker.go`); `/healthz`, which job VMs can reach, says
   only the entry count and whether the last sync worked.
 
+- The broker's port also relays a shared Linux VM's Nomad RPC (`internal/broker/nomadrelay.go`),
+  for a Mac whose network doesn't carry its VMs' NAT to the control plane (a Tailscale app that
+  takes only the Mac's own connections): a connection whose first byte is Nomad's RpcTLS (0x04)
+  is spliced to the control plane's Nomad RPC, ip:port 4647 only, resolved by the worker from its
+  own config (nomad.url, else the server), never chosen by the connection. It is a byte relay, so
+  the client's mutual TLS runs end to end and the broker sees no key. Enrol's guest script adds,
+  once `GET /nomad-relay` answers `grove-nomad-relay/1`, one NAT rule in the guest's OUTPUT chain
+  sending port 4647 to the gateway's broker port (the Nomad client swaps its configured servers for
+  the advertised ones, so the address alone can't point it at the relay). It reaches nothing a VM
+  can't reach directly through the host firewall's Nomad pass; keep it that narrow.
+
 `internal/broker/proxy_test.go` drives the whole path end to end; keep its refusal cases passing.
 
 ## The worker Mac's VM firewall

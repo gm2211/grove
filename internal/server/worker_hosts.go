@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -48,8 +49,46 @@ func (s *Server) isWorkerHost(ctx context.Context, node string) bool {
 			return true
 		}
 	}
-	_, ok := h.names[label]
-	return ok
+	if _, ok := h.names[label]; ok {
+		return true
+	}
+	// Tailscale gives a machine that comes back under a name already taken (a reinstalled
+	// Tailscale, a second app on the same Mac) the label with "-1", "-2", ... after it, so
+	// "servers-macbook-pro-1" is still the worker "servers-MacBook-Pro". Erring this way can only
+	// refuse an identity, never grant one.
+	if base, ok := dedupBase(label); ok {
+		_, ok := h.names[base]
+		return ok
+	}
+	return false
+}
+
+// dedupBase strips a "-<digits>" suffix Tailscale adds to tell machines of the same name apart.
+func dedupBase(label string) (string, bool) {
+	i := strings.LastIndexByte(label, '-')
+	if i <= 0 || i == len(label)-1 {
+		return "", false
+	}
+	for _, r := range label[i+1:] {
+		if r < '0' || r > '9' {
+			return "", false
+		}
+	}
+	return label[:i], true
+}
+
+// isBrokerMachine reports whether r comes from a machine a live broker credential is bound to: a
+// worker Mac by its tailnet node or address, whatever its MagicDNS name says.
+func (s *Server) isBrokerMachine(r *http.Request) bool {
+	if s.opts.AccessStore == nil {
+		return false
+	}
+	ip := peerIP(r)
+	node := ""
+	if id, ok := s.identifyPeer(r.Context(), ip); ok {
+		node = id.StableID
+	}
+	return s.opts.AccessStore.IsBrokerMachine(ip, node)
 }
 
 // hostLabel reduces a hostname or MagicDNS name to the label Tailscale would give it: the first

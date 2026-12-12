@@ -274,3 +274,40 @@ func TestHostLabel(t *testing.T) {
 		}
 	}
 }
+
+// A worker Mac whose Tailscale came back under a taken name gets "-1" after its label, and one
+// whose MagicDNS name matches no Orchard worker at all is still known by its broker credential's
+// binding: neither may authenticate by Tailscale identity.
+func TestTailscaleIdentity_RefusesRenamedWorkerHosts(t *testing.T) {
+	peers := fakePeers{
+		"100.97.252.11:1": {ID: "tailscale:nSRV", Name: "giulio@example.com on servers-macbook-pro-1", Node: "servers-macbook-pro-1.tail1234.ts.net", Scopes: []string{ScopeOperator}},
+		"100.97.252.12:1": {ID: "tailscale:nODDNAME", Name: "giulio@example.com on build-box", Node: "build-box.tail1234.ts.net", Scopes: []string{ScopeOperator}},
+		"100.64.0.21:1":   {ID: "tailscale:nLAPTOP", Name: "giulio@example.com on laptop-2", Node: "laptop-2.tail1234.ts.net", Scopes: []string{ScopeOperator}},
+	}
+	access, err := NewAccessStore(filepath.Join(t.TempDir(), "devices.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := access.IssueJoinedBound("mac-mini-2", []string{ScopeBroker}, Binding{IP: "100.97.252.12"}); err != nil {
+		t.Fatal(err)
+	}
+	oc := &fakeOrchard{workers: []orchard.Worker{{Name: "servers-MacBook-Pro.local"}, {Name: "mac-mini-2"}}}
+	srv := newTestServer(oc, nil, nil, Options{Token: "operator", Tailscale: peers, AccessStore: access})
+	for remote, want := range map[string]int{
+		"100.97.252.11:1": http.StatusUnauthorized,
+		"100.97.252.12:1": http.StatusUnauthorized,
+		"100.64.0.21:1":   http.StatusOK,
+	} {
+		if code := peerRequest(srv, http.MethodGet, "/api/v1/whoami", "", remote, "").Code; code != want {
+			t.Errorf("%s whoami = %d, want %d", peers[remote].Node, code, want)
+		}
+	}
+}
+
+func TestDedupBase(t *testing.T) {
+	for in, want := range map[string]string{"servers-macbook-pro-1": "servers-macbook-pro", "mac-12": "mac", "mac-mini": "", "mac-": "", "-1": ""} {
+		if got, _ := dedupBase(in); got != want {
+			t.Errorf("dedupBase(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
@@ -80,6 +82,29 @@ type EnrolState struct {
 	// not given one (VM name → reason), so the caller can say why a VM sits waiting instead of
 	// leaving it silent. Empty when every such VM was enrolled or needed nothing.
 	Refused map[string]string
+
+	// failed is, after each Enrol, the error of each VM whose enrolment failed on that tick.
+	failed map[string]string
+}
+
+// NotJoinedReasons is what grove knows, after the last Enrol, about why each VM it enrols may sit
+// outside Nomad (VM name → one line for an operator): enrolment refused it, enrolment failed, or,
+// for a VM enrolled, the last error or warning its own Nomad client logged this boot. A VM with
+// none of these is absent.
+func (s *EnrolState) NotJoinedReasons() map[string]string {
+	out := map[string]string{}
+	for vm, rec := range s.vms {
+		if rec.nomadSaid != "" {
+			out[vm] = "its Nomad client last logged: " + rec.nomadSaid
+		}
+	}
+	for vm, err := range s.failed {
+		out[vm] = "enrolling it into Nomad failed: " + err
+	}
+	for vm, why := range s.Refused {
+		out[vm] = "grove won't enrol it into Nomad: " + why
+	}
+	return out
 }
 
 type enrolled struct {
@@ -87,8 +112,11 @@ type enrolled struct {
 	// OnFailure) boots a fresh clone of the image under the same UID, with none of the files the
 	// last enrolment wrote.
 	instance string
-	at       time.Time
-	notAfter time.Time
+	// nomadSaid is the last error or warning the VM's Nomad client had logged at its latest
+	// enrolment (nomadSaid), "" for none.
+	nomadSaid string
+	at        time.Time
+	notAfter  time.Time
 	// registryFP names the registry login last pushed to the VM ("" when none was); a change
 	// pushes the new one.
 	registryFP string
@@ -118,6 +146,7 @@ func (r *Reconciler) Enrol(ctx context.Context, state *EnrolState) error {
 		state.pools = map[string]bool{}
 	}
 	state.Refused = map[string]string{}
+	state.failed = map[string]string{}
 	state.Enrolled = nil
 
 	workers, err := r.Client.ListWorkers(ctx)
@@ -185,12 +214,13 @@ func (r *Reconciler) Enrol(ctx context.Context, state *EnrolState) error {
 		default:
 			continue
 		}
-		notAfter, err := r.enrolVM(ctx, state, vm, pool, newBoot || !registered[vm.Name], registryConfig, now)
+		notAfter, said, err := r.enrolVM(ctx, state, vm, pool, newBoot || !registered[vm.Name], registryConfig, now)
 		if err != nil {
 			errs = append(errs, &EnrolError{VM: vm.Name, Pool: pool, Err: err})
+			state.failed[vm.Name] = err.Error()
 			continue
 		}
-		state.vms[vm.Name] = enrolled{instance: vmInstance(vm), at: now, notAfter: notAfter, registryFP: registryFP}
+		state.vms[vm.Name] = enrolled{instance: vmInstance(vm), nomadSaid: said, at: now, notAfter: notAfter, registryFP: registryFP}
 		state.Enrolled = append(state.Enrolled, vm.Name)
 	}
 	for name := range state.vms {
@@ -244,29 +274,29 @@ func (r *Reconciler) enrolRefusal(vm orchard.VM, poolName, worker string, worker
 	return fmt.Sprintf("no pool %q in the fleet spec", poolName)
 }
 
-func (r *Reconciler) enrolVM(ctx context.Context, state *EnrolState, vm orchard.VM, pool string, withToken bool, registryConfig string, now time.Time) (time.Time, error) {
+func (r *Reconciler) enrolVM(ctx context.Context, state *EnrolState, vm orchard.VM, pool string, withToken bool, registryConfig string, now time.Time) (time.Time, string, error) {
 	o := r.Options
 	cert, err := o.NodeCerts.IssueNode(vm.Name, now, pki.NodeCertValidity)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, "", err
 	}
 	token := ""
 	if withToken {
 		// Strict client introduction refuses a pool that doesn't exist yet.
 		if !state.pools[pool] {
 			if err := o.NodePools.EnsureNodePool(ctx, pool, "grove fleet pool "+pool); err != nil {
-				return time.Time{}, err
+				return time.Time{}, "", err
 			}
 			state.pools[pool] = true
 		}
 		if token, err = o.NodeIntros.CreateIntroToken(ctx, vm.Name, pool, introTokenTTL); err != nil {
-			return time.Time{}, err
+			return time.Time{}, "", err
 		}
 	}
 
 	nonce, err := enrolNonce()
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, enrolExecTimeout)
 	defer cancel()
@@ -274,19 +304,19 @@ func (r *Reconciler) enrolVM(ctx context.Context, state *EnrolState, vm orchard.
 	session, err := r.Client.Exec(ctx, vm.Name, []string{"sudo", "-n", "/bin/sh", "-c", shQuote(enrolGuestScript)},
 		orchard.ExecOptions{Stdin: strings.NewReader(payload), Wait: enrolExecTimeout / 2})
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, "", err
 	}
 	defer session.Close()
 	var out bytes.Buffer
 	if _, err := io.Copy(&out, io.LimitReader(session.Output(), 64<<10)); err != nil {
-		return time.Time{}, err
+		return time.Time{}, "", err
 	}
 	code, err := session.Wait(ctx)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, "", err
 	}
 	if code != 0 {
-		return time.Time{}, fmt.Errorf("enrolment exited %d: %s", code, strings.TrimSpace(out.String()))
+		return time.Time{}, "", fmt.Errorf("enrolment exited %d: %s", code, strings.TrimSpace(out.String()))
 	}
 	// Only the guest script's last line says the files are in place, and only with this
 	// enrolment's nonce, which travels on stdin alone: an exec that reports 0 without it ran
@@ -294,9 +324,9 @@ func (r *Reconciler) enrolVM(ctx context.Context, state *EnrolState, vm orchard.
 	// source holds it, so anything that echoed the command back (an exec answered before the
 	// guest had booted) passed for an enrolment, and the VM then waited out EnrolTimeout.
 	if !confirmsEnrolment(out.String(), nonce) {
-		return time.Time{}, fmt.Errorf("enrolment exited 0 without confirming: %q", strings.TrimSpace(out.String()))
+		return time.Time{}, "", fmt.Errorf("enrolment exited 0 without confirming: %q", strings.TrimSpace(out.String()))
 	}
-	return cert.NotAfter, nil
+	return cert.NotAfter, nomadSaid(out.String()), nil
 }
 
 // enrolPayloadHeader starts what an enrolment exec reads on stdin: then the enrolment's nonce,
@@ -430,11 +460,81 @@ if [ -n "$grove_registry" ]; then
   chmod 0600 "$grove_registry_dir/.config.json.new"
   mv -f "$grove_registry_dir/.config.json.new" "$grove_registry_dir/config.json"
 fi
+` + nomadRelayGuestScript + `
 mv -f "$grove_nomad_tls/.node-key.pem" "$grove_nomad_tls/node-key.pem"
 mv -f "$grove_nomad_tls/.node.pem" "$grove_nomad_tls/node.pem"
 if [ -f "$grove_nomad_tls/enrolled" ]; then
   pkill -HUP -x nomad || true
 fi
 touch "$grove_nomad_tls/enrolled"
+` + nomadSaidGuestScript + `
 echo "` + enrolledLine + ` $grove_nonce"
 `
+
+// nomadRelayGuestScript, part of enrolGuestScript, sends a Linux guest's Nomad RPC through its
+// worker's broker (broker.NomadRelay) once the broker says it relays: a NAT rule in the guest's
+// own OUTPUT chain turns every connection the guest makes to port 4647 into one to the broker's
+// port on its gateway, which carries it, still under the client's mutual TLS, to the control
+// plane. A Mac whose network takes only its own connections to the control plane (a Tailscale
+// that doesn't carry vmnet's NAT) then still gets its VMs into Nomad. It covers port 4647 to any
+// address because the Nomad client replaces its configured servers with the addresses the servers
+// advertise. Jobs' containers are forwarded, not OUTPUT, so the rule never touches their traffic.
+// Idempotent: enrolment runs again on every renewal, and the rule goes in once. A broker that
+// doesn't answer the marker leaves the guest dialing the control plane directly, as before.
+var nomadRelayGuestScript = strings.NewReplacer(
+	"@PORT@", strconv.Itoa(broker.Port),
+	"@MARKER@", broker.NomadRelayMarker,
+	"@RPC@", strconv.Itoa(broker.NomadRPCPort),
+).Replace(`if [ "$(uname -s)" = "Linux" ]; then
+  grove_gateway=$(ip -4 route show default 2>/dev/null | awk '$1 == "default" && $2 == "via" { print $3; exit }')
+  case "$grove_gateway" in
+    "" | *[!0-9.]*) grove_gateway="" ;;
+  esac
+  if [ -n "$grove_gateway" ] &&
+    [ "$(curl -fsS --noproxy '*' --max-time 5 --max-filesize 64 "http://$grove_gateway:@PORT@/nomad-relay" 2>/dev/null)" = "@MARKER@" ]; then
+    if ! iptables -w -t nat -C OUTPUT -p tcp ! -d 127.0.0.0/8 --dport @RPC@ -j DNAT --to-destination "$grove_gateway:@PORT@" 2>/dev/null; then
+      iptables -w -t nat -I OUTPUT 1 -p tcp ! -d 127.0.0.0/8 --dport @RPC@ -j DNAT --to-destination "$grove_gateway:@PORT@" ||
+        echo "grove: could not route Nomad RPC through the worker's broker" >&2
+    fi
+  fi
+fi`)
+
+// nomadSaidLine starts the line enrolGuestScript prints with the last error or warning the guest's
+// Nomad client logged this boot.
+const nomadSaidLine = "grove: nomad said "
+
+// nomadSaidGuestScript, part of enrolGuestScript, prints the last error or warning the Linux
+// guest's Nomad client logged this boot (a client that can't reach its servers says why, e.g.
+// "dial tcp 100.101.229.60:4647: i/o timeout"), so the panel can say why a VM never joined. It
+// never fails the enrolment.
+var nomadSaidGuestScript = `if [ "$(uname -s)" = "Linux" ]; then
+  grove_nomad_said=$(journalctl -u nomad -b --no-pager -n 500 -o cat 2>/dev/null | grep -E '\[(ERROR|WARN)\]' | tail -n 1) || grove_nomad_said=""
+  if [ -n "$grove_nomad_said" ]; then
+    printf '` + nomadSaidLine + `%s\n' "$grove_nomad_said"
+  fi
+fi`
+
+// maxNomadSaid caps the line nomadSaid keeps.
+const maxNomadSaid = 300
+
+// nomadSaid is the Nomad client's line from an enrolment's output, printable ASCII only and at
+// most maxNomadSaid bytes; "" when it printed none. The VM wrote it, so it is shown as the VM's
+// words, never interpreted.
+func nomadSaid(out string) string {
+	said := ""
+	for _, line := range strings.Split(out, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), nomadSaidLine); ok {
+			said = rest
+		}
+	}
+	var b strings.Builder
+	for _, r := range said {
+		if b.Len() >= maxNomadSaid {
+			break
+		}
+		if r >= 0x20 && r < 0x7f {
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}

@@ -165,6 +165,9 @@ func TestNodeTLS_SealedPoolsGetNone(t *testing.T) {
 // /opt/nomad/data in the generated shell.
 type guestDirs struct {
 	nomad, state, registry string
+	// stubs is shell run before the enrolment script, to stand in for the guest's ip, curl and
+	// iptables; empty means a broker that doesn't relay (curl fails).
+	stubs string
 }
 
 func newGuestDirs(t *testing.T) guestDirs {
@@ -184,7 +187,11 @@ func (g guestDirs) rewrite(script string) string {
 // runEnrol runs enrolGuestScript the way the exec does, with stdin, and pkill recorded in hups.
 func (g guestDirs) runEnrol(t *testing.T, stdin string) (int, string) {
 	t.Helper()
-	script := "pkill() { echo \"$*\" >>" + shQuote(filepath.Join(g.nomad, "hups")) + "; }\n" + g.rewrite(enrolGuestScript)
+	stubs := g.stubs
+	if stubs == "" {
+		stubs = "curl() { return 7; }\n"
+	}
+	script := stubs + "pkill() { echo \"$*\" >>" + shQuote(filepath.Join(g.nomad, "hups")) + "; }\n" + g.rewrite(enrolGuestScript)
 	cmd := guestCmd(t, "", "-c", script)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()

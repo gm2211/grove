@@ -104,6 +104,17 @@ like grove's gets nothing. Each enrolled VM gets:
   token by the server. grove creates the node pools; `default` and `all` are Nomad's own, so no
   fleet pool may be named either.
 
+**Reaching the control plane through the worker.** A VM's Nomad client normally reaches the
+control plane's RPC port through its host Mac's NAT. Some Macs' networks carry only the Mac's own
+connections to the tailnet (the Tailscale app's tunnel, for one, drops vmnet's NAT), and a VM
+there never joins: its client logs `dial tcp <control plane>:4647: i/o timeout`. So the worker's
+credential broker also relays Nomad RPC on its port (3128 on the vmnet gateway): enrolment adds one
+NAT rule inside each Linux VM that sends its port-4647 connections to the broker, which carries
+them, still under the client's own mutual TLS, to the control plane's Nomad, the one destination
+it knows from the worker's config. A worker whose broker is older keeps the direct path. macOS VMs
+still use the direct path. The Map's "never joined" card says why a VM is out of Nomad: grove
+refused to enrol it, enrolment failed, or the last error its Nomad client logged.
+
 Enrolment state lives in `grove serve`'s memory: after a restart it simply enrols every VM again,
 which renews its certificate. `grove fleet apply` creates VMs but doesn't enrol them; the running
 `grove serve` does, within a tick. A VM that is never enrolled fails its startup script after 30
