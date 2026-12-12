@@ -24,6 +24,11 @@ type BrokerEntriesResponse struct {
 	// (POST /workers/{name}/update or /fleet/update) and the worker has not answered yet. It names
 	// no version; the worker installs only the latest verified release (handlers_update.go).
 	UpdateGrove bool `json:"updateGrove,omitempty"`
+	// UpdateTailscale asks the worker to update its Mac's Tailscale now: an operator asked for it
+	// (POST /workers/{name}/tailscale/update or /fleet/tailscale/update) and the worker has not
+	// answered yet. It names no version; the worker's root helper picks the latest itself
+	// (handlers_tailscale.go).
+	UpdateTailscale bool `json:"updateTailscale,omitempty"`
 }
 
 // VMImagePullLogin is the registry login a worker's Orchard worker hands Tart to pull its pools' VM
@@ -94,6 +99,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	s.brokerPolls.record(p.Name, time.Now())
 	s.observeBrokerCA(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
+	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	if pw, ok := s.keychainUnlocks.take(p.Name); ok {
 		resp.KeychainUnlock = pw
 		s.log.Info("keychain unlock collected by the worker's broker", "worker", p.Name)

@@ -157,8 +157,9 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	store := broker.NewStore(0)
 	unlocks := newKeychainHandoff()
 	selfUpdate := newSelfUpdateState()
+	tailscale := newTailscaleState()
 	syncer := &broker.Syncer{
-		Fetch:    brokerFetch(serverURL, ca.MadeAt(), config.ResolveBrokerToken, unlocks.offer, selfUpdate),
+		Fetch:    brokerFetch(serverURL, ca.MadeAt(), config.ResolveBrokerToken, unlocks.offer, selfUpdate, tailscale),
 		Sources:  brokerSources(install.ExecRunner{}),
 		Store:    store,
 		Interval: brokerSyncInterval,
@@ -169,6 +170,8 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	go syncer.Run(ctx)
 	// No entries: no job on this Mac is using a credential that a restart would drop.
 	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true)
+	// The same idle for Tailscale: its restart drops the tailnet under a job's VM for a moment.
+	go runTailscaleUpdates(ctx, func(context.Context) bool { return store.Len() == 0 }, tailscale)
 
 	slog.Info("broker: starting", "listen", listen, "ca", filepath.Join(caDir, "broker-ca.pem"))
 	for ctx.Err() == nil {
@@ -225,7 +228,11 @@ func brokerSources(r broker.Runner) *broker.TartSources {
 // answer asking for an update (an operator's POST /workers/{name}/update) nudges selfUpdate: the
 // worker then looks up the latest verified release itself, as its hourly round does. A nil
 // selfUpdate reports nothing.
-func brokerFetch(serverURL string, caMade time.Time, token func(context.Context) (string, error), unlock func(password string), selfUpdate server.SelfUpdater) func(context.Context) ([]broker.Entry, error) {
+//
+// It reports this Mac's Tailscale the same way (tailscale.Report), and an answer asking for a
+// Tailscale update (POST /workers/{name}/tailscale/update) nudges tailscale. A nil tailscale
+// reports nothing.
+func brokerFetch(serverURL string, caMade time.Time, token func(context.Context) (string, error), unlock func(password string), selfUpdate server.SelfUpdater, tailscale server.TailscaleUpdater) func(context.Context) ([]broker.Entry, error) {
 	var mu sync.Mutex
 	var client *apiclient.Client
 	return func(ctx context.Context) ([]broker.Entry, error) {
@@ -245,7 +252,12 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 			r := selfUpdate.Report()
 			report = &r
 		}
-		resp, err := c.BrokerSyncReport(ctx, caMade, report)
+		var tsReport *server.TailscaleReport
+		if tailscale != nil {
+			r := tailscale.Report()
+			tsReport = &r
+		}
+		resp, err := c.BrokerSyncReports(ctx, caMade, report, tsReport)
 		if err != nil {
 			return nil, err
 		}
@@ -254,6 +266,9 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		}
 		if resp.UpdateGrove && selfUpdate != nil {
 			selfUpdate.Request()
+		}
+		if resp.UpdateTailscale && tailscale != nil {
+			tailscale.Request()
 		}
 		return resp.Entries, nil
 	}

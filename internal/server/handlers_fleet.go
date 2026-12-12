@@ -44,7 +44,10 @@ type FleetEntry struct {
 	// Grove is set on worker entries: the grove its broker last reported, and any update an
 	// operator asked of it (handlers_update.go).
 	Grove *WorkerGrove `json:"grove,omitempty"`
-	Raw   any          `json:"raw"`
+	// Tailscale is set on worker entries: the Tailscale its Mac runs, the latest release, and any
+	// update an operator asked of it (handlers_tailscale.go).
+	Tailscale *WorkerTailscale `json:"tailscale,omitempty"`
+	Raw       any              `json:"raw"`
 }
 
 // FleetResponse is the body of GET /fleet.
@@ -60,6 +63,9 @@ type FleetResponse struct {
 	Problems []fleet.Problem `json:"problems"`
 	// ControlPlane is the grove `grove serve` runs and how its own self-update is doing.
 	ControlPlane GroveReport `json:"controlPlane"`
+	// ControlPlaneTailscale is the Tailscale of the machine `grove serve` runs on; nil when it
+	// doesn't report one.
+	ControlPlaneTailscale *ControlPlaneTailscale `json:"controlPlaneTailscale,omitempty"`
 }
 
 // FleetTotals is a set of at-a-glance counts derived from the same fleet snapshot as
@@ -139,6 +145,10 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			// nobody else should read a worker's words in the control plane's voice.
 			entry.Grove.UpdateError = ""
 		}
+		entry.Tailscale = s.workerTailscales.status(wrk.Name)
+		if entry.Tailscale != nil && !operator {
+			entry.Tailscale.UpdateError, entry.Tailscale.UpdateBlocked = "", ""
+		}
 		if entry.SnoozedUntil != nil {
 			resp.Totals.WorkersSnoozed++
 			snoozed[wrk.Name] = true
@@ -187,6 +197,10 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	resp.ControlPlane = GroveReport{Version: s.opts.Version}
 	if s.opts.SelfUpdate != nil {
 		resp.ControlPlane = s.opts.SelfUpdate.Report()
+	}
+	resp.ControlPlaneTailscale = s.controlPlaneTailscale()
+	if resp.ControlPlaneTailscale != nil && !operator {
+		resp.ControlPlaneTailscale.UpdateError, resp.ControlPlaneTailscale.UpdateBlocked = "", ""
 	}
 	resp.Problems = append(fleet.Problems(vms, nodes, now),
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)

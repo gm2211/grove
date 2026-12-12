@@ -1,7 +1,7 @@
 // Turns the flat /fleet + /jobs answers into the tree the map walks: worker Mac → Tart VM (one
 // Nomad node each, same name) → the jobs Nomad placed on that node. Pending jobs have no node
 // yet; they form the queue, per pool.
-import type { FleetEntry, FleetResponse, GroveReport, Job } from "../api/types";
+import type { ControlPlaneTailscale, FleetEntry, FleetResponse, GroveReport, Job } from "../api/types";
 
 export interface VMView {
   vm: FleetEntry;
@@ -30,6 +30,8 @@ export interface FleetModel {
   jobsById: Map<string, Job>;
   /** The control plane's own grove, when it reports one. */
   controlPlane?: GroveReport;
+  /** The control plane machine's Tailscale, when it reports one. */
+  controlPlaneTailscale?: ControlPlaneTailscale;
 }
 
 const TERMINAL = new Set(["success", "failed", "canceled", "lost"]);
@@ -110,6 +112,7 @@ export function buildFleetModel(fleet: FleetResponse, jobs: Job[]): FleetModel {
     vmCount: fleet.vms.length,
     jobsById: new Map(jobs.map((j) => [j.id, j])),
     controlPlane: fleet.controlPlane,
+    controlPlaneTailscale: fleet.controlPlaneTailscale,
   };
 }
 

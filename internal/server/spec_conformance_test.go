@@ -59,7 +59,8 @@ func specPaths(rng *rand.Rand) []string {
 		"/jobs/%s/cancel", "/jobs/%s/credentials", "/jobs/%s/logs", "/jobs/%s/artifacts/%s", "/healthz",
 		"/join/requests", "/join/requests/%s", "/join/pending", "/join/approve/%s", "/access/devices",
 		"/access/devices/%s", "/whoami", "/secrets", "/secrets/%s", "/github/sourcing", "/registry/pull", "/broker/entries",
-		"/access", "/workers/%s", "/workers/%s/snooze/%s", "%s/broker/entries", "/emergency/cutoff", "/emergency/%s", "%s/emergency/cutoff"}
+		"/access", "/workers/%s", "/workers/%s/snooze/%s", "%s/broker/entries", "/emergency/cutoff", "/emergency/%s", "%s/emergency/cutoff",
+		"/fleet/update", "/fleet/tailscale/update", "/fleet/%s/update", "/workers/%s/update", "/workers/%s/tailscale/update"}
 	var paths []string
 	for _, tpl := range templates {
 		n := strings.Count(tpl, "%s")
@@ -71,7 +72,7 @@ func specPaths(rng *rand.Rand) []string {
 		}
 	}
 	alphabet := []string{"/", "workers", "jobs", "snooze", "wake", "cancel", "credentials", "access",
-		"secrets", "broker", "entries", "github", "registry", "pull", "vms", "join", "approve", "pending", "whoami", "emergency", "cutoff", "a", ".", "..", "-", "é"}
+		"secrets", "broker", "entries", "github", "registry", "pull", "vms", "join", "approve", "pending", "whoami", "emergency", "cutoff", "fleet", "update", "tailscale", "a", ".", "..", "-", "é"}
 	for range 3000 {
 		var b strings.Builder
 		for range 1 + rng.Intn(8) {

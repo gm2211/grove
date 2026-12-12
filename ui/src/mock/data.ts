@@ -4,12 +4,14 @@ import type {
   EnableGitHubSourcingRequest,
   FleetEntry,
   FleetResponse,
+  FleetTailscaleUpdateResponse,
   GitHubSourcingStatus,
   Job,
   JobKind,
   JobRequest,
   JobStatus,
   PendingJoin,
+  TailscaleUpdateResponse,
 } from "../api/types";
 
 // Deterministic, so `npm run screenshots` captures the same fleet every time.
@@ -110,6 +112,17 @@ function makeWorkers(): FleetEntry[] {
       grove: h.online
         ? { version: h.host === "mac-studio-1" ? "0.1.75" : "0.1.74", updateMode: "auto", reportedAt: new Date(NOW).toISOString() }
         : undefined,
+      tailscale: h.online
+        ? h.host === "mac-studio-1"
+          ? { variant: "homebrew", version: "1.106.4", latest: "1.106.5", node: `${h.host}.tail1234.ts.net`, backendState: "Running",
+              autoUpdate: "off", updateAvailable: true, reportedAt: new Date(NOW).toISOString() }
+          : h.host === "mac-mini-2"
+            ? { variant: "standalone", version: "1.106.4", latest: "1.106.5", node: `${h.host}.tail1234.ts.net`, backendState: "Running",
+                autoUpdate: "on", updateAvailable: true, reportedAt: new Date(NOW).toISOString(),
+                updateBlocked: "this Mac's root helper predates Tailscale updates; `grove doctor --fix` there installs the current one (one admin password, once)" }
+            : { variant: "standalone", version: "1.106.5", latest: "1.106.5", node: `${h.host}.tail1234.ts.net`, backendState: "Running",
+                autoUpdate: "on", reportedAt: new Date(NOW).toISOString() }
+        : undefined,
       labels: {},
       raw: {},
     };
@@ -175,7 +188,9 @@ export const state: { fleet: FleetResponse } = {
       ? [{ kind: "needs-unlock", vm: mac.name, pool: "macos", worker: mac.host, restarts: 10,
           detail: `the worker user on ${mac.host} has no login session (macOS guests need its unlocked login keychain)` }]
       : [];
-    return { workers, vms, nodes, problems, controlPlane: { version: "0.1.75", updateMode: "auto" } };
+    return { workers, vms, nodes, problems, controlPlane: { version: "0.1.75", updateMode: "auto" },
+      controlPlaneTailscale: { variant: "homebrew", version: "1.106.4", latest: "1.106.5", node: "mac-studio-1.tail1234.ts.net",
+        updateAvailable: true, sameMachineAs: "mac-studio-1" } };
   })(),
 };
 
@@ -363,6 +378,20 @@ export function updateWorker(name: string): void {
 
 export function updateFleet(): void {
   for (const w of state.fleet.workers) updateWorker(w.name);
+}
+
+export function updateWorkerTailscale(name: string): TailscaleUpdateResponse {
+  const w = state.fleet.workers.find((w) => w.name === name);
+  const ts = w?.tailscale;
+  if (!w || !ts) return { worker: name, requested: false, note: "not reported" };
+  if (ts.updateBlocked) return { worker: name, requested: false, version: ts.version, latest: ts.latest, note: `not asked: ${ts.updateBlocked}` };
+  w.tailscale = { ...ts, updateRequested: true, requestedAt: new Date().toISOString() };
+  return { worker: name, requested: true, version: ts.version, latest: ts.latest };
+}
+
+export function updateFleetTailscale(): FleetTailscaleUpdateResponse {
+  const workers = state.fleet.workers.map((w) => updateWorkerTailscale(w.name));
+  return { workers, controlPlane: false, controlPlaneNote: "the control plane runs on mac-studio-1's Mac, whose update covers it" };
 }
 
 export function unlockKeychain(worker: string): void {

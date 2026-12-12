@@ -64,7 +64,8 @@ def snoozeRouteWorker (p : Str) : Option Str :=
 def operatorOnly (p : Str) : Bool :=
   p == "/access".toList || startsWith p "/access/".toList || p == "/secrets".toList ||
   startsWith p "/secrets/".toList || startsWith p "/join/approve/".toList ||
-  p == "/join/pending".toList || startsWith p "/vms/".toList || startsWith p "/workers/".toList ||
+  p == "/join/pending".toList || p == "/fleet/update".toList || p == "/fleet/tailscale/update".toList ||
+  startsWith p "/vms/".toList || startsWith p "/workers/".toList ||
   startsWith p "/github/".toList || startsWith p "/registry/".toList
 
 def dispatchRoute (m : Method) (p : Str) : Bool :=
@@ -321,6 +322,25 @@ theorem route_worker_resume (n : Str) (hn : Seg n) :
   simp [afterSnooze, operatorOnly, startsWith]
 
 theorem route_join_pending : requiredScope .GET "/join/pending".toList = .operator := by decide
+
+-- updates: grove on every machine, or Tailscale on one Mac or all of them
+theorem route_fleet_update : requiredScope .POST "/fleet/update".toList = .operator := by decide
+theorem route_fleet_tailscale_update :
+    requiredScope .POST "/fleet/tailscale/update".toList = .operator := by decide
+
+theorem route_worker_update (n : Str) (hn : Seg n) :
+    requiredScope .POST ("/workers/".toList ++ n ++ "/update".toList) = .operator := by
+  have hr := workersRoute_none n "update".toList hn (by decide)
+  unfold requiredScope
+  rw [show "/update".toList = '/' :: "update".toList from rfl, hr]
+  simp [afterSnooze, operatorOnly, startsWith]
+
+theorem route_worker_tailscale_update (n : Str) (hn : Seg n) :
+    requiredScope .POST ("/workers/".toList ++ n ++ "/tailscale/update".toList) = .operator := by
+  have hr := workersRoute_none n "tailscale/update".toList hn (by decide)
+  unfold requiredScope
+  rw [show "/tailscale/update".toList = '/' :: "tailscale/update".toList from rfl, hr]
+  simp [afterSnooze, operatorOnly, startsWith]
 
 theorem route_join_approve (code : Str) :
     requiredScope .POST ("/join/approve/".toList ++ code) = .operator := by route_scope

@@ -200,8 +200,9 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	}()
 
 	selfUpdate := newSelfUpdateState()
+	tailscaleSelf := newTailscaleState()
 	serverOpts := server.Options{
-		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate,
+		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate, TailscaleUpdate: tailscaleSelf,
 		ControllerURL: cfg.Orchard.URL, ServerURL: cfg.Server.URL,
 		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore,
 		Cutoff: cutoffStore,
@@ -273,6 +274,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		return true
 	}
 	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false)
+	// Restarting this machine's tailscaled cuts every worker off the control plane for a moment.
+	go runTailscaleUpdates(ctx, idle, tailscaleSelf)
 	// The controller reload pauses scheduling for seconds, so it waits for idle too.
 	go runControllerHeal(ctx, filepath.Dir(cfgPath), oc, idle)
 

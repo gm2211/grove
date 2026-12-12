@@ -129,7 +129,7 @@ func TestBrokerFetchReportsVersionAndTakesUpdateRequests(t *testing.T) {
 	defer srv.Close()
 	st := newSelfUpdateState()
 	st.update(func(r *server.GroveReport) { r.Version, r.UpdateMode = "0.1.75", server.UpdateModeAuto })
-	fetch := brokerFetch(srv.URL, time.Time{}, func(context.Context) (string, error) { return "t", nil }, nil, st)
+	fetch := brokerFetch(srv.URL, time.Time{}, func(context.Context) (string, error) { return "t", nil }, nil, st, nil)
 	if _, err := fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
