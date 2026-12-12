@@ -193,10 +193,12 @@ func runTailscaleUpdates(ctx context.Context, idle func(context.Context) bool, s
 	opts := install.Options{}
 	l := &tailscaleLoop{
 		st: st, idle: idle,
-		inspect:  func(ctx context.Context) (install.TailscaleInfo, error) { return install.InspectTailscale(ctx, r) },
-		latest:   func(ctx context.Context) (string, error) { return install.LatestTailscale(ctx, runtime.GOOS) },
-		blocked:  func(info install.TailscaleInfo) string { return tailscaleBlocked(runtime.GOOS, info, opts) },
-		apply:    func(ctx context.Context, info install.TailscaleInfo) (string, error) { return applyTailscaleUpdate(ctx, r, info, opts) },
+		inspect: func(ctx context.Context) (install.TailscaleInfo, error) { return install.InspectTailscale(ctx, r) },
+		latest:  func(ctx context.Context) (string, error) { return install.LatestTailscale(ctx, runtime.GOOS) },
+		blocked: func(info install.TailscaleInfo) string { return tailscaleBlocked(runtime.GOOS, info, opts) },
+		apply: func(ctx context.Context, info install.TailscaleInfo) (string, error) {
+			return applyTailscaleUpdate(ctx, r, info, opts)
+		},
 		now:      time.Now,
 		backPoll: 5 * time.Second,
 	}

@@ -50,7 +50,7 @@ import (
 
 const rootHelperVersionV3 = 3
 
-// tailscaleTeam is Tailscale Inc.'s Apple Developer team, in the installer certificate's name.
+// tailscaleInstallerCert is Tailscale Inc.'s Developer ID Installer certificate, the pkg's leaf.
 const tailscaleInstallerCert = "Developer ID Installer: Tailscale Inc. (W5364U7YZB)"
 
 // rootHelperTailscaleTimeout bounds one update: a download, an install, a restart.
