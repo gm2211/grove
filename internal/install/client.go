@@ -16,7 +16,7 @@ func buildClientSteps(_ Runner, opts Options, _ io.Writer) []Step {
 	return []Step{
 		{
 			Name:        "config:client-config-yaml",
-			Description: "Write config.yaml with the grove server URL and token (no local services for the client role).",
+			Description: "Write the grove server URL to config.yaml and its token to a separate credential file (no local services for the client role).",
 			Check: func(ctx context.Context) (bool, error) {
 				cfg, err := config.LoadFrom(cfgPath)
 				if err != nil {

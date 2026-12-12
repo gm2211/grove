@@ -31,7 +31,10 @@ hand, set the existing management token with `grove config set nomad.token -` (p
 Secrets stay off the screen and off argv. `grove config show` prints every secret field
 (`nomad.token`, `orchard.token`, `server.token`, `enrollment.issuerToken` and the retired
 `tailscale.authKey` / `artifacts.accessKey` / `artifacts.secretKey`) as `<set, len N>`, never the
-value; read `config.yaml` itself (mode 0600) if you need it. `grove config set <secret-key> -`
+value. Grove moves inline tokens on the first load into the owner's 0700 `credentials` directory
+beside the configuration, in separate 0600 files named `server`, `orchard`, `nomad` and `issuer`.
+It writes the files before removing the values from YAML. Conflicting values or unsafe files stop
+the migration. Doctor reports the names it migrated. `grove config set <secret-key> -`
 reads the value from stdin, and a secret given as an argument prints a warning. The files that
 hold secrets (`config.yaml`, `secrets.json`, `devices.json`, `github.json`) are refused when they
 are a symlink, not a regular file or owned by another user, and are tightened to mode 0600 when
@@ -463,7 +466,7 @@ the Homebrew owner.
 
 ## Rotating the operator token
 
-`server.token` in the control plane's `config.yaml` is the operator credential: it never expires,
+`server.token` in the control plane's `credentials/server` is the operator credential: it never expires,
 and anything that holds it can approve joins, recycle VMs, arm private-repo sourcing and issue
 other credentials. Rotate it when it may have been seen (a shell history, a screen share, a
 decommissioned laptop) and on whatever schedule you rotate other long-lived secrets:
@@ -477,8 +480,8 @@ systemctl --user kill -s HUP grove-server.service        # Linux
 grove access list                  # answers: this machine's CLI is on the new token
 ```
 
-`grove token rotate` generates 256 random bits, writes them to `config.yaml` through a temporary
-file and a rename (mode 0600; the old config stays intact if anything fails), and refuses to run
+`grove token rotate` generates 256 random bits, writes them to `credentials/server` through a temporary
+file and a rename (mode 0600; the replacement is atomic), and refuses to run
 on a machine whose config has no `server.listen`, i.e. that isn't the control plane.
 
 Until `grove serve` re-reads the config it still accepts the **old** token and not the new one.
@@ -492,10 +495,10 @@ credentials again ("The credential broker").
 
 What holds a copy of the operator token:
 
-- **On the control plane, only `config.yaml`.** The launchd plists and systemd units grove
+- **On the control plane, only `credentials/server`.** The launchd plists and systemd units grove
   renders carry no token, and nothing else in `~/.config/grove` or the Keychain holds it. Every
   grove command there (`grove join approve`, `grove access …`, `grove sandbox run`, `grove
-  doctor`) reads `config.yaml` when it starts, so it is on the new token at once. A long-running
+  doctor`) reads the credential when it starts, so it is on the new token at once. A long-running
   `grove mcp` on the control plane read the old one at start: restart it.
 - **Anywhere you copied it.** A machine installed with `grove install --role client --token …` or
   `grove config set server.token`, a CI variable, a script, the token field of the web UI in a
@@ -504,7 +507,7 @@ What holds a copy of the operator token:
   the operator token at all (below).
 
 Not affected: device credentials (`grove setup`, `grove access issue`), broker credentials,
-Tailscale-identity grants, and the Orchard, Nomad and enrolment tokens in the same file.
+Tailscale-identity grants, and the Orchard, Nomad and enrolment tokens in their own files.
 
 **Day to day, don't use this token.** Grant `operator` to a tagged admin device in the tailnet
 policy instead ("Tailscale identity instead of tokens"):
@@ -870,7 +873,7 @@ within 30 seconds. Grant scopes in the tailnet policy file, next to the rest of 
 ]
 ```
 
-or, without touching the policy file, in the control plane's `config.yaml`:
+or, without touching the policy file, in the control plane's `credentials/server`:
 
 ```yaml
 server:

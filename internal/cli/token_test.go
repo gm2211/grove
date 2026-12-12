@@ -48,10 +48,10 @@ func TestTokenRotate(t *testing.T) {
 	}
 	token := strings.TrimSpace(stdout)
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(token) {
-		t.Fatalf("stdout = %q, want exactly one 256-bit hex token", stdout)
+		t.Fatal("expected one 256-bit hex token on stdout")
 	}
 	if strings.Contains(stderr, token) || strings.Contains(stderr, "old-operator-token") {
-		t.Fatalf("a token was printed to stderr: %q", stderr)
+		t.Fatal("credential exposed on stderr")
 	}
 	for _, want := range []string{"HUP", "restart", "grove config set server.token -"} {
 		if !strings.Contains(stderr, want) {
@@ -64,10 +64,10 @@ func TestTokenRotate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Server.Token != token {
-		t.Fatalf("config.yaml holds %q, want the printed token", got.Server.Token)
+		t.Fatal("rotated operator credential did not reload")
 	}
 	if got.Server.Listen != cfg.Server.Listen || got.Orchard.URL != cfg.Orchard.URL || got.Nomad.Token != cfg.Nomad.Token {
-		t.Fatalf("rotation changed other settings: %+v", got)
+		t.Fatal("other settings changed during rotation")
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -77,14 +77,14 @@ func TestTokenRotate(t *testing.T) {
 		t.Fatalf("config.yaml mode = %v, want 0600", fi.Mode().Perm())
 	}
 	entries, _ := os.ReadDir(filepath.Dir(path))
-	if len(entries) != 1 {
+	if len(entries) != 2 {
 		t.Fatalf("temporary files left beside config.yaml: %v", entries)
 	}
 
 	// A second rotation gives a different token.
 	again, _, err := runTokenRotateForTest(t)
 	if err != nil || strings.TrimSpace(again) == token {
-		t.Fatalf("second rotation: %q, %v", again, err)
+		t.Fatal("second rotation failed or reused a token")
 	}
 }
 
@@ -97,11 +97,11 @@ func TestTokenRotateOnlyOnTheControlPlane(t *testing.T) {
 		t.Fatalf("err = %v, want a refusal off the control plane", err)
 	}
 	if stdout != "" {
-		t.Fatalf("printed %q", stdout)
+		t.Fatal("unexpected output when rotation was refused")
 	}
 	got, _ := config.LoadFrom(path)
 	if got.Server.Token != "copied-operator-token" {
-		t.Fatalf("the config was changed: %q", got.Server.Token)
+		t.Fatal("refused rotation changed the credential")
 	}
 }
 
@@ -132,7 +132,7 @@ func TestRotatedTokenIsPickedUpByReload(t *testing.T) {
 
 	current, changed, err := reloadOperatorToken(srv, "old-operator-token", load)
 	if err != nil || !changed || current != newToken {
-		t.Fatalf("reload = %q, %v, %v", current, changed, err)
+		t.Fatal("operator credential reload failed")
 	}
 	if status("old-operator-token") != http.StatusUnauthorized {
 		t.Error("the old token still works after the reload")

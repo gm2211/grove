@@ -24,10 +24,10 @@ func TestSaveAtomic(t *testing.T) {
 	}
 	got, err := LoadFrom(path)
 	if err != nil || got.Server.Token != "new" {
-		t.Fatalf("loaded %+v, %v", got, err)
+		t.Fatal("saved credential did not round trip")
 	}
 	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 {
+	if len(entries) != 2 {
 		t.Fatalf("temporary files left behind: %v", entries)
 	}
 

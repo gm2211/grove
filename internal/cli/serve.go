@@ -348,7 +348,7 @@ func reloadOperatorTokenOnHangup(ctx context.Context, srv operatorTokenSetter, c
 				slog.Error("serve: SIGHUP: operator token not reloaded; the previous one stays in force", "err", err)
 			case changed:
 				current = next
-				slog.Info("serve: SIGHUP: operator token reloaded from config.yaml; the previous one no longer works")
+				slog.Info("serve: SIGHUP: operator credential reloaded; the previous one no longer works")
 			default:
 				slog.Info("serve: SIGHUP: operator token unchanged")
 			}
@@ -410,7 +410,7 @@ type fleetReconcileLoop struct {
 	// nodes purges Nomad nodes that stay down (see fleet.NodeSweeper); nil skips that.
 	nodes *fleet.NodeSweeper
 	// tokenSweepPaused and nodeSweepPaused hold until when a sweep is skipped after Nomad refused
-	// it (403): the token in config.yaml can't do it, so retrying every tick only floods the log.
+	// it (403): the Nomad credential can't do it, so retrying every tick only floods the log.
 	tokenSweepPaused time.Time
 	nodeSweepPaused  time.Time
 
@@ -615,7 +615,7 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 		if err := r.SweepNodeTokens(ctx); errors.Is(err, nomad.ErrPermissionDenied) {
 			l.tokenSweepPaused = now.Add(deniedSweepPause)
 			slog.Warn("serve: fleet reconciler: Nomad refused to list ACL tokens, so per-VM node tokens are never revoked; "+
-				"set config.yaml nomad.token to a management token (`nomad acl bootstrap`, or `nomad acl token create -type=management`). Retrying in "+deniedSweepPause.String(), "err", err)
+				"set a management token with `grove config set nomad.token -` (`nomad acl bootstrap`, or `nomad acl token create -type=management`). Retrying in "+deniedSweepPause.String(), "err", err)
 		} else if err != nil {
 			slog.Warn("serve: fleet reconciler: node token sweep failed", "err", err)
 		}
@@ -628,7 +628,7 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 		if errors.Is(err, nomad.ErrPermissionDenied) {
 			l.nodeSweepPaused = now.Add(deniedSweepPause)
 			slog.Warn("serve: fleet reconciler: Nomad refused to purge down nodes (needs node:write); "+
-				"set config.yaml nomad.token to a management token. Retrying in "+deniedSweepPause.String(), "err", err)
+				"set a management token with `grove config set nomad.token -`. Retrying in "+deniedSweepPause.String(), "err", err)
 		} else if err != nil {
 			slog.Warn("serve: fleet reconciler: down-node sweep failed", "err", err)
 		}

@@ -6,7 +6,7 @@ import (
 )
 
 // ManagementTokenHint is what to tell an operator whose Nomad refused a control-plane call.
-const ManagementTokenHint = "the configured nomad.token is not a management token; set config.yaml nomad.token to a management token"
+const ManagementTokenHint = "the configured nomad.token is not a management token; set a management token with `grove config set nomad.token -`"
 
 // CheckManagement probes a call only a management token may make (listing ACL tokens, which the
 // fleet reconciler needs to enrol VMs and revoke their tokens). It returns nil when the call

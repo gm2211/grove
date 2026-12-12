@@ -176,7 +176,11 @@ var doctorChecks = func(ctx context.Context) ([]install.CheckResult, error) {
 	if err != nil && err != config.ErrNotFound {
 		return nil, err
 	}
-	return install.RunDoctor(ctx, doctorRunner, install.Options{}, cfg), nil
+	results := install.RunDoctor(ctx, doctorRunner, install.Options{}, cfg)
+	if cfg != nil && len(cfg.MigratedKeys()) > 0 {
+		results = append(results, install.CheckResult{Name: "inline-credentials", OK: true, Warn: true, Detail: "Moved inline credentials from config.yaml to protected files: " + strings.Join(cfg.MigratedKeys(), ", ")})
+	}
+	return results, nil
 }
 
 func printDoctor(ctx context.Context, out io.Writer) ([]install.CheckResult, error) {

@@ -137,7 +137,7 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.C
 		if opts.InsecureNoAuth {
 			log.Warn("grove server: InsecureNoAuth — /api/v1 is UNAUTHENTICATED")
 		} else {
-			log.Error("grove server: no authentication configured — /api/v1 refuses every request; set server.token in config.yaml")
+			log.Error("grove server: no authentication configured — /api/v1 refuses every request; use `grove config set server.token -`")
 		}
 	}
 	if opts.RecyclePollInterval <= 0 {

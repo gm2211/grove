@@ -20,6 +20,10 @@ import (
 
 // Config is everything a grove CLI / server needs to reach the control plane.
 type Config struct {
+	// Keys only. Doctor reports a migration even though Load has already scrubbed the file.
+	migrated []string
+	original map[string][32]byte
+
 	// Orchard controller.
 	Orchard Endpoint `yaml:"orchard"`
 	// Nomad server.
@@ -144,7 +148,7 @@ const (
 	BrokerTokenKeychainAccount = "broker"
 )
 
-// ResolveServerToken returns either the control-plane token from config or an enrolled
+// ResolveServerToken returns either the control-plane token loaded from its file or an enrolled
 // device's scoped token from macOS Keychain.
 func ResolveServerToken(ctx context.Context, cfg *Config) (string, error) {
 	if cfg.Server.TokenKeychain != "" {
@@ -317,7 +321,10 @@ func LoadFrom(path string) (*Config, error) {
 	}
 	var cfg Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, fmt.Errorf("invalid Grove configuration in %s", path)
+	}
+	if err := cfg.loadCredentials(path, data); err != nil {
+		return nil, err
 	}
 	if cfg.Fleet != "" && !filepath.IsAbs(cfg.Fleet) {
 		cfg.Fleet = filepath.Join(filepath.Dir(path), cfg.Fleet)
@@ -328,33 +335,39 @@ func LoadFrom(path string) (*Config, error) {
 	return &cfg, nil
 }
 
-// Save writes the config to path, creating parent directories with 0700 and the file with 0600
-// because it may contain tokens.
-func Save(path string, cfg *Config) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0o600)
-}
+// Save keeps control-plane credentials out of YAML on every write, including install.
+func Save(path string, cfg *Config) error { return SaveAtomic(path, cfg) }
 
-// SaveAtomic is Save through a temporary file in the same directory and a rename, so a reader
-// (or a crash) never sees a half-written config and the previous one stays until the new one is
-// complete and synced. `grove token rotate` uses it: a torn config.yaml there would leave the
-// control plane with no operator token at all.
+// SaveAtomic replaces the credential files before publishing the scrubbed config.
 func SaveAtomic(path string, cfg *Config) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	data, err := yaml.Marshal(cfg)
+	if _, err := os.Lstat(path); err == nil {
+		if err := secfile.Open(path); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	clean := *cfg
+	if err := clean.saveCredentials(path); err != nil {
+		return err
+	}
+	data, err := yaml.Marshal(&clean)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-")
+	if err := writeConfig(path, data); err != nil {
+		return err
+	}
+	cfg.rememberCredentials(path)
+	return nil
+}
+
+func writeConfig(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-")
 	if err != nil {
 		return err
 	}

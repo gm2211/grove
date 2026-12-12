@@ -413,7 +413,7 @@ func controlPlaneConfigSteps(r Runner, opts Options, cfgDir, destOrchard string,
 		},
 		{
 			Name:        "config:grove-config-yaml",
-			Description: fmt.Sprintf("Write %s/config.yaml (orchard/nomad/server endpoints, Nomad TLS file paths, generated server token).", cfgDir),
+			Description: fmt.Sprintf("Write %s/config.yaml (orchard/nomad/server endpoints, Nomad TLS file paths) and a separate server credential.", cfgDir),
 			Check: func(ctx context.Context) (bool, error) {
 				cfg, err := loadOrInitConfig(cfgDir)
 				if err != nil {
