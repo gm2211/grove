@@ -91,6 +91,9 @@ func hasField(s, want string) bool {
 	return false
 }
 
+// workerStartWait is how long a repair waits for the worker to show up running.
+var workerStartWait = 20 * time.Second
+
 // sudoKeepAlive is how often a sudo session refreshes its timestamp. sudo's default timeout is 5
 // minutes and the join approval can take 10.
 var sudoKeepAlive = time.Minute
@@ -177,7 +180,11 @@ func repairForUser(cmd *cobra.Command, r install.Runner, t *workerTarget, inst i
 	case install.RootNone:
 		fmt.Fprintf(cmd.OutOrStdout(), "\nNothing needed root: %s's worker daemons and this Mac's settings were already right.\n", t.User)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Worker for %s checked. `sudo -u %s -H grove doctor` shows its health.\n", t.User, t.User)
+	if !install.WaitWorkerRunning(cmd.Context(), r, t.User, workerStartWait, 2*time.Second) {
+		install.DiagnoseWorkerDaemon(cmd.Context(), r, t.User, t.Home, cmd.OutOrStdout())
+		return fmt.Errorf("%s's worker is set up but not running (what launchd and its log say is above); `grove setup --user %s --rejoin` starts over with a fresh join", t.User, t.User)
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Worker for %s checked and running. `sudo -u %s -H grove doctor` shows its health.\n", t.User, t.User)
 	return nil
 }
 

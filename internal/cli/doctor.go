@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -239,6 +240,12 @@ func fixDoctor(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	r := doctorRunner
+	if runtime.GOOS == "darwin" {
+		// Tap trust is this account's own, whichever account the worker runs as.
+		if err := install.TrustInstalledTaps(ctx, r, out); err != nil {
+			fmt.Fprintf(out, "%v\n", err)
+		}
+	}
 	admin := isAdmin(ctx, r)
 	if !install.WorkerInstalledHere(install.Options{}) {
 		if !admin {
