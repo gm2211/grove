@@ -103,7 +103,46 @@ export interface FleetEntry {
   pauseReasons?: string[];
   /** Worker entries only: the grove its broker last reported, and any update asked of it. */
   grove?: WorkerGrove;
+  /** Worker entries only: the Tailscale its Mac runs, the latest release, and any update asked. */
+  tailscale?: WorkerTailscale;
   raw?: Record<string, unknown>;
+}
+
+/**
+ * What a machine says about its Tailscale (a worker's broker sync, `grove serve` for the control
+ * plane). variant: "standalone" | "appstore" | "homebrew" | "linux" | "other". updateState is the
+ * same set as GroveReport's. updateBlocked says why grove can't update it ("" when it can).
+ */
+export interface TailscaleReport {
+  variant?: string;
+  version?: string;
+  /** A newer release installed on disk but not running yet. */
+  installed?: string;
+  /** The latest stable release, from pkgs.tailscale.com. */
+  latest?: string;
+  node?: string;
+  backendState?: string;
+  /** Tailscale's own auto-update preference: "on" | "off". */
+  autoUpdate?: string;
+  updateBlocked?: string;
+  updateState?: string;
+  updateError?: string;
+  /** The last finished update, in words ("Tailscale 1.106.4 -> 1.106.5 (homebrew)"). */
+  updateResult?: string;
+  checkedAt?: string;
+}
+
+export interface WorkerTailscale extends TailscaleReport {
+  reportedAt?: string;
+  updateAvailable?: boolean;
+  updateRequested?: boolean;
+  requestedAt?: string;
+}
+
+export interface ControlPlaneTailscale extends TailscaleReport {
+  updateAvailable?: boolean;
+  /** The worker on the control plane's own Mac (same Tailscale node), whose update covers it. */
+  sameMachineAs?: string;
 }
 
 /**
@@ -150,6 +189,8 @@ export interface FleetResponse {
   problems?: FleetProblem[];
   /** The control plane's own grove. Absent from an older control plane. */
   controlPlane?: GroveReport;
+  /** The control plane machine's Tailscale. Absent from an older control plane. */
+  controlPlaneTailscale?: ControlPlaneTailscale;
 }
 
 export interface HealthResponse {
@@ -244,4 +285,20 @@ export interface CutoffReport {
   pausedWorkers: string[];
   errors?: string[];
   remaining?: string[];
+}
+
+/** POST /workers/{name}/tailscale/update, and one row of POST /fleet/tailscale/update. */
+export interface TailscaleUpdateResponse {
+  worker: string;
+  requested: boolean;
+  requestedAt?: string;
+  version?: string;
+  latest?: string;
+  note?: string;
+}
+
+export interface FleetTailscaleUpdateResponse {
+  workers: TailscaleUpdateResponse[];
+  controlPlane: boolean;
+  controlPlaneNote?: string;
 }

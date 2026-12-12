@@ -114,6 +114,8 @@ type RootHelperStatus struct {
 
 	// V2 is the answer to the last version 2 request (roothelperv2.go).
 	V2 *RootHelperV2Status `json:"v2,omitempty"`
+	// Tailscale is the answer to the last version 3 request, a Tailscale update (roothelperv3.go).
+	Tailscale *RootHelperTailscaleStatus `json:"tailscale,omitempty"`
 }
 
 func sha256Hex(s string) string {
@@ -321,7 +323,13 @@ func RootHelperApply(ctx context.Context, r Runner, groveVersion string, out io.
 		return err
 	}
 	retireOldFirewallDaemon(ctx, r, Options{})
-	st := RootHelperStatus{Version: 1, Accepts: []int{rootHelperVersion, rootHelperVersionV2}, GroveVersion: groveVersion, User: cfg.User}
+	st := RootHelperStatus{Version: 1, Accepts: []int{rootHelperVersion, rootHelperVersionV2, rootHelperVersionV3}, GroveVersion: groveVersion, User: cfg.User}
+	var prevTailscale *RootHelperTailscaleStatus
+	if prev, err := ReadRootHelperStatus(); err == nil {
+		prevTailscale = prev.Tailscale
+	}
+	tsReq, tsStatus := rootHelperTailscalePending(cfg, prevTailscale)
+	st.Tailscale = tsStatus
 	lastGood, _ := os.ReadFile(rootHelperLastGood())
 	current := string(lastGood)
 
@@ -365,15 +373,33 @@ func RootHelperApply(ctx context.Context, r Runner, groveVersion string, out io.
 	if current == "" && st.Error == "" {
 		st.Error = "no VM firewall rules yet"
 	}
-	st.At = time.Now().UTC()
-	b, _ := json.MarshalIndent(st, "", "  ")
-	if err := writeRootFile(rootHelperStatusPath(), string(b)+"\n", 0o644); err != nil {
+	if tsReq != nil {
+		// Said before it starts, so the user's side sees the request taken while it runs.
+		st.Tailscale = &RootHelperTailscaleStatus{RequestID: tsReq.ID, At: time.Now().UTC()}
+	}
+	if err := writeRootHelperStatus(&st); err != nil {
 		return err
 	}
 	if st.Error != "" {
 		fmt.Fprintf(out, "%s root-helper: %s\n", time.Now().Format(time.RFC3339), st.Error)
 	}
+	if tsReq != nil {
+		st.Tailscale = rootHelperUpdateTailscale(ctx, r, cfg, tsReq.ID)
+		ts := st.Tailscale
+		if ts.Error != "" {
+			fmt.Fprintf(out, "%s root-helper: Tailscale update (%s %s): %s\n", time.Now().Format(time.RFC3339), ts.Variant, ts.From, ts.Error)
+		} else {
+			fmt.Fprintf(out, "%s root-helper: Tailscale (%s) %s -> %s\n", time.Now().Format(time.RFC3339), ts.Variant, ts.From, ts.To)
+		}
+		return writeRootHelperStatus(&st)
+	}
 	return nil
+}
+
+func writeRootHelperStatus(st *RootHelperStatus) error {
+	st.At = time.Now().UTC()
+	b, _ := json.MarshalIndent(st, "", "  ")
+	return writeRootFile(rootHelperStatusPath(), string(b)+"\n", 0o644)
 }
 
 func joinErr(a, b string) string {
@@ -387,6 +413,22 @@ func joinErr(a, b string) string {
 // a device) that the configured user owns, at most rootHelperMaxRequest bytes, strict JSON of a
 // version this helper reads. The inbox itself must be a directory that user owns, inside root's.
 func readRootHelperRequest(cfg RootHelperConfig) (*RootHelperRequest, error) {
+	b, err := readRootHelperInboxFile(cfg, rootHelperRequest())
+	if err != nil {
+		return nil, err
+	}
+	var req RootHelperRequest
+	if err := strictJSON(b, &req); err != nil {
+		return nil, fmt.Errorf("request.json: %v", err)
+	}
+	return checkRootHelperRequest(req, b)
+}
+
+// readRootHelperInboxFile reads one file of the inbox: a regular file (never a symlink, a FIFO or
+// a device) that the configured user owns, at most rootHelperMaxRequest bytes. The inbox itself
+// must be a directory that user owns, inside root's.
+func readRootHelperInboxFile(cfg RootHelperConfig, path string) ([]byte, error) {
+	name := filepath.Base(path)
 	dirInfo, err := os.Lstat(rootHelperInbox())
 	if err != nil {
 		return nil, err
@@ -395,10 +437,10 @@ func readRootHelperRequest(cfg RootHelperConfig) (*RootHelperRequest, error) {
 	if !ok || !dirInfo.IsDir() || dst.Uid != cfg.UID {
 		return nil, fmt.Errorf("the inbox is not %s's directory", cfg.User)
 	}
-	f, err := os.OpenFile(rootHelperRequest(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
-			return nil, errors.New("request.json is a symlink")
+			return nil, errors.New(name + " is a symlink")
 		}
 		return nil, err
 	}
@@ -409,19 +451,23 @@ func readRootHelperRequest(cfg RootHelperConfig) (*RootHelperRequest, error) {
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !info.Mode().IsRegular() || st.Uid != cfg.UID {
-		return nil, fmt.Errorf("request.json is not a regular file of %s's", cfg.User)
+		return nil, fmt.Errorf("%s is not a regular file of %s's", name, cfg.User)
 	}
 	if info.Size() > rootHelperMaxRequest {
-		return nil, fmt.Errorf("request.json is over %d bytes", rootHelperMaxRequest)
+		return nil, fmt.Errorf("%s is over %d bytes", name, rootHelperMaxRequest)
 	}
 	b, err := io.ReadAll(io.LimitReader(f, rootHelperMaxRequest+1))
 	if err != nil {
 		return nil, err
 	}
-	var req RootHelperRequest
-	if err := strictJSON(b, &req); err != nil {
-		return nil, fmt.Errorf("request.json: %v", err)
+	if len(b) > rootHelperMaxRequest {
+		return nil, fmt.Errorf("%s is over %d bytes", name, rootHelperMaxRequest)
 	}
+	return b, nil
+}
+
+// checkRootHelperRequest checks request.json's version and fields; b is its bytes.
+func checkRootHelperRequest(req RootHelperRequest, b []byte) (*RootHelperRequest, error) {
 	switch req.Version {
 	case rootHelperVersion:
 		if len(req.Daemons) > 0 || len(req.Retire) > 0 || req.KeepAwake != nil {

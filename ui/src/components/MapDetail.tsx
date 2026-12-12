@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { GroveReport, Job, WorkerGrove } from "../api/types";
+import type { ControlPlaneTailscale, GroveReport, Job, TailscaleReport, WorkerGrove, WorkerTailscale } from "../api/types";
 import { TONES, toneOf, type Tone } from "./StatusPill";
 import { ConfirmButton } from "./ConfirmButton";
 import { LogLines, useJobLog } from "./LogViewer";
@@ -165,6 +165,7 @@ function WorkerDetail({ w, cp }: { w: WorkerView; cp?: GroveReport }) {
         )}
       </div>
       <WorkerGrove w={w} cp={cp} operator={operator} />
+      <WorkerTailscaleBox w={w} operator={operator} />
       {err && <span className="mono text-[11px] text-[#eda3a3]">{String(err)}</span>}
     </div>
   );
@@ -202,6 +203,72 @@ function WorkerGrove({ w, cp, operator }: { w: WorkerView; cp?: GroveReport; ope
       {update.error && <span className="mono text-[11px] text-[#eda3a3]">{String(update.error)}</span>}
     </div>
   );
+}
+
+/** The worker's Mac's Tailscale, and an operator's button to update it from here. */
+function WorkerTailscaleBox({ w, operator }: { w: WorkerView; operator: boolean }) {
+  const qc = useQueryClient();
+  const update = useMutation({
+    mutationFn: () => api.updateWorkerTailscale(w.name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["fleet"] }),
+  });
+  const ts = w.worker?.tailscale;
+  if (!w.worker || !ts) return null;
+  const canUpdate = operator && !ts.updateBlocked;
+  return (
+    <div className="flex flex-col gap-2">
+      <Facts rows={[[`tailscale on ${w.name}`, tailscaleFact(ts)]]} />
+      {canUpdate && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            className={ts.updateAvailable ? "act act-rec" : "act"}
+            disabled={update.isPending || ts.updateRequested || ts.updateState === "updating"}
+            onClick={() => update.mutate()}
+          >
+            {update.isPending ? "asking…" : ts.updateRequested ? "Tailscale update asked" : "Update Tailscale"}
+          </button>
+        </div>
+      )}
+      {ts.updateRequested && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">
+          Once no job runs on {w.name}, its root helper installs Tailscale {ts.latest ?? "'s latest release"} and restarts tailscaled.
+          The Mac drops off the tailnet for a moment and comes back by itself.
+        </span>
+      )}
+      {operator && ts.updateBlocked && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">Can't update from here: {ts.updateBlocked}</span>
+      )}
+      {update.data && !update.data.requested && update.data.note && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">{update.data.note}</span>
+      )}
+      {update.error && <span className="mono text-[11px] text-[#eda3a3]">{String(update.error)}</span>}
+    </div>
+  );
+}
+
+const TAILSCALE_VARIANTS: Record<string, string> = {
+  standalone: "standalone app",
+  appstore: "App Store",
+  homebrew: "Homebrew",
+  linux: "Linux",
+};
+
+/** One line: the running version, the latest, the variant, and what its update is doing. */
+export function tailscaleFact(t: TailscaleReport | WorkerTailscale | ControlPlaneTailscale | undefined): string {
+  if (!t?.version) return t?.variant === undefined ? "not reported" : "not running";
+  const wt = t as WorkerTailscale;
+  const notes: string[] = [];
+  if (wt.updateRequested && t.updateState === "waiting-for-jobs") notes.push("update waits for its jobs");
+  else if (wt.updateRequested) notes.push("update asked");
+  else if (t.updateState === "updating") notes.push("updating");
+  else if (t.updateState === "failed") notes.push(t.updateError ? `update failed: ${t.updateError}` : "update failed");
+  else if (t.latest && olderVersion(t.version, t.latest)) notes.push(`${t.latest} available`);
+  else if (t.latest) notes.push("latest");
+  if (t.installed) notes.push(`${t.installed} installed, not running yet`);
+  if (t.variant) notes.push(TAILSCALE_VARIANTS[t.variant] ?? t.variant);
+  if (t.autoUpdate === "on") notes.push("auto-update on");
+  if (t.backendState && t.backendState !== "Running") notes.push(t.backendState);
+  return [t.version, ...notes].join(" · ");
 }
 
 function VMDetail({ v, worker, cp }: { v: VMView; worker: WorkerView; cp?: GroveReport }) {
@@ -255,6 +322,7 @@ function VMDetail({ v, worker, cp }: { v: VMView; worker: WorkerView; cp?: Grove
       )}
       {recycle.error && <span className="mono text-[11px] text-[#eda3a3]">{String(recycle.error)}</span>}
       <WorkerGrove w={worker} cp={cp} operator={operator} />
+      <WorkerTailscaleBox w={worker} operator={operator} />
     </div>
   );
 }
@@ -383,7 +451,15 @@ function Nothing({ model }: { model: FleetModel }) {
   const principal = usePrincipal();
   const operator = principal?.scopes.includes("operator") ?? false;
   const updateAll = useMutation({ mutationFn: api.updateFleet, onSuccess: () => qc.invalidateQueries({ queryKey: ["fleet"] }) });
+  const updateTailscale = useMutation({
+    mutationFn: api.updateFleetTailscale,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["fleet"] }),
+  });
   const cp = model.controlPlane;
+  const cpTs = model.controlPlaneTailscale;
+  const tsBehind = model.workers.filter((w) => w.worker?.tailscale?.updateAvailable).length +
+    (cpTs?.updateAvailable && !cpTs.sameMachineAs ? 1 : 0);
+  const tsBlocked = model.workers.filter((w) => w.worker?.tailscale?.updateBlocked);
   const behind = cp?.version
     ? model.workers.filter((w) => w.worker?.grove?.version && olderVersion(w.worker.grove.version, cp.version!)).length
     : 0;
@@ -406,6 +482,10 @@ function Nothing({ model }: { model: FleetModel }) {
           ["running", model.runningJobs],
           ["queued", model.queue.length],
           ["grove", cp ? groveFact(cp) : "—"],
+          ...(cpTs
+            ? ([["tailscale", cpTs.sameMachineAs ? `${tailscaleFact(cpTs)} · on ${cpTs.sameMachineAs}'s Mac` : tailscaleFact(cpTs)]] as [string, string][])
+            : []),
+          ...(tsBehind ? ([["tailscale behind", `${tsBehind} machine${tsBehind === 1 ? "" : "s"}`]] as [string, string][]) : []),
           ...(behind ? ([["behind", `${behind} worker${behind === 1 ? "" : "s"} on an older grove`]] as [string, string][]) : []),
         ]}
       />
@@ -413,6 +493,9 @@ function Nothing({ model }: { model: FleetModel }) {
         <div className="flex flex-wrap gap-2">
           <button className={behind ? "act act-rec" : "act"} disabled={updateAll.isPending} onClick={() => updateAll.mutate()}>
             {updateAll.isPending ? "asking…" : "Update grove everywhere"}
+          </button>
+          <button className={tsBehind ? "act act-rec" : "act"} disabled={updateTailscale.isPending} onClick={() => updateTailscale.mutate()}>
+            {updateTailscale.isPending ? "asking…" : "Update Tailscale everywhere"}
           </button>
         </div>
       )}
@@ -422,6 +505,19 @@ function Nothing({ model }: { model: FleetModel }) {
         </span>
       )}
       {updateAll.error && <span className="mono text-[11px] text-[#eda3a3]">{String(updateAll.error)}</span>}
+      {updateTailscale.data && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">
+          Asked {updateTailscale.data.workers.filter((r) => r.requested).length} of {updateTailscale.data.workers.length} Macs
+          {updateTailscale.data.controlPlane ? " and the control plane" : ""}. Each installs the latest Tailscale once no job runs on it.
+          {updateTailscale.data.controlPlaneNote ? ` Control plane: ${updateTailscale.data.controlPlaneNote}.` : ""}
+        </span>
+      )}
+      {operator && tsBlocked.length > 0 && (
+        <span className="text-[12px] leading-[1.6] text-[#9fb0b5]">
+          {tsBlocked.map((w) => `${w.name}: ${w.worker!.tailscale!.updateBlocked}`).join(" · ")}
+        </span>
+      )}
+      {updateTailscale.error && <span className="mono text-[11px] text-[#eda3a3]">{String(updateTailscale.error)}</span>}
     </div>
   );
 }

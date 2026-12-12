@@ -411,6 +411,19 @@ helper, the worker daemons and keep-awake) is an ordinary step. Keep it that way
   anything under the user's home; the user's grove removes its own LaunchAgent plist
   (`retire-launchagents`). A daemon already installed and loaded as asked is left running, because
   the helper repeats the last request every five minutes.
+- Version 3 (`roothelperv3.go`, `inbox/tailscale.json`, status `tailscale`, `accepts: [1,2,3]`):
+  update this Mac's Tailscale. The request is only `{version: 3, id}` (32 hex); an id already
+  answered is never run again. The helper finds everything else as root: the standalone app gets
+  the pkg pkgs.tailscale.com's own index names, installed only when `pkgutil --check-signature`
+  shows `Developer ID Installer: Tailscale Inc. (W5364U7YZB)` as the leaf, Apple Root CA and
+  notarization, and only when newer; Homebrew's `homebrew.mxcl.tailscale` gets `brew upgrade
+  --formula tailscale` through `sudo -u <prefix owner>` (never brew as root, never the prefix's code
+  as root) with the old keg kept, then a kickstart, and the old keg back if the new tailscaled
+  doesn't run; the App Store build is refused. Tailscale's signature, not the worker user, is what
+  makes that code trusted, which is why this is not "a helper that fetches code". Never let the
+  request name a version, URL, path or package. The control plane asks through the broker poll
+  (`UpdateTailscale`, spec S5: no new route), only when no job uses the broker
+  (`internal/server/handlers_tailscale.go`, `internal/cli/tailscale_update_loop.go`).
 - With a v2 helper (`RootHelperAcceptsV2`; `Options.NoRootHelperV2` turns it off for `FixAsRoot`,
   which is root already and runs the same steps as root script), `worker-daemons`,
   `retire-worker-daemons` and `disable-sleep` are ordinary steps that submit a request and wait for

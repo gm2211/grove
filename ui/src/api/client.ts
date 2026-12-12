@@ -4,12 +4,14 @@ import type {
   CutoffStatus,
   EnableGitHubSourcingRequest,
   FleetResponse,
+  FleetTailscaleUpdateResponse,
   GitHubSourcingStatus,
   HealthResponse,
   Job,
   JobRequest,
   PendingJoin,
   Principal,
+  TailscaleUpdateResponse,
 } from "./types";
 import * as mock from "../mock/data";
 
@@ -122,6 +124,22 @@ export const api = {
       return delay(undefined);
     }
     await request<unknown>(`/api/v1/workers/${encodeURIComponent(name)}/update`, { method: "POST" });
+  },
+
+  /**
+   * Asks a worker's Mac to update Tailscale: its broker picks the request up on its next poll and,
+   * once no job runs there, its root helper installs the latest release (Tailscale's signed pkg, or
+   * Homebrew's formula). The control plane names no version.
+   */
+  async updateWorkerTailscale(name: string): Promise<TailscaleUpdateResponse> {
+    if (isMock) return delay(mock.updateWorkerTailscale(name));
+    return request<TailscaleUpdateResponse>(`/api/v1/workers/${encodeURIComponent(name)}/tailscale/update`, { method: "POST" });
+  },
+
+  /** Asks every worker's Mac, and the control plane's machine, to update Tailscale. */
+  async updateFleetTailscale(): Promise<FleetTailscaleUpdateResponse> {
+    if (isMock) return delay(mock.updateFleetTailscale());
+    return request<FleetTailscaleUpdateResponse>("/api/v1/fleet/tailscale/update", { method: "POST" });
   },
 
   /** Asks every worker, and the control plane itself, to update grove. */

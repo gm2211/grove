@@ -269,6 +269,45 @@ A restart of the Orchard worker loses a keychain unlock typed into the Map (it l
 process's session), so a Mac that relies on it needs the unlock again after an update that changed
 the worker wrapper.
 
+### Updating Tailscale from the control plane
+
+Each worker's broker also reports its Mac's Tailscale on that poll: the variant (standalone app,
+App Store, Homebrew), the version tailscaled runs, its own auto-update setting and the latest
+stable release from pkgs.tailscale.com (Tailscale's coordination server says nothing useful to
+Homebrew's build, so grove never relies on it). `grove serve` reports the control plane's machine
+the same way. To update:
+
+- the Map: select the worker and press **Update Tailscale**, or, with nothing selected,
+  **Update Tailscale everywhere**;
+- the CLI: `grove worker update-tailscale <worker>...`, or `--all`;
+- the API (Argos): `POST /api/v1/workers/{name}/tailscale/update`, `POST /api/v1/fleet/tailscale/update`,
+  operator scope.
+
+The request names no version and carries no code. The worker waits until no job is using its
+broker (tailscaled's restart drops the tailnet for a moment), then hands it to the Mac's root
+helper, which works out everything else itself, as root, from what is on disk:
+
+| Variant | What the helper does |
+|---|---|
+| Standalone app (`io.tailscale.ipn.macsys`, what `grove setup` installs) | reads the latest version from pkgs.tailscale.com's index, downloads `Tailscale-<version>-macos.pkg` from there, and installs it with `installer` only when Apple's `pkgutil --check-signature` says it is signed by `Developer ID Installer: Tailscale Inc. (W5364U7YZB)`, chained to Apple Root CA, and notarized. The same pkg the app's own updater and the tailscale-app cask install. Never an older version. |
+| Homebrew (`homebrew.mxcl.tailscale` LaunchDaemon) | `brew upgrade --formula tailscale` as the Homebrew prefix's owner (never as root), keeping the old keg, then restarts the daemon; if the new tailscaled doesn't start, points the formula back at the old keg and restarts that. |
+| Mac App Store | nothing: only the App Store updates it. The Map says so. |
+| Linux control plane | as root, Tailscale's own `tailscale update --yes` in a `systemd-run` unit of its own (so restarting tailscaled can't kill the package manager); without root, the request turns on Tailscale's own auto-update instead. |
+
+The update runs on the machine itself, so a tailnet that drops while tailscaled restarts strands
+nothing: the helper finishes, checks the daemon came back, and the next poll reports the result
+(`updateResult`, or `updateError`). The trust in what gets installed is Tailscale's signature (or
+Homebrew's, as at every boot), never the worker user's. When the control plane runs on a worker's
+Mac (the same Tailscale node), "everywhere" asks that worker once.
+
+A Mac whose root helper predates this (it reads requests up to version 2), or that has none, shows
+the exact command instead of the button, e.g. `sudo -iu argos /Users/argos/.local/bin/grove doctor
+--fix`, to run once in a terminal on that Mac from any admin account. The worker's grove often lives
+in its own home, on no other account's PATH, which is why the command names it by path; an admin
+never runs that copy itself (the worker user can rewrite it). It asks for an admin's password once
+and installs the current helper. That is the one admin
+step: grove never stores a password to do it for you.
+
 ## Releases
 
 Nobody tags a release. When CI is green on main and the commit changes what a release ships (the Go

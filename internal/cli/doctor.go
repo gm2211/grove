@@ -274,6 +274,10 @@ func fixDoctor(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return errors.Join(ierr, err)
 	}
+	if install.RootHelperWantedForTailscale(ctx, r, install.Options{}) {
+		// Updating this Mac's Tailscale from the control plane is the root helper's (version 3).
+		need = append(need, "root-helper (Tailscale updates)")
+	}
 	if len(need) == 0 {
 		return ierr
 	}

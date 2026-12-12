@@ -77,6 +77,9 @@ type Options struct {
 	// SelfUpdate is `grove serve`'s own self-update: its line in GET /fleet, and what
 	// POST /fleet/update nudges. Nil leaves both out.
 	SelfUpdate SelfUpdater
+	// TailscaleUpdate is `grove serve`'s own Tailscale reporter and updater: the control plane's
+	// tailscale line in GET /fleet, and what POST /fleet/tailscale/update nudges. Nil leaves both out.
+	TailscaleUpdate TailscaleUpdater
 	// Cutoff is the emergency cutoff record (internal/cutoff). Nil disables POST
 	// /emergency/cutoff (503) and nothing is ever treated as cut off.
 	Cutoff               *cutoff.Store
@@ -101,6 +104,9 @@ type Server struct {
 	// workerGroves holds each worker's reported grove version and pending update request
 	// (handlers_update.go). Memory only.
 	workerGroves *workerGroves
+	// workerTailscales holds each worker's reported Tailscale and pending update request
+	// (handlers_tailscale.go). Memory only.
+	workerTailscales *workerTailscales
 	// brokerPolls is when each worker's bound broker credential last polled (joinReplaces).
 	brokerPolls *brokerPolls
 	// live is every authenticated request in flight, for an emergency cutoff to end (live.go).
@@ -150,18 +156,19 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.C
 		opts.RecyclePollInterval = 5 * time.Second
 	}
 	s := &Server{
-		orchard:         oc,
-		nomad:           nc,
-		dispatch:        ds,
-		artifacts:       ac,
-		opts:            opts,
-		log:             log,
-		fleetReconcile:  &FleetReconcileStatus{},
-		joins:           newJoinStore(),
-		workerHosts:     &workerHosts{},
-		keychainUnlocks: &keychainUnlocks{},
-		workerGroves:    &workerGroves{},
-		brokerPolls:     &brokerPolls{},
+		orchard:          oc,
+		nomad:            nc,
+		dispatch:         ds,
+		artifacts:        ac,
+		opts:             opts,
+		log:              log,
+		fleetReconcile:   &FleetReconcileStatus{},
+		joins:            newJoinStore(),
+		workerHosts:      &workerHosts{},
+		keychainUnlocks:  &keychainUnlocks{},
+		workerGroves:     &workerGroves{},
+		workerTailscales: &workerTailscales{},
+		brokerPolls:      &brokerPolls{},
 	}
 	s.token.Store(&opts.Token)
 	s.handler = s.routes()
@@ -236,6 +243,8 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("GET /workers/{name}/unlock-keychain", s.handleKeychainUnlockStatus)
 	api.HandleFunc("POST /workers/{name}/update", s.handleWorkerUpdate)
 	api.HandleFunc("POST /fleet/update", s.handleFleetUpdate)
+	api.HandleFunc("POST /workers/{name}/tailscale/update", s.handleWorkerTailscaleUpdate)
+	api.HandleFunc("POST /fleet/tailscale/update", s.handleFleetTailscaleUpdate)
 	api.HandleFunc("GET /emergency/cutoff", s.handleCutoffStatus)
 	api.HandleFunc("POST /emergency/cutoff", s.handleEngageCutoff)
 
