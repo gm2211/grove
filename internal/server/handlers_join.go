@@ -208,6 +208,17 @@ func (b *brokerPolls) last(worker string) time.Time {
 // (a Mac being set up again after its worker stopped) the same machine re-joins with one click;
 // `grove setup` run again on a working Mac needs --replace.
 func (s *Server) joinReplaces(ctx context.Context, name, ip, node string) (string, error) {
+	// A worker an emergency cutoff severed has no live broker credential left; the machines its
+	// revoked ones were bound to stand in for them, so the same Mac re-enrols without --replace
+	// and any other machine still needs it.
+	if bindings := s.opts.Cutoff.Bindings(name); len(bindings) > 0 {
+		for _, b := range bindings {
+			if b.Matches(ip, node) {
+				return "", nil
+			}
+		}
+		return joinReplaceOtherMachine, nil
+	}
 	var bindings []Binding
 	if s.opts.AccessStore != nil {
 		bindings = s.opts.AccessStore.BrokerBindings(name)
@@ -451,6 +462,9 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 	jr.ApprovedAt = time.Now()
 	jr.ExpiresAt = time.Now().Add(30 * time.Minute)
 	s.joins.mu.Unlock()
+	// Only here does a worker an emergency cutoff severed come back: a fresh `grove setup` on the
+	// machine, approved by the operator.
+	s.restoreAfterCutoff(r.Context(), name)
 	s.log.Info("join: approved; broker credential bound to the joining machine", "name", name, "ip", bind.IP, "node", bind.Node, "nodeName", nodeName, "brokerOnly", brokerOnly, "by", principalFromContext(r.Context()).ID)
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "approved", "name": jr.Name})
 }

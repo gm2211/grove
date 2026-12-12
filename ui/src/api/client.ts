@@ -1,5 +1,7 @@
 import { getServerUrl, getToken } from "../lib/settings";
 import type {
+  CutoffReport,
+  CutoffStatus,
   EnableGitHubSourcingRequest,
   FleetResponse,
   GitHubSourcingStatus,
@@ -176,6 +178,18 @@ export const api = {
     return request<GitHubSourcingStatus>("/api/v1/github/sourcing", {
       method: "PUT",
       body: JSON.stringify(req),
+    });
+  },
+
+  async getCutoff(): Promise<CutoffStatus> {
+    if (isMock) return delay({ engagedAt: "0001-01-01T00:00:00Z", workers: [], engaged: false, confirm: "CUT OFF" });
+    return request<CutoffStatus>("/api/v1/emergency/cutoff");
+  },
+
+  async engageCutoff(reason: string): Promise<CutoffReport> {
+    return request<CutoffReport>("/api/v1/emergency/cutoff", {
+      method: "POST",
+      body: JSON.stringify({ confirm: "CUT OFF", reason }),
     });
   },
 

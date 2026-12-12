@@ -413,6 +413,64 @@ snooze` prints the exact `grove access issue` line to run. `grove worker snooze`
 the local `server.token` for other uses: use a separate GROVE_CONFIG if that Mac also needs the
 operator credential.
 
+## Emergency cutoff (the kill switch)
+
+When something is wrong enough that no node should talk to the control plane any more (a worker
+Mac you think is compromised, a credential you think leaked, a job doing damage), cut every node
+off at once:
+
+```bash
+grove cutoff                 # asks you to type CUT OFF; --yes skips it, --reason "..." keeps a note
+grove cutoff status          # what is still cut off
+```
+
+The same switch is in the panel (Settings → Emergency cutoff, type `CUT OFF`), in Argos, and over
+HTTP: `POST /api/v1/emergency/cutoff` with `{"confirm": "CUT OFF"}`. In one go, the control plane:
+
+1. records the cutoff (`cutoff.json` next to `devices.json`, mode 0600): from here on the fleet
+   reconciler doesn't see the severed workers, so it places no VM on one and enrols none of its
+   VMs into Nomad (no certificate, no introduction token), even if its Orchard worker reconnects;
+2. drops every join request, approved or not, and every keychain password waiting for a broker;
+3. revokes every node's credentials: each worker's broker and client credentials, every client
+   Mac's `grove setup` credential, and older credentials named after a worker. Requests they hold
+   open (a log stream, a broker poll) are ended there and then. A node that tries again gets a 401
+   that says it was cut off and how to come back;
+4. cancels every pending and running job, so no broker is ever handed a job's tokens again;
+5. revokes every VM's Nomad token and drains every VM's Nomad node (not the control plane's own);
+6. pauses every Orchard worker (an operator pause reason, `emergency-cutoff`) and deletes every VM.
+
+Steps never stop on an error: each one runs, the report lists what failed, and running it again
+retries (it is idempotent). The operator token, and credentials you issued that are no node's (an
+orchestrator's `dispatch`, Argos's `emergency:cutoff`), keep working, so you can watch and let
+machines back in. A worker Mac's Tailscale identity is refused while it is cut off, whatever the
+tailnet policy grants it, and `grove worker resume` refuses it (409).
+
+**Coming back is per machine, on the machine.** There is no "undo" on the control plane, on
+purpose. On each Mac you want back, run `grove setup` (on the control plane's own Mac,
+`grove install --role worker`) and approve its join (`grove join approve CODE` or the panel). The
+same Mac its broker was bound to re-joins without `--replace`; any other machine asking for that
+name needs `--replace`, as always. Approval re-admits the worker and resumes it when the cutoff's
+pause is its only reason, and the reconciler gives it VMs on its next tick. `grove cutoff status`
+shows each worker as `back since …` once it is in. The cutoff is over when every worker is back.
+
+What the control plane can't revoke by itself, and what stops it anyway:
+
+- **Each worker's Orchard account.** grove's Orchard login has no `admin:write`, so it can't delete
+  service accounts. The Orchard worker can keep (or re-)registering with it, but grove hides it
+  from the reconciler, so it gets no VM and nothing to run. To delete the accounts too, use an
+  Orchard admin context (see "Deleting the bootstrap admin service account" for how to get one):
+  `orchard list service-accounts`, then `orchard delete service-account grove-worker-<name>-…`.
+  `grove setup` issues a new one when the Mac re-joins.
+- **A VM that could not be deleted** (its worker was offline) keeps its Nomad client certificate
+  until it lapses, at most 24 hours. It gets no new one, no Nomad token, and its node is drained.
+
+For a dashboard that should be able to pull the switch without the operator token, issue it the
+narrow scope (it reaches `/emergency/cutoff` and nothing else; `spec/lean` proves it):
+
+```bash
+grove access issue --name argos-killswitch --scope emergency:cutoff --expires-in 180d
+```
+
 ## Removing a worker Mac
 
 Pause the worker first (`grove worker pause <name>`, above; a snooze also frees it, but only
@@ -826,7 +884,8 @@ grove access revoke DEVICE_ID           # when it's no longer needed
 Scopes: `read` (fleet, and the jobs this credential submitted — status, logs, artifacts),
 `dispatch` (build + agent jobs), `dispatch:build`, `dispatch:agent`, `dispatch:shell` (raw `shell`
 jobs; never implied by `dispatch`), `worker:snooze:<worker>` (snooze and wake that one worker and
-nothing else; see "Snoozing your own Mac"), `operator` (everything). A non-operator credential only ever
+nothing else; see "Snoozing your own Mac"), `emergency:cutoff` (pull the kill switch and read its
+state, nothing else; see "Emergency cutoff"), `operator` (everything). A non-operator credential only ever
 sees and cancels its own jobs, and job `env` values come back `[redacted]` to everyone. The same
 thing over HTTP is `POST /api/v1/access/devices` with `{"name": ..., "scopes": [...]}`. The
 `broker` scope is the one scope neither issues: see "Who can hold a broker credential".

@@ -23,7 +23,7 @@ inductive Method | GET | POST | PUT | DELETE | other
 
 /-- The scope strings of internal/server: `read`, `dispatch`, ..., `worker:snooze:<w>`. -/
 inductive Scope
-  | read | dispatch | build | agent | shell | operator | broker
+  | read | dispatch | build | agent | shell | operator | broker | cutoff
   | snooze (worker : Str)
   deriving DecidableEq, Repr
 
@@ -36,6 +36,7 @@ def Scope.encode : Scope → Str
   | .shell => "dispatch:shell".toList
   | .operator => "operator".toList
   | .broker => "broker".toList
+  | .cutoff => "emergency:cutoff".toList
   | .snooze w => "worker:snooze:".toList ++ w
 
 /-- Go compares scopes as strings; that is the same as comparing these values. -/
@@ -75,6 +76,7 @@ def dispatchRoute (m : Method) (p : Str) : Bool :=
 def afterSnooze (m : Method) (p : Str) : Scope :=
   if operatorOnly p then .operator
   else if p = "/broker/entries".toList then .broker
+  else if p = "/emergency/cutoff".toList then .cutoff
   else if dispatchRoute m p then .dispatch
   else .read
 
@@ -124,6 +126,7 @@ theorem snoozeRouteWorker_route (w a : Str) (hw : '/' ∉ w) :
 
 theorem afterSnooze_cases (m : Method) (p : Str) :
     afterSnooze m p = .operator ∨ (afterSnooze m p = .broker ∧ p = "/broker/entries".toList) ∨
+      (afterSnooze m p = .cutoff ∧ p = "/emergency/cutoff".toList) ∨
       afterSnooze m p = .dispatch ∨ afterSnooze m p = .read := by
   unfold afterSnooze
   by_cases h1 : operatorOnly p = true
@@ -132,16 +135,23 @@ theorem afterSnooze_cases (m : Method) (p : Str) :
     by_cases h2 : p = "/broker/entries".toList
     · right; left; rw [if_pos h2]; exact ⟨rfl, h2⟩
     · rw [if_neg h2]
-      by_cases h3 : dispatchRoute m p = true
-      · right; right; left; rw [if_pos h3]
-      · right; right; right; rw [if_neg h3]
+      by_cases h4 : p = "/emergency/cutoff".toList
+      · right; right; left; rw [if_pos h4]; exact ⟨rfl, h4⟩
+      · rw [if_neg h4]
+        by_cases h3 : dispatchRoute m p = true
+        · right; right; right; left; rw [if_pos h3]
+        · right; right; right; right; rw [if_neg h3]
 
 theorem afterSnooze_ne_snooze (m : Method) (p w : Str) : afterSnooze m p ≠ .snooze w := by
-  rcases afterSnooze_cases m p with h | ⟨h, _⟩ | h | h <;> rw [h] <;> simp
+  rcases afterSnooze_cases m p with h | ⟨h, _⟩ | ⟨h, _⟩ | h | h <;> rw [h] <;> simp
 
 theorem afterSnooze_broker {m : Method} {p : Str} (h : afterSnooze m p = .broker) :
     p = "/broker/entries".toList := by
-  rcases afterSnooze_cases m p with h' | ⟨_, h'⟩ | h' | h' <;> simp_all
+  rcases afterSnooze_cases m p with h' | ⟨_, h'⟩ | ⟨h', _⟩ | h' | h' <;> simp_all
+
+theorem afterSnooze_cutoff {m : Method} {p : Str} (h : afterSnooze m p = .cutoff) :
+    p = "/emergency/cutoff".toList := by
+  rcases afterSnooze_cases m p with h' | ⟨h', _⟩ | ⟨_, h'⟩ | h' | h' <;> simp_all
 
 theorem hasScope_single (c s : Scope) :
     hasScope [c] s = true ↔ c = .operator ∨ c = s ∨ (s = .dispatch ∧ (c = .build ∨ c = .agent ∨ c = .shell)) := by
@@ -214,6 +224,35 @@ theorem S6_snooze_scope_only_its_worker (m : Method) (p w : Str) :
       validWorkerName w = true ∧
         (p = "/workers/".toList ++ w ++ "/snooze".toList ∨ p = "/workers/".toList ++ w ++ "/wake".toList) := by
   rw [hasScope_single, ← requiredScope_snooze m]
+  constructor
+  · rintro (h | h | ⟨_, h | h | h⟩) <;> first | cases h | exact h.symm
+  · intro h; exact Or.inr (Or.inl h.symm)
+
+/-! ## S5b: `emergency:cutoff` reaches only `/emergency/cutoff` -/
+
+theorem requiredScope_cutoff (m : Method) (p : Str) :
+    requiredScope m p = .cutoff ↔ p = "/emergency/cutoff".toList := by
+  constructor
+  · intro h
+    unfold requiredScope at h
+    by_cases hw : p = "/whoami".toList
+    · rw [if_pos hw] at h; cases h
+    · rw [if_neg hw] at h
+      cases hs : snoozeRouteWorker p with
+      | none => rw [hs] at h; exact afterSnooze_cutoff h
+      | some w =>
+        rw [hs] at h
+        by_cases hv : validWorkerName w = true
+        · simp [hv] at h
+        · simp [hv] at h; exact afterSnooze_cutoff h
+  · rintro rfl
+    cases m <;> rfl
+
+/-- A dashboard's kill-switch credential can pull the cutoff and read its state, and nothing
+else: no job, no fleet page, no broker entries. -/
+theorem S5b_cutoff_only_cutoff (m : Method) (p : Str) :
+    hasScope [.cutoff] (requiredScope m p) = true ↔ p = "/emergency/cutoff".toList := by
+  rw [hasScope_single, ← requiredScope_cutoff m]
   constructor
   · rintro (h | h | ⟨_, h | h | h⟩) <;> first | cases h | exact h.symm
   · intro h; exact Or.inr (Or.inl h.symm)
@@ -315,6 +354,10 @@ theorem route_wake (m : Method) (n : Str) (hv : validWorkerName n = true) :
 
 -- broker
 theorem route_broker_entries : requiredScope .GET "/broker/entries".toList = .broker := by decide
+
+-- the emergency cutoff: the operator, or an emergency:cutoff credential
+theorem route_cutoff (m : Method) : requiredScope m "/emergency/cutoff".toList = .cutoff := by
+  cases m <;> decide
 
 /-! ### S7 headline facts -/
 

@@ -42,6 +42,10 @@ const (
 	// snooze and wake that one worker (POST/GET /workers/<worker>/snooze|wake) and nothing else.
 	// It is never implied by ScopeOperator-less scopes, and never granted by Tailscale identity.
 	ScopeSnoozePrefix = "worker:snooze:"
+	// ScopeCutoff lets its holder engage the emergency cutoff and read its state (GET and POST
+	// /emergency/cutoff) and nothing else: what a dashboard such as Argos holds so it can pull the
+	// kill switch without the operator token. The cutoff never revokes it (it is no node's).
+	ScopeCutoff = "emergency:cutoff"
 )
 
 // SnoozeScope is the scope that lets its holder snooze and wake worker.
@@ -74,7 +78,7 @@ func validScope(scope string) bool {
 }
 
 var validAccessScopes = map[string]struct{}{
-	ScopeRead: {}, ScopeDispatch: {}, ScopeBuild: {}, ScopeAgent: {}, ScopeShell: {}, ScopeOperator: {}, ScopeBroker: {},
+	ScopeRead: {}, ScopeDispatch: {}, ScopeBuild: {}, ScopeAgent: {}, ScopeShell: {}, ScopeOperator: {}, ScopeBroker: {}, ScopeCutoff: {},
 }
 
 // Principal identifies the device behind an authenticated access token.
@@ -104,6 +108,8 @@ type DeviceCredential struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	// RevokedBy is RevokedByCutoff for a credential an emergency cutoff revoked, empty otherwise.
+	RevokedBy string `json:"revokedBy,omitempty"`
 	// ExpiresAt is when an expiring credential stops authenticating; nil never expires.
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	// BoundIP and BoundNode pin a join-issued broker credential to the machine that joined: the
@@ -396,6 +402,67 @@ func (s *AccessStore) Revoke(id string) error {
 		return fmt.Errorf("persist credential revocation: %w", err)
 	}
 	return nil
+}
+
+// RevokedByCutoff marks the credentials an emergency cutoff revoked (DeviceCredential.RevokedBy).
+const RevokedByCutoff = "cutoff"
+
+// RevokeForCutoff revokes every credential a node holds, for an emergency cutoff: every one join
+// approval issued (a worker's client and broker credentials, a client Mac's), every broker
+// credential, and every older credential named after one of workers whose scopes are the ones
+// join hands out (supersededByJoin). An operator-issued credential that isn't a node's (an
+// orchestrator's dispatch credential, Argos's emergency:cutoff one) is left alone, and so is the
+// operator token, which is not in this store. It returns what it revoked, sorted by id.
+func (s *AccessStore) RevokeForCutoff(workers []string) ([]DeviceCredential, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	var revoked []DeviceCredential
+	originals := map[string]accessRecord{}
+	for id, record := range s.credentials {
+		if record.RevokedAt != nil {
+			continue
+		}
+		broker := slices.Contains(record.Scopes, ScopeBroker)
+		if !(record.Source == SourceJoin || broker || slices.Contains(workers, record.Name) && supersededByJoin(record)) {
+			continue
+		}
+		originals[id] = record
+		record.RevokedAt = &now
+		record.RevokedBy = RevokedByCutoff
+		s.credentials[id] = record
+		credential := record.DeviceCredential
+		credential.Scopes = cloneStrings(credential.Scopes)
+		revoked = append(revoked, credential)
+	}
+	if len(revoked) == 0 {
+		return nil, nil
+	}
+	if err := s.persistLocked(); err != nil {
+		for id, record := range originals {
+			s.credentials[id] = record
+		}
+		return nil, fmt.Errorf("persist credential revocation: %w", err)
+	}
+	sort.Slice(revoked, func(i, j int) bool { return revoked[i].ID < revoked[j].ID })
+	return revoked, nil
+}
+
+// RevokedByCutoffAt reports whether token is a credential an emergency cutoff revoked, and when,
+// so a refused node can be told why and how to come back instead of a bare 401.
+func (s *AccessStore) RevokedByCutoffAt(token string) (time.Time, bool) {
+	if token == "" {
+		return time.Time{}, false
+	}
+	digest := hashToken(token)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, record := range s.credentials {
+		if record.RevokedAt != nil && record.RevokedBy == RevokedByCutoff && constantTimeHexEqual(digest, record.TokenHash) {
+			return *record.RevokedAt, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // RevokeSuperseded revokes every other active join credential named name, once the device holding

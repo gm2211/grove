@@ -35,6 +35,7 @@ internal/gitauth/             operator-armed private-repo credential (see below)
 internal/grant/               allow-list syntax (principal id, tag:<name>) shared by gitauth and secrets
 internal/registryauth/        operator-armed registry pull login for Linux pools' images (see below)
 internal/broker/              per-worker credential broker: placeholders in, real tokens out (see below)
+internal/cutoff/              emergency kill switch: the cutoff record and the reconciler's gate (see below)
 internal/health/              rebuilds VMs / pauses Macs that keep losing sealed-pool jobs
 internal/mcp/                 MCP server (stdio)
 internal/tui/                 terminal look (lipgloss): tables, status colors, marks; prompts (huh: Confirm/Select/Input/Secret); plain off a TTY or with NO_COLOR
@@ -479,6 +480,32 @@ followers (spec S24/L12, `spec/quint/lifecycle.qnt`).
   `dispatchCommitWindow` passes. Never return a refusal while a copy may be left running.
 - `internal/conformance/lifecycle_test.go` replays each counterexample against the real service and
   `spec/mutants.py` puts each bug back; keep both passing, and change the model with the code.
+
+## `internal/cutoff` — the emergency kill switch
+
+`grove cutoff`, `POST /api/v1/emergency/cutoff` (`{"confirm":"CUT OFF"}`, operator or the
+`emergency:cutoff` scope, which reaches that route only: `S5b_cutoff_only_cutoff` in
+`spec/lean/Grove/Auth.lean`), the panel's Emergency cutoff and Argos all run
+`Server.engageCutoff` (`internal/server/handlers_cutoff.go`). It records the cutoff FIRST
+(`cutoff.json`, and nothing is revoked if that write fails), then drops join requests and queued
+keychain passwords, revokes every node credential (`AccessStore.RevokeForCutoff`: join-issued,
+broker, older ones named after a worker; never the operator token or an operator-issued
+credential that is no node's) and ends their in-flight requests (`liveRequests`), cancels
+pending/running jobs, revokes VM Nomad tokens, drains VM nodes, pauses every worker (operator
+reason `emergency-cutoff`) and deletes every VM. Keep it that way:
+
+- A severed worker comes back only through join approval (`restoreAfterCutoff`), which needs
+  `grove setup` on the machine. Never add an "undo" or "restore" route, flag or button that skips
+  the machine.
+- Everything in `grove serve` that acts on workers by itself (fleet reconciler, snooze expirer,
+  health monitor) gets `cutoff.Gate`, which hides a severed worker from `ListWorkers` and refuses
+  `CreateVM`, `ResumeWorker` and `Exec` (Enrol's channel) for it. A new loop gets the gate too.
+- While severed, the worker's resume is refused, its Mac's Tailscale identity is refused
+  (`SeveredPeer`), and a revoked credential's 401 names the cutoff and `grove setup`.
+- The record holds names, addresses and node ids, never a credential. Orchard worker accounts
+  are not deleted (grove's Orchard login can't); the gate is what makes them useless.
+
+`internal/server/handlers_cutoff_test.go` and `internal/cutoff/cutoff_test.go` assert it.
 
 ## `internal/snooze` — why a worker is paused
 

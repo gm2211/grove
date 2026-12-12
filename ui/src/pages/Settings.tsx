@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { Button } from "../components/Button";
 import { View, ViewHead } from "../components/Layout";
 import { PrivateRepoSourcing } from "../components/PrivateRepoSourcing";
+import { EmergencyCutoff } from "../components/EmergencyCutoff";
 
 export function SettingsPage() {
 	const localBridge = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
@@ -17,6 +18,7 @@ export function SettingsPage() {
   });
   const { data: principal } = useQuery({ queryKey: ["whoami"], queryFn: api.whoAmI, staleTime: 60_000, retry: false });
   const operator = principal?.scopes.includes("operator") ?? false;
+  const canCutOff = operator || (principal?.scopes.includes("emergency:cutoff") ?? false);
 
   const queryClient = useQueryClient();
 
@@ -108,6 +110,7 @@ export function SettingsPage() {
           )}
         </section>
         <PrivateRepoSourcing operator={operator} />
+        <EmergencyCutoff allowed={canCutOff} />
       </div>
     </View>
   );
