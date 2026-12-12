@@ -36,3 +36,18 @@ func TestWaitWorkerRunning(t *testing.T) {
 		t.Fatal("another account's worker counted")
 	}
 }
+
+// The unlock function logs what security printed when it fails; that text must have the password
+// taken out first, in its raw and its escaped form, before anything prints it.
+func TestUnlockScriptRedactsThePasswordBeforeLogging(t *testing.T) {
+	s := workerWrapperUnlockScript("/x/login-keychain", "/x/keychain-unlock.fifo")
+	redact := strings.Index(s, `out=${out//"$grove_pw_raw"/[password]}`)
+	redactEsc := strings.Index(s, `out=${out//"$grove_pw"/[password]}`)
+	logged := strings.Index(s, `could not unlock the login keychain (macOS VMs need it): ${out}`)
+	if redact < 0 || redactEsc < 0 || logged < 0 || redact > logged || redactEsc > logged {
+		t.Fatalf("redaction missing or after the log line:\n%s", s)
+	}
+	if strings.Contains(s, "security unlock-keychain -p") {
+		t.Fatal("the password would be on security's argv")
+	}
+}
