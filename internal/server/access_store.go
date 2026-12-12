@@ -286,6 +286,27 @@ func (s *AccessStore) BrokerBindings(name string) []Binding {
 	return out
 }
 
+// IsBrokerMachine reports whether any live broker credential is bound to the machine at ip, which
+// Tailscale names node ("" when it can't): that machine is a worker Mac, whose VMs share its
+// network identity.
+func (s *AccessStore) IsBrokerMachine(ip, node string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := time.Now()
+	for _, record := range s.credentials {
+		if record.RevokedAt != nil || !slices.Contains(record.Scopes, ScopeBroker) {
+			continue
+		}
+		if record.ExpiresAt != nil && !now.Before(*record.ExpiresAt) {
+			continue
+		}
+		if (Binding{IP: record.BoundIP, Node: record.BoundNode}).Matches(ip, node) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *AccessStore) issue(name string, scopes []string, source string, ttl time.Duration, bind Binding) (string, Principal, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {

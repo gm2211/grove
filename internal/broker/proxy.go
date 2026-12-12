@@ -42,7 +42,7 @@ const (
 //   - A plain-HTTP request is forwarded to a public address with nothing injected; plain HTTP to an
 //     inject host is refused.
 //   - GET /ca.pem serves the CA certificate, GET /healthz reports the entry count and whether
-//     the latest sync worked.
+//     the latest sync worked, GET /nomad-relay says whether the port relays Nomad RPC.
 type Proxy struct {
 	Store  *Store
 	CA     *CA
@@ -54,6 +54,9 @@ type Proxy struct {
 	// Synced, when set, reports whether the broker's latest sync with the control plane worked;
 	// GET /healthz shows it, so `grove doctor` can tell a broker that can't sync.
 	Synced func() bool
+	// NomadRelay is set when the broker's port also relays job VMs' Nomad RPC (NomadRelay.Split);
+	// GET /nomad-relay then answers NomadRelayMarker, which a VM's enrolment looks for.
+	NomadRelay bool
 	// Upstream sends intercepted and plain-HTTP requests; nil means a transport dialing through
 	// Dialer with the system's roots. Tests replace it.
 	Upstream          http.RoundTripper
@@ -136,6 +139,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			health["synced"] = p.Synced()
 		}
 		json.NewEncoder(w).Encode(health)
+	case r.URL.Path == "/nomad-relay" && r.Method == http.MethodGet && p.NomadRelay:
+		w.Header().Set("Content-Type", "text/plain")
+		io.WriteString(w, NomadRelayMarker+"\n")
 	default:
 		http.NotFound(w, r)
 	}

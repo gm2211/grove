@@ -241,7 +241,7 @@ func (s *Server) tailscalePrincipal(r *http.Request) Principal {
 			"node", res.Node, "principal", res.ID)
 		return Principal{}
 	}
-	if !s.opts.TrustWorkerHosts && s.isWorkerHost(r.Context(), res.Node) {
+	if !s.opts.TrustWorkerHosts && (s.isWorkerHost(r.Context(), res.Node) || s.isBrokerMachine(r)) {
 		s.log.Warn("auth: refusing Tailscale identity of an Orchard worker host; its jobs share that identity, use its device credential",
 			"node", res.Node, "principal", res.ID)
 		return Principal{}

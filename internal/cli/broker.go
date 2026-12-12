@@ -22,6 +22,7 @@ import (
 	"github.com/gm2211/grove/internal/apiclient"
 	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/config"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/server"
 )
@@ -142,10 +143,12 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	serverURL := brokerServer
-	if serverURL == "" {
-		if cfg, _, err := config.Load(); err == nil {
+	nomadURL := ""
+	if cfg, _, err := config.Load(); err == nil {
+		if serverURL == "" {
 			serverURL = cfg.Server.URL
 		}
+		nomadURL = cfg.Nomad.URL
 	}
 	if serverURL == "" {
 		return errors.New("no control plane to sync with: pass --server, or set server.url in the grove config")
@@ -161,7 +164,8 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 		Interval: brokerSyncInterval,
 	}
 	go unlocks.run(ctx)
-	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced}
+	relay := &broker.NomadRelay{Target: nomadRelayTarget(nomadURL, serverURL, lookupNomadHost)}
+	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced, NomadRelay: true}
 	go syncer.Run(ctx)
 	// No entries: no job on this Mac is using a credential that a restart would drop.
 	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true)
@@ -189,7 +193,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 				}
 			}
 		}()
-		err = proxy.Serve(lctx, l)
+		err = proxy.Serve(lctx, relay.Split(lctx, l))
 		cancel()
 		l.Close()
 		if err != nil && ctx.Err() == nil {
@@ -297,5 +301,26 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 		return ctx.Err()
 	case <-t.C:
 		return nil
+	}
+}
+
+// nomadRelayTarget is where the broker relays job VMs' Nomad RPC: the control plane's, the host
+// of nomad.url in this user's config when set, else of the grove server (the control-plane install
+// runs Nomad beside it), on Nomad's RPC port. The host is resolved on every call, as the control
+// plane resolves the address it gives VMs (fleet.ResolveNomadRPCAddress), so a name follows DNS.
+func nomadRelayTarget(nomadURL, serverURL string, lookup func(ctx context.Context, network, host string) ([]net.IP, error)) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		raw := nomadURL
+		if raw == "" {
+			raw = serverURL
+		}
+		addr, err := fleet.NomadRPCAddressFromHTTPURL(raw)
+		if err != nil {
+			return "", err
+		}
+		if addr == "" {
+			return "", errors.New("no control plane known: no nomad.url or server URL")
+		}
+		return fleet.ResolveNomadRPCAddress(ctx, addr, lookup)
 	}
 }

@@ -22,6 +22,30 @@ type FleetReconcileStatus struct {
 	lastRunAt time.Time
 	lastPlan  fleet.Plan
 	lastErr   error
+
+	// notJoined is why each VM may sit outside Nomad, as the last enrolment saw it
+	// (fleet.EnrolState.NotJoinedReasons).
+	notJoined map[string]string
+}
+
+// SetNotJoinedReasons records, after each enrolment, why each VM may sit outside Nomad; the
+// fleet view adds a not-joined VM's reason to its problem.
+func (s *FleetReconcileStatus) SetNotJoinedReasons(reasons map[string]string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notJoined = reasons
+}
+
+func (s *FleetReconcileStatus) notJoinedReason(vm string) string {
+	if s == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.notJoined[vm]
 }
 
 // SetEnabled records whether the fleet reconciler loop is running and, if so, its tick interval.

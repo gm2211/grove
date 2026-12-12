@@ -195,6 +195,11 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range resp.Problems {
 		p := &resp.Problems[i]
+		if p.Kind == fleet.ProblemNotJoined {
+			if why := s.fleetReconcile.notJoinedReason(p.VM); why != "" {
+				p.Detail += "; " + why
+			}
+		}
 		if g := s.workerGroves.status(p.Worker); g != nil && p.Worker != "" && g.Account != "" {
 			p.Account = g.Account
 			p.Detail = strings.Replace(p.Detail, "the worker user on "+p.Worker, "the account "+g.Account+" on "+p.Worker, 1)
