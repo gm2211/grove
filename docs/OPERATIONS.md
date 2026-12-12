@@ -223,6 +223,13 @@ upgrade Homebrew (argos, with the brew prefix owned by an admin) is updated from
 instead, below. To roll back, move `grove.<version>.bak` over `grove` and set
 `update: {auto: false}`.
 
+`grove doctor` has a `grove-version` row that says when a newer release is out. At a terminal, when
+that is all it finds, it asks "Update now?" and, on yes, does only the update: the same verified
+install as `grove update`, `brew upgrade gm2211/grove/grove` for a Homebrew grove this account can
+upgrade, or this user's own copy (`~/.local/bin/grove`) for a worker whose user can't. Then the new
+grove's doctor checks again. `grove doctor --fix` updates the same way before its other fixes. A
+failed look-up (no network) is a warning, never a failure.
+
 ### Updating workers from the control plane (no SSH)
 
 Each worker's broker reports which grove it runs on its 30-second poll of the control plane. The

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -31,7 +30,9 @@ var (
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
 	Short: "Check this machine's grove setup, and with --fix repair it: the one command for any problem",
-	Long: `Checks this machine's grove setup: tailnet, services, firewall, Tart capacity.
+	Long: `Checks this machine's grove setup: tailnet, services, firewall, Tart capacity, and whether a
+newer grove release is out. When a newer grove is all it finds, it asks to update (the same
+verified update as ` + "`grove update`" + `, or ` + "`brew upgrade`" + ` for a Homebrew grove this account owns).
 
 With --fix (or answering yes when it asks), grove first updates itself to the latest verified
 release, then repairs everything: as the worker user it re-runs the worker install, and when a
@@ -53,10 +54,11 @@ func init() {
 
 // Seams for tests.
 var (
-	doctorEUID                   = os.Geteuid
-	doctorRunner  install.Runner = install.ExecRunner{}
-	doctorFix                    = fixDoctor
-	doctorFixRoot                = fixDoctorAsRoot
+	doctorEUID                        = os.Geteuid
+	doctorRunner       install.Runner = install.ExecRunner{}
+	doctorFix                         = fixDoctor
+	doctorFixRoot                     = fixDoctorAsRoot
+	doctorGroveVersion                = groveVersionResult
 )
 
 func runDoctor(cmd *cobra.Command, _ []string) error {
@@ -97,10 +99,17 @@ func runDoctor(cmd *cobra.Command, _ []string) error {
 	}
 	if len(auto) > 0 {
 		fmt.Fprintln(out)
-		if yes, aerr := pr.Confirm(fmt.Sprintf("grove can fix %s by itself. Fix now?", failureNames(auto)), true); aerr != nil || !yes {
+		question := fmt.Sprintf("grove can fix %s by itself. Fix now?", failureNames(auto))
+		fix := doctorFix
+		if next, ok := onlyUpdate(auto); ok {
+			// Only a newer grove: update, nothing else re-installed.
+			question = fmt.Sprintf("grove %s is out. Update now?", next)
+			fix = func(ctx context.Context, _ io.Reader, out io.Writer) error { return doctorUpdateOnly(ctx, out) }
+		}
+		if yes, aerr := pr.Confirm(question, true); aerr != nil || !yes {
 			return err
 		}
-		if ferr := doctorFix(cmd.Context(), in, out); ferr != nil {
+		if ferr := fix(cmd.Context(), in, out); ferr != nil {
 			return ferr
 		}
 		fmt.Fprintln(out)
@@ -180,6 +189,9 @@ var doctorChecks = func(ctx context.Context) ([]install.CheckResult, error) {
 	if cfg != nil && len(cfg.MigratedKeys()) > 0 {
 		results = append(results, install.CheckResult{Name: "inline-credentials", OK: true, Warn: true, Detail: "Moved inline credentials from config.yaml to protected files: " + strings.Join(cfg.MigratedKeys(), ", ")})
 	}
+	if r := doctorGroveVersion(ctx); r != nil {
+		results = append(results, *r)
+	}
 	return results, nil
 }
 
@@ -217,38 +229,6 @@ func printDoctor(ctx context.Context, out io.Writer) ([]install.CheckResult, err
 		return results, fmt.Errorf("one or more checks failed")
 	}
 	return results, nil
-}
-
-// doctorUpdatedEnv marks a doctor --fix that already updated grove and re-ran itself.
-const doctorUpdatedEnv = "GROVE_DOCTOR_UPDATED"
-
-// updateBeforeFix installs a newer verified release over this binary, if there is one, and runs
-// the new binary's doctor --fix in this process's place, so the fixes are the latest grove's. Any
-// failure to update is reported and the fix goes on with this grove.
-func updateBeforeFix(ctx context.Context, out io.Writer) {
-	if os.Getenv(doctorUpdatedEnv) != "" || !install.NewerVersion("v999999.0.0", Version) {
-		return // already updated, or a development build
-	}
-	u, err := newUpdater()
-	if err != nil || install.SelfUpdatable(u.exe) != nil {
-		return
-	}
-	latest, err := install.LatestGroveRelease(ctx, u.runner)
-	if err != nil {
-		fmt.Fprintf(out, "Couldn't check for a newer grove (%v); fixing with this one.\n", err)
-		return
-	}
-	if !install.NewerVersion(latest, u.diskVersion(ctx)) {
-		return
-	}
-	fmt.Fprintf(out, "Updating grove to %s first.\n", strings.TrimPrefix(latest, "v"))
-	if err := u.update(ctx, latest, out); err != nil {
-		fmt.Fprintf(out, "Couldn't update grove (%v); fixing with this one.\n", err)
-		return
-	}
-	env := append(os.Environ(), doctorUpdatedEnv+"=1")
-	err = syscall.Exec(u.exe, []string{u.exe, "doctor", "--fix"}, env)
-	fmt.Fprintf(out, "Couldn't start the updated grove (%v); fixing with this one.\n", err)
 }
 
 // fixDoctor is `grove doctor --fix` for an ordinary account.
