@@ -31,6 +31,9 @@ type renderData struct {
 	Xcode       bool
 }
 
+// MacOS mirrors internal/dispatch templateData.MacOS.
+func (d renderData) MacOS() bool { return d.OS == "darwin" || d.Pool == "macos" }
+
 func render(t *testing.T, file string, data renderData) string {
 	t.Helper()
 	if data.RunnerImage == "" {
@@ -1174,5 +1177,16 @@ func TestRenderXcodeVariantConstrainsOnMetaXcode(t *testing.T) {
 				t.Errorf("constraints = %v, want meta.pool=macos and meta.xcode=true", got)
 			}
 		})
+	}
+}
+
+// A second macOS pool (fleet.yaml os: macos, e.g. the metal GPU pool) gets macOS jobs: raw_exec as
+// the job user, never docker, whatever its name.
+func TestSecondMacOSPoolRendersMacOSJobs(t *testing.T) {
+	for _, file := range []string{"build.nomad.hcl", "agent.nomad.hcl", "shell.nomad.hcl"} {
+		out := render(t, file, renderData{Kind: strings.TrimSuffix(file, ".nomad.hcl"), Pool: "metal", OS: "darwin"})
+		if !strings.Contains(out, `driver = "raw_exec"`) || strings.Contains(out, `driver = "docker"`) {
+			t.Errorf("%s for pool metal (darwin) is not a macOS job", file)
+		}
 	}
 }

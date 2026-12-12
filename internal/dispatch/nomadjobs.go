@@ -86,6 +86,11 @@ type templateData struct {
 	Xcode bool
 }
 
+// MacOS reports whether the pool's guest is macOS (raw_exec as the job user, no containers): its OS
+// says darwin, or it is the pool named macos. The templates branch on this, never on the name, so
+// a second macOS pool (fleet.yaml os: macos, e.g. the metal GPU pool) gets macOS jobs.
+func (d templateData) MacOS() bool { return d.OS == "darwin" || d.Pool == "macos" }
+
 // DefaultRunnerImage is the container a Linux job runs in when its pool names no runnerImage, and
 // so the image a build's `source` task holds the private-repo clone token in. It is pinned by
 // digest: a tag (it used to be :latest) is whatever the last push to the repository made it, while

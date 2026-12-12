@@ -82,7 +82,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         GROVE_BROKER_CA = "${meta.grove_broker_ca}"
       }
 
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
       driver = "raw_exec"
 
       config {
@@ -118,7 +118,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
         req="$NOMAD_TASK_DIR/request"
         state="$NOMAD_ALLOC_DIR/data/grove"
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
         # This job's state directory, and in it the job's own home (see run.sh), must be new and
         # this task's: every job in this VM runs as the same user, so one found already there
         # could be another job's doing.
@@ -132,7 +132,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 {{end}}
         log="$state/source.log"
         : > "$log"
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
         # grove:jobs begin
         # Which jobs are running in this VM, kept by root for root: one record per allocation in a
         # directory only root can use, holding the time after which that job cannot still be
@@ -248,7 +248,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
             fi
           fi
           secrets=""
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
           # "main" runs as the unprivileged job user (see its `user`); hand it the inputs and
           # its home.
           chown -R _grovejob "$state" 2>/dev/null || true
@@ -282,7 +282,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         esac
         rm -f "$req"
         grove_b64d() { printf '%s' "$1" | base64 --decode 2>/dev/null || printf '%s' "$1" | base64 -d; }
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
         # A job whose environment names a native toolchain (dispatch meta toolchain_json, with its
         # hash) gets it installed here, once the clone token is gone. The installer is root-owned
         # and runs as its own unprivileged user (_grovetool, fenced off home networks like the job
@@ -303,7 +303,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         repo="$${NOMAD_META_repo:-}"
         ref="$${NOMAD_META_ref:-HEAD}"
         if [ -z "$repo" ]; then
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
           install_toolchain
 {{end}}
           finish 0
@@ -371,7 +371,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         export GROVE_CLONE_TOKEN="$token"
         export GIT_TERMINAL_PROMPT=0
         helper='!f() { test "$1" = get || exit 0; echo username=x-access-token; printf "password=%s\n" "$GROVE_CLONE_TOKEN"; }; f'
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
         # git runs as its own unprivileged user, which the guest's firewall keeps off home networks
         # like the job user (root, which this task runs as, can't be fenced: the VM's Nomad client
         # is root too). sudo drops the environment, so the token reaches git's credential helper
@@ -414,7 +414,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
             echo "-----END CERTIFICATE-----"
           } >> "$grove_bundle"
           chmod 0444 "$grove_bundle"
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
           chown _grovesrc "$grove_bundle"
 {{end}}
           auth+=(-c "http.proxy=$grove_broker" -c "http.sslCAInfo=$grove_bundle")
@@ -438,7 +438,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         fi
         unset GROVE_CLONE_TOKEN
         cp "$state/script.sh" "$work/script.sh"
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
         # The clone is done: the token's file and variable go before any toolchain code runs.
         [ -z "$tokdir" ] || rm -rf "$tokdir"
         tokdir=""
@@ -466,7 +466,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         GROVE_BROKER_CA = "${meta.grove_broker_ca}"
       }
 
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
       # macOS guests have no container runtime; jobs run as native processes.
       driver = "raw_exec"
 
@@ -541,7 +541,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
           exit "$source_code"
         fi
         script_src="$state/script.sh"
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
         # This task runs as the unprivileged job user (see `user` above). Its home is this job's
         # alone: an empty directory in the allocation that the root task before this one made
         # and handed over (mode 0700), never the account's own home, which every job in this VM
@@ -747,7 +747,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         memory = {{if .Memory}}{{.Memory}}{{else}}4096{{end}}
       }
     }
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
     # cleanup: a root task that runs once "main" has ended, however it ended. Every job in this
     # VM runs as the same user in a VM that is reused, so what a job leaves running could read
     # the next job's environment (its secrets, its credential placeholders). Nomad kills the
