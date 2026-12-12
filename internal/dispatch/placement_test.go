@@ -43,7 +43,7 @@ func TestPlacePoolChoosesFromTheJobsDescription(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := placementService(tc.pools...).placePool(tc.req)
+			got, err := placementService(tc.pools...).placePool(context.Background(), tc.req)
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("placePool = %q, %v; want an error containing %q", got, err, tc.err)
@@ -69,7 +69,7 @@ func TestPlacedPoolPassesSubmitsOwnChecks(t *testing.T) {
 		{Image: placementImage, Toolchain: &Toolchain{}},
 	} {
 		req := JobRequest{Kind: KindBuild, Environment: env}
-		pool, err := s.placePool(req)
+		pool, err := s.placePool(context.Background(), req)
 		if err != nil {
 			t.Fatalf("placePool(%+v): %v", env, err)
 		}

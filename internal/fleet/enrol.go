@@ -260,7 +260,7 @@ func (r *Reconciler) enrolRefusal(vm orchard.VM, poolName, worker string, worker
 		if p.Isolated() {
 			return "its pool is sealed"
 		}
-		if !labelsContain(w.Labels, p.WorkerSelector) {
+		if !labelsContain(w.Labels, p.Selector()) {
 			return fmt.Sprintf("worker %q is outside the pool's worker selector", worker)
 		}
 		if why := guestPasswordBlock(p, w); why != "" {

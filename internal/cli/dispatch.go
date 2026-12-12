@@ -20,6 +20,9 @@ func init() {
 		timeout time.Duration
 		follow  bool
 		xcode   bool
+		gpu     string
+		gpuMem  float64
+		gpuPref string
 	)
 	cmd := &cobra.Command{
 		Use:   "dispatch --pool <pool> [flags] -- <script...>",
@@ -29,7 +32,8 @@ func init() {
 The script (everything after "--") runs with bash -eo pipefail in the checkout (build/agent) or
 the task's working directory (shell). Example:
 
-  grove dispatch --pool linux --repo https://github.com/acme/widget --ref main -- make test`,
+  grove dispatch --pool linux --repo https://github.com/acme/widget --ref main -- make test
+  grove dispatch --gpu metal --gpu-memory 48 -- python train.py`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			script := strings.Join(args, " ")
 			if strings.TrimSpace(script) == "" {
@@ -52,6 +56,11 @@ the task's working directory (shell). Example:
 				return fmt.Errorf("dispatch: --kind must be build|agent|shell, got %q", kind)
 			}
 
+			gpuReq, err := gpuRequest(gpu, gpuMem, gpuPref)
+			if err != nil {
+				return fmt.Errorf("dispatch: %w", err)
+			}
+
 			client, err := newAPIClient()
 			if err != nil {
 				return err
@@ -67,6 +76,7 @@ the task's working directory (shell). Example:
 				Timeout:   dispatch.Duration(timeout),
 				Requester: "cli",
 				Xcode:     xcode,
+				GPU:       gpuReq,
 			}
 			id, err := client.SubmitJob(cmd.Context(), req)
 			if err != nil {
@@ -87,6 +97,9 @@ the task's working directory (shell). Example:
 	cmd.Flags().StringArrayVar(&envs, "env", nil, "environment variable KEY=VALUE (repeatable)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "job timeout, e.g. 30m")
 	cmd.Flags().BoolVar(&xcode, "xcode", false, "run in a macOS VM that has Xcode (pools with hostXcode only)")
+	cmd.Flags().StringVar(&gpu, "gpu", "", "run on a GPU: cuda|metal|any (see `grove compute`)")
+	cmd.Flags().Float64Var(&gpuMem, "gpu-memory", 0, "least GPU memory the job needs, GiB (implies --gpu any)")
+	cmd.Flags().StringVar(&gpuPref, "gpu-prefer", "", "when several GPUs fit: fast (default) or big")
 	cmd.Flags().BoolVar(&follow, "follow", false, "stream logs until the job finishes")
 	Root.AddCommand(cmd)
 }

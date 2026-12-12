@@ -115,7 +115,7 @@ func buildStartupScriptFor(pool Pool, worker, vmName string, opts Options, xcode
 
 	if xcodeBuild != "" {
 		b.WriteString(nomadRestartWithHostXcodeScript)
-	} else if pool.Name == "macos" {
+	} else if pool.MacOS() {
 		b.WriteString(nomadRestartScript)
 	} else {
 		b.WriteString(nomadRestartScriptV010)

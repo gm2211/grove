@@ -4,6 +4,8 @@ package fleet
 
 import (
 	"strconv"
+
+	"github.com/gm2211/grove/internal/compute"
 	"strings"
 	"time"
 )
@@ -90,6 +92,35 @@ type Pool struct {
 	// PerWorker is ignored. Unset, the pool runs exactly PerWorker VMs per worker, as always.
 	MinPerWorker *int `yaml:"minPerWorker,omitempty" json:"minPerWorker,omitempty"`
 	MaxPerWorker *int `yaml:"maxPerWorker,omitempty" json:"maxPerWorker,omitempty"`
+	// OS is the guest OS of the pool's VMs: "macos" or "linux". Unset, the pool named "macos" is
+	// macOS and every other pool is Linux, as before; set it to run a second macOS pool, such as
+	// the metal GPU pool.
+	OS string `yaml:"os,omitempty" json:"os,omitempty"`
+	// GPU makes this a GPU pool: its VMs run only on workers that advertise a GPU of this backend
+	// (compute.LabelBackend, implied in Selector), only jobs that ask for a GPU are placed in it
+	// automatically, and its workers' GPUs are offered in GET /compute. See docs/GPU.md.
+	GPU *PoolGPU `yaml:"gpu,omitempty" json:"gpu,omitempty"`
+}
+
+// PoolGPU is Pool.GPU.
+type PoolGPU struct {
+	// Backend is the GPU the pool's workers must have: "metal" for a macOS pool (the VM uses the
+	// Mac's GPU through Virtualization.framework's paravirtualized Metal device).
+	Backend compute.Backend `yaml:"backend" json:"backend"`
+}
+
+// Selector is the labels a worker must carry to run p's VMs: WorkerSelector, plus the GPU label of
+// a GPU pool, so a pool for the Mac's GPU never lands on a Mac without one.
+func (p Pool) Selector() map[string]string {
+	if p.GPU == nil {
+		return p.WorkerSelector
+	}
+	out := make(map[string]string, len(p.WorkerSelector)+1)
+	for k, v := range p.WorkerSelector {
+		out[k] = v
+	}
+	out[compute.LabelBackend] = string(p.GPU.Backend)
+	return out
 }
 
 // PoolEnvironments is Pool.Environments.
@@ -157,8 +188,19 @@ func (s *Spec) crossOSFallback(p Pool) bool {
 // MacOSPool is the name of the pool whose VMs are macOS guests; every other pool is Linux.
 const MacOSPool = "macos"
 
-// MacOS reports whether p's VMs are macOS guests (the macos pool).
-func (p Pool) MacOS() bool { return p.Name == MacOSPool }
+// Guest OS values of Pool.OS.
+const (
+	OSMacOS = "macos"
+	OSLinux = "linux"
+)
+
+// MacOS reports whether p's VMs are macOS guests: the macos pool, or any pool with os: macos.
+func (p Pool) MacOS() bool {
+	if p.OS != "" {
+		return p.OS == OSMacOS
+	}
+	return p.Name == MacOSPool
+}
 
 // HostXcodeConfig describes the Xcode application that Orchard mounts from a host into a macOS
 // guest at /Volumes/My Shared Files/grove-xcode.app.
@@ -222,7 +264,7 @@ func (s *Spec) VMImagesFor(labels map[string]string) []string {
 	}
 	var images []string
 	for _, p := range s.Pools {
-		if p.Image != "" && labelsContain(labels, p.WorkerSelector) {
+		if p.Image != "" && labelsContain(labels, p.Selector()) {
 			images = append(images, p.Image)
 		}
 	}

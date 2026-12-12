@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/apiclient"
+	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/server"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -37,6 +38,18 @@ func (h *handlers) fleet(ctx context.Context, _ *mcpsdk.CallToolRequest, _ fleet
 	return nil, summarizeFleet(fleet, jobs), nil
 }
 
+// --- grove_compute -----------------------------------------------------------------------
+
+type computeArgs struct{}
+
+func (h *handlers) compute(ctx context.Context, _ *mcpsdk.CallToolRequest, _ computeArgs) (*mcpsdk.CallToolResult, *server.ComputeResponse, error) {
+	resp, err := h.client.Compute(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, resp, nil
+}
+
 // --- grove_run -----------------------------------------------------------------------------
 
 type runArgs struct {
@@ -50,6 +63,9 @@ type runArgs struct {
 	Wait           *bool             `json:"wait,omitempty" jsonschema:"poll until the job reaches a terminal state and return its result; default true"`
 	Xcode          bool              `json:"xcode,omitempty" jsonschema:"run in a macOS VM that has Xcode; only on a pool that shares one (fleet.yaml hostXcode)"`
 	TailLines      int               `json:"tail_lines,omitempty" jsonschema:"trailing log lines to include in the result when wait is true; default 200"`
+	GPU            string            `json:"gpu,omitempty" jsonschema:"run on a GPU: cuda, metal or any; call grove_compute first to see which GPUs exist and how much memory each can use"`
+	GPUMemoryGiB   float64           `json:"gpu_memory_gib,omitempty" jsonschema:"least GPU memory the job needs in GiB (implies gpu any); refused with the largest available when nothing fits"`
+	GPUPrefer      string            `json:"gpu_prefer,omitempty" jsonschema:"when several GPUs fit: fast (default: a dedicated NVIDIA card before Apple unified memory) or big (most memory)"`
 }
 
 type runResult struct {
@@ -95,6 +111,14 @@ func (h *handlers) run(ctx context.Context, req *mcpsdk.CallToolRequest, args ru
 		}
 	}
 
+	var gpu *compute.Request
+	if args.GPU != "" || args.GPUMemoryGiB != 0 || args.GPUPrefer != "" {
+		gpu = &compute.Request{Backend: compute.Backend(args.GPU), MinMemoryGiB: args.GPUMemoryGiB, Prefer: compute.Prefer(args.GPUPrefer)}
+		if err := gpu.Validate(); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	jobReq := dispatch.JobRequest{
 		Kind:      kind,
 		Pool:      args.Pool,
@@ -105,6 +129,7 @@ func (h *handlers) run(ctx context.Context, req *mcpsdk.CallToolRequest, args ru
 		Timeout:   dispatch.Duration(timeout),
 		Requester: requester,
 		Xcode:     args.Xcode,
+		GPU:       gpu,
 	}
 
 	jobID, err := h.client.SubmitJob(ctx, jobReq)

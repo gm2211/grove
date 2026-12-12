@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/broker"
+	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/grant"
 )
 
@@ -87,6 +88,12 @@ type JobRequest struct {
 	// a shared macOS pool whose fleet.yaml has hostXcode; Submit refuses it anywhere else with a
 	// 400, and an Xcode job stays in its pool (like PinPool). See docs/JOBS.md "Jobs that need Xcode".
 	Xcode bool `json:"xcode,omitempty"`
+	// GPU asks for a GPU: which backend (cuda, metal, any), how much GPU memory at least, and
+	// whether to prefer the fastest or the biggest one that fits. Submit places the job in the GPU
+	// pool whose worker ranks first (compute.Rank over Options.Compute's offers), or refuses it
+	// with a 400 that names the largest GPU there is. A GPU job stays in its pool (like PinPool),
+	// and a job without GPU is never placed in a GPU pool automatically. See docs/GPU.md.
+	GPU *compute.Request `json:"gpu,omitempty"`
 	// Environment asks for the image the job's script runs in (kind build only, for now). The
 	// control plane decides: the image must be pinned by digest and allowed by the pool's
 	// fleet.yaml `environments.allow`, or Submit refuses with a 400. A job with an environment

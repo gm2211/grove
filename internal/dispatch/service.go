@@ -23,6 +23,7 @@ import (
 
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/broker"
+	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/grant"
 	"github.com/gm2211/grove/internal/nomad"
@@ -149,6 +150,10 @@ type Options struct {
 	// has no eligible node and the fleet knows why none will appear. Nil keeps only
 	// PendingTimeout.
 	PoolHealth PoolHealth
+	// Compute lists where GPU jobs can run (fleet.Spec.ComputeOffers over Orchard's workers).
+	// Submit ranks them to place a JobRequest.GPU job that names no pool. Nil places a GPU job in
+	// the first GPU pool of its backend, with no memory check.
+	Compute func(ctx context.Context) ([]compute.Offer, error)
 	// UnplaceableGrace overrides defaultUnplaceableGrace.
 	UnplaceableGrace time.Duration
 	// FallbackAfter overrides defaultFallbackAfter and FallbackNoNodesAfter
@@ -307,6 +312,11 @@ func validate(req JobRequest) error {
 	if err := validateCredentials(req); err != nil {
 		return err
 	}
+	if req.GPU != nil {
+		if err := req.GPU.Validate(); err != nil {
+			return fmt.Errorf("dispatch: %w", err)
+		}
+	}
 	if req.Environment != nil && req.Kind != KindBuild {
 		return fmt.Errorf("dispatch: environment is only supported for kind %q", KindBuild)
 	}
@@ -363,6 +373,22 @@ func (s *service) validateResources(req JobRequest) error {
 	}
 	if pc.Memory > 0 && req.Resources.Memory > pc.Memory {
 		return fmt.Errorf("dispatch: requested memory=%dMiB exceeds pool %q's job default memory=%dMiB (per-dispatch sizing isn't supported yet — see docs/JOBS.md)", req.Resources.Memory, req.Pool, pc.Memory)
+	}
+	return nil
+}
+
+// validateGPU refuses a GPU job in a pool that has no GPU of the backend it asks for. A job that
+// asks for no GPU may still name a GPU pool: the caller chose it.
+func (s *service) validateGPU(req JobRequest) error {
+	if req.GPU == nil {
+		return nil
+	}
+	pc := s.pools[req.Pool]
+	switch {
+	case pc.GPU == "":
+		return fmt.Errorf("dispatch: pool %s has no GPU; leave pool empty and grove places a GPU job in a GPU pool (see `grove compute`)", req.Pool)
+	case !req.GPU.WantsBackend(pc.GPU):
+		return fmt.Errorf("dispatch: pool %s has %s GPUs, the job asks for %s", req.Pool, pc.GPU, req.GPU.Backend)
 	}
 	return nil
 }
@@ -486,7 +512,7 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 	// A job that names no pool is placed from its description; from here on it has one, as if
 	// the caller had named it (record, meta, fallback and status alike).
 	if req.Pool == "" {
-		pool, err := s.placePool(req)
+		pool, err := s.placePool(ctx, req)
 		if err != nil {
 			return nil, false, err
 		}
@@ -496,6 +522,9 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		return nil, false, err
 	}
 	if err := s.validateXcode(req); err != nil {
+		return nil, false, err
+	}
+	if err := s.validateGPU(req); err != nil {
 		return nil, false, err
 	}
 	// A tag becomes a digest here, before anything else looks at the image: from this line on the

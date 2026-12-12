@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/gm2211/grove/internal/compute"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -82,7 +83,10 @@ type Options struct {
 	TailscaleUpdate TailscaleUpdater
 	// Cutoff is the emergency cutoff record (internal/cutoff). Nil disables POST
 	// /emergency/cutoff (503) and nothing is ever treated as cut off.
-	Cutoff               *cutoff.Store
+	Cutoff *cutoff.Store
+	// Compute lists where GPU jobs can run, for GET /compute (the same function dispatch ranks to
+	// place GPU jobs). Nil answers 503.
+	Compute              func(ctx context.Context) ([]compute.Offer, error)
 	ControllerURL        string
 	ServerURL            string
 	IssueWorkerBootstrap func(context.Context, string) (string, error)
@@ -220,6 +224,7 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogs)
 	api.HandleFunc("GET /jobs/{id}/artifacts/{path...}", s.handleGetArtifact)
 	api.HandleFunc("GET /healthz", s.handleHealthz)
+	api.HandleFunc("GET /compute", s.handleCompute)
 	api.HandleFunc("POST /join/requests", s.handleCreateJoinRequest)
 	api.HandleFunc("GET /join/requests/{id}", s.handlePollJoinRequest)
 	api.HandleFunc("GET /join/pending", s.handleListPendingJoins)

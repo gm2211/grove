@@ -21,8 +21,8 @@ func TestHealthz_OK(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(out.Features, ",") != "environment,toolchain,credential:google" {
-		t.Errorf("features = %v, want [environment toolchain credential:google]", out.Features)
+	if strings.Join(out.Features, ",") != "environment,toolchain,credential:google,gpu" {
+		t.Errorf("features = %v, want [environment toolchain credential:google gpu]", out.Features)
 	}
 }
 

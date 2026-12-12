@@ -10,6 +10,7 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/dispatch"
 	"gopkg.in/yaml.v3"
 )
@@ -200,9 +201,24 @@ func (s *Spec) Validate() error {
 			}
 		}
 
+		switch p.OS {
+		case "", OSMacOS, OSLinux:
+		default:
+			return fmt.Errorf("pool %q: os must be %q or %q, got %q", p.Name, OSMacOS, OSLinux, p.OS)
+		}
+		if p.Name == MacOSPool && p.OS == OSLinux {
+			return fmt.Errorf("pool %q: the pool named macos runs macOS guests; name a Linux pool something else", p.Name)
+		}
+
+		if p.GPU != nil {
+			if err := validatePoolGPU(p); err != nil {
+				return fmt.Errorf("pool %q: %w", p.Name, err)
+			}
+		}
+
 		if p.HostXcode != nil {
-			if p.Name != "macos" {
-				return fmt.Errorf("pool %q: hostXcode is only supported for the macos pool", p.Name)
+			if !p.MacOS() {
+				return fmt.Errorf("pool %q: hostXcode is only supported on a macOS pool", p.Name)
 			}
 			if err := validateHostXcode(*p.HostXcode); err != nil {
 				return fmt.Errorf("pool %q: %w", p.Name, err)
@@ -264,6 +280,26 @@ func validateHostXcode(config HostXcodeConfig) error {
 		return fmt.Errorf("hostXcode.path must be %s (the Xcode each Mac advertises with its %q worker label), or omitted", DefaultHostXcodePath, WorkerLabelXcode)
 	}
 	return validateHostXcodeExtras(config)
+}
+
+// validatePoolGPU checks a pool's gpu block. A macOS VM reaches its Mac's GPU through
+// Virtualization.framework's paravirtualized Metal device, so metal goes with a shared macOS pool.
+// CUDA needs an NVIDIA card no Mac has, so it never goes with a VM pool.
+func validatePoolGPU(p Pool) error {
+	switch p.GPU.Backend {
+	case compute.BackendMetal:
+		if !p.MacOS() {
+			return fmt.Errorf("gpu.backend metal needs a macOS pool (os: macos): only a macOS guest gets the Mac's GPU")
+		}
+		if p.Isolated() {
+			return fmt.Errorf("gpu is not supported on a sealed pool")
+		}
+	case compute.BackendCUDA:
+		return fmt.Errorf("gpu.backend cuda is for GPU nodes (a Windows or Linux machine with an NVIDIA card), not a pool of Mac VMs")
+	default:
+		return fmt.Errorf("gpu.backend must be %q, got %q", compute.BackendMetal, p.GPU.Backend)
+	}
+	return nil
 }
 
 // maxHostXcodeComponents bounds hostXcode.components: each is a download at every VM start.

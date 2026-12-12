@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -579,6 +581,15 @@ func TestWorkerWrapper_RunsOrchardWithTheCredentials(t *testing.T) {
 	}
 	if strings.Contains(out[:strings.Index(out, "tart:")], "bootstrap-123") {
 		t.Errorf("the credential reached argv:\n%s", out)
+	}
+	// On Apple silicon the wrapper advertises the Mac's GPU (compute.Label*), parsed from the real
+	// sysctl and ioreg; anywhere else it adds nothing.
+	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
+		if !regexp.MustCompile(`--labels gpu=metal,gpu-memory-mib=[1-9][0-9]*(,gpu-model=[a-z0-9-]+)?(,gpu-cores=[0-9]+)? `).MatchString(out) {
+			t.Errorf("no GPU label on Apple silicon:\n%s", out)
+		}
+	} else if strings.Contains(out, "gpu=") {
+		t.Errorf("a GPU label off Apple silicon:\n%s", out)
 	}
 	if err := writeSecretFile(credentialPath(opts, registryCredentialName), "gm2211\nghp_tok en\n"); err != nil {
 		t.Fatal(err)

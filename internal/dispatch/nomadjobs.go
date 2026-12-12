@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/gm2211/grove/internal/compute"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,10 @@ type PoolConfig struct {
 	// so EnsureJobs also registers an Xcode variant of every kind (see jobNameFor) for jobs with
 	// JobRequest.Xcode. Never set on a Linux or sealed pool.
 	Xcode bool
+	// GPU is fleet.yaml `gpu.backend` for a GPU pool, "" for any other: only jobs that ask for a
+	// GPU of this backend are placed in it automatically, and a GPU job is accepted only by a pool
+	// of its backend.
+	GPU compute.Backend
 }
 
 // templateData is what a nomad/jobs/<kind>.nomad.hcl template is rendered with — see

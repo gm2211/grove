@@ -141,7 +141,7 @@ func TestSpecValidate_HostXcodeOnlyOnMacOSPool(t *testing.T) {
 		Name: "linux", Image: "image", PerWorker: 1,
 		HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode.app", BuildVersion: "17A123"},
 	}}}
-	if err := spec.Validate(); err == nil || !strings.Contains(err.Error(), "only supported for the macos pool") {
+	if err := spec.Validate(); err == nil || !strings.Contains(err.Error(), "only supported on a macOS pool") {
 		t.Fatalf("Validate() error = %v, want macos-pool restriction", err)
 	}
 }

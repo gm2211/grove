@@ -4,6 +4,14 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **GPU jobs.** Worker Macs advertise their GPU (backend `metal`, unified memory, model, cores) as
+  Orchard labels; a fleet.yaml pool with `gpu: {backend: metal}` (and the new `os: macos`, so it
+  can be a second macOS pool) runs a big macOS VM on those Macs that uses the Mac's GPU. A job asks
+  with `gpu: {backend, minMemoryGiB, prefer: fast|big}` and grove places it on the GPU that fits,
+  or refuses it naming the largest one. `GET /api/v1/compute`, `grove compute`, `grove dispatch
+  --gpu/--gpu-memory/--gpu-prefer` and the MCP `grove_compute` tool (plus `gpu*` on `grove_run`)
+  show and use it. Jobs that don't ask for a GPU never land on one. docs/GPU.md.
+
 - **A release without build provenance heals itself.** v0.1.79 was published while Sigstore's
   transparency log answered 500, so it has no attestation and no machine installs it. The release
   workflow now tries the attestation three times, and when the latest release still has none the
