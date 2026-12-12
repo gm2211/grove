@@ -135,8 +135,12 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 	if setupFromAdmin {
 		return runSetupFromAdmin(cmd)
 	}
-	if runtimeOS() != "darwin" {
-		return errors.New("`grove setup` currently joins Apple Silicon worker Macs; use `grove install --role control-plane` to create a control plane")
+	switch runtimeOS() {
+	case "darwin":
+	case "linux":
+		return runSetupLinux(cmd)
+	default:
+		return errors.New("`grove setup` joins Apple Silicon worker Macs and sets up Linux control planes")
 	}
 	if err := checkAdminFlag(setupAdmin, setupNoSudo); err != nil {
 		return err
@@ -145,6 +149,24 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		return errors.New("--admin is for the worker account that has no sudo; --user already runs from an admin account, drop --admin")
 	}
 	r := install.ExecRunner{}
+	installedHere := install.WorkerInstalledHere(install.Options{})
+	other, otherOK := install.FindInstalledWorker(install.Options{})
+	if err := runPrerequisites(cmd, "darwin", !installedHere && !otherOK); err != nil {
+		return err
+	}
+	if setupUser == "" && !setupRejoin && !installedHere && setupAdmin == "" && !setupNoSudo {
+		if otherOK && other.User != wizardCurrentUser() && canAdminister(cmd.Context(), wizardRunner, "darwin") {
+			// This admin set the Mac up for another account before: reconcile that one.
+			fmt.Fprintf(cmd.OutOrStdout(), "This Mac's worker runs as %s; reconciling it (`grove setup --user %s`).\n", other.User, other.User)
+			setupUser = other.User
+		} else if !otherOK {
+			account, err := chooseAccount(cmd, "darwin")
+			if err != nil {
+				return err
+			}
+			setupUser = account
+		}
+	}
 	var target *workerTarget
 	if setupUser != "" {
 		if setupNoSudo {
@@ -163,7 +185,7 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 			}
 			return repairForUser(cmd, r, target, inst)
 		}
-	} else if !setupRejoin && install.WorkerInstalledHere(install.Options{}) {
+	} else if !setupRejoin && installedHere {
 		return reconcileSetup(cmd)
 	}
 	st, err := ensureTailscale(cmd.Context(), newTailscaleSetup(r, cmd.OutOrStdout()))

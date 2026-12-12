@@ -48,6 +48,7 @@ func stubReconcile(t *testing.T, outcome install.RootOutcome, healthErr error) *
 		setupServer, setupRejoin, setupUser = oldServer, oldRejoin, oldUser
 	})
 	runtimeOS = func() string { return "darwin" }
+	stubPrerequisites(t, true)
 	setupUpdate = func(context.Context, io.Writer) { spy.updated++ }
 	setupReconcileApply = func(_ *cobra.Command, opts install.Options) (install.RootOutcome, error) {
 		spy.applied = append(spy.applied, opts)
@@ -144,4 +145,21 @@ func TestSetupReconcileReportsFailingChecks(t *testing.T) {
 	if err := runSetup(cmd, nil); err == nil || !strings.Contains(err.Error(), "grove doctor") {
 		t.Fatalf("err = %v, want one pointing at grove doctor", err)
 	}
+}
+
+// stubPrerequisites makes the Mac's Command Line Tools (and Xcode) present or not, and returns the
+// runner the wizard's commands go to.
+func stubPrerequisites(t *testing.T, clt bool) *install.FakeRunner {
+	t.Helper()
+	fr := install.NewFakeRunner()
+	if clt {
+		fr.Script("/usr/bin/xcode-select -p", install.FakeResult{Stdout: t.TempDir() + "\n"})
+	} else {
+		fr.Script("/usr/bin/xcode-select -p", install.FakeResult{Err: io.EOF})
+	}
+	oldR, oldX := wizardRunner, xcodeAppExists
+	t.Cleanup(func() { wizardRunner, xcodeAppExists = oldR, oldX })
+	wizardRunner = fr
+	xcodeAppExists = func() bool { return true }
+	return fr
 }

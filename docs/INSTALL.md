@@ -84,6 +84,22 @@ grove setup
   `http://<control-plane>:6130/join` in its browser: the page carries these same commands and a
   QR code of its own address, so you can send the link to another device by scanning it. It needs
   no credential — a Mac that has not joined yet does not have one.
+- On a terminal, `grove setup` is a guided wizard. Before anything else it checks Apple's Command
+  Line Tools (`xcode-select -p`) and, if they are missing, starts Apple's installer
+  (`xcode-select --install`) and waits for you to click Install; it notes when full Xcode
+  (`/Applications/Xcode.app`) is missing, which only `hostXcode` pools and app builds need, and
+  offers its App Store page. On a first setup from an admin account it then asks which account the
+  worker runs as: a dedicated standard account (recommended: an existing one, or a new one it
+  creates with `sudo sysadminctl -addUser <name> -password -`, where **sysadminctl** prompts for the
+  new password and grove never sees or stores it; you need that password to unlock the account's
+  keychain after each reboot if it runs macOS VMs), or this account. A dedicated account continues
+  as `grove setup --user <name>` (below). Each of these is a check, so a re-run prints `[ok]` and
+  asks nothing; `--yes` or no terminal skips the questions and keeps this account, as before.
+- On Linux, `grove setup` sets the machine up as the control plane the same way: the account
+  question (a new account is made with `useradd` and gets no password: grove runs as it with
+  `sudo -u`), then `loginctl enable-linger` so its `systemd --user` services run at boot with
+  nobody logged in, then `grove install --role control-plane` as that account. Re-run, it
+  reconciles the installed control plane.
 - `grove setup` first gets this Mac onto the tailnet (installing, starting and signing in to
   Tailscale as needed, see Prerequisites), then discovers Grove peers through Tailscale and creates a ten-minute enrollment
   request. It prints an approval code and waits.
