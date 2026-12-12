@@ -86,6 +86,7 @@ export function StuckVMs({ problems }: { problems?: FleetProblem[] }) {
             {unlockable(p) && unlocking === p.worker && (
               <UnlockForm
                 worker={p.worker!}
+                account={p.account}
                 onDone={() => {
                   setSent((s) => ({ ...s, [p.worker!]: true }));
                   setUnlocking(null);
@@ -100,7 +101,17 @@ export function StuckVMs({ problems }: { problems?: FleetProblem[] }) {
   );
 }
 
-function UnlockForm({ worker, onDone, onCancel }: { worker: string; onDone: () => void; onCancel: () => void }) {
+function UnlockForm({
+  worker,
+  account,
+  onDone,
+  onCancel,
+}: {
+  worker: string;
+  account?: string;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
   const qc = useQueryClient();
   const [password, setPassword] = useState("");
   const unlock = useMutation({
@@ -120,7 +131,15 @@ function UnlockForm({ worker, onDone, onCancel }: { worker: string; onDone: () =
       }}
     >
       <label className="text-[12px] text-[#c3d1d5]" htmlFor={`unlock-${worker}`}>
-        Login password of the worker user on <span className="mono">{worker}</span>
+        {account ? (
+          <>
+            Login password of <span className="mono">{account}</span> on <span className="mono">{worker}</span>
+          </>
+        ) : (
+          <>
+            Login password of the worker user on <span className="mono">{worker}</span>
+          </>
+        )}
       </label>
       <input
         id={`unlock-${worker}`}

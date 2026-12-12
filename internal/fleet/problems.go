@@ -41,10 +41,13 @@ const NotJoinedAfter = 5 * time.Minute
 // Problem is one VM that can't take jobs, or one worker that has been gone too long
 // (ProblemWorkerOffline, VM empty), and why, for an operator to see at a glance.
 type Problem struct {
-	Kind     string    `json:"kind"`
-	VM       string    `json:"vm"`
-	Pool     string    `json:"pool,omitempty"`
-	Worker   string    `json:"worker,omitempty"`
+	Kind   string `json:"kind"`
+	VM     string `json:"vm"`
+	Pool   string `json:"pool,omitempty"`
+	Worker string `json:"worker,omitempty"`
+	// Account is the account the worker runs as, as its broker last reported it ("" when unknown):
+	// whose login keychain a needs-unlock VM waits for.
+	Account  string    `json:"account,omitempty"`
 	Restarts uint64    `json:"restarts,omitempty"`
 	Since    time.Time `json:"since,omitempty"`
 	Detail   string    `json:"detail"`

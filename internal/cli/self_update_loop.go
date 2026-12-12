@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os/user"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +38,7 @@ type selfUpdateState struct {
 
 func newSelfUpdateState() *selfUpdateState {
 	return &selfUpdateState{
-		report: server.GroveReport{Version: Version, UpdateMode: server.UpdateModeAuto},
+		report: server.GroveReport{Version: Version, UpdateMode: server.UpdateModeAuto, Account: currentAccount()},
 		nudge:  make(chan struct{}, 1),
 	}
 }
@@ -291,4 +292,12 @@ func (u *updater) check(ctx context.Context, ownCopy bool) (string, error) {
 		return latest, fmt.Errorf("install grove %s: %w", latest, err)
 	}
 	return latest, nil
+}
+
+// currentAccount is the account this process runs as, for the report.
+func currentAccount() string {
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
 }

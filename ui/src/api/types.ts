@@ -117,6 +117,8 @@ export interface GroveReport {
   updateState?: string;
   updateError?: string;
   checkedAt?: string;
+  /** The account the reporting grove runs as (a worker's broker: the worker's account). */
+  account?: string;
 }
 
 export interface WorkerGrove extends GroveReport {
@@ -133,6 +135,8 @@ export interface FleetProblem {
   vm: string;
   pool?: string;
   worker?: string;
+  /** The account the worker runs as, when its broker reported it: whose keychain to unlock. */
+  account?: string;
   restarts?: number;
   since?: string;
   detail: string;

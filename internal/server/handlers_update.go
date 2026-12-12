@@ -33,6 +33,9 @@ const (
 	GroveUpdateStateHeader   = "Grove-Update-State"
 	GroveUpdateErrorHeader   = "Grove-Update-Error"
 	GroveUpdateCheckedHeader = "Grove-Update-Checked"
+	// GroveAccountHeader is the macOS account the worker runs as, so the panel can name whose
+	// login keychain needs unlocking. An account name, never a secret.
+	GroveAccountHeader = "Grove-Account"
 )
 
 // Update modes: how a grove keeps itself current.
@@ -65,6 +68,8 @@ type GroveReport struct {
 	UpdateState string    `json:"updateState,omitempty"`
 	UpdateError string    `json:"updateError,omitempty"`
 	CheckedAt   time.Time `json:"checkedAt,omitzero"`
+	// Account is the account the reporting grove runs as (a worker's broker: the worker's account).
+	Account string `json:"account,omitempty"`
 }
 
 // SetHeaders writes r into h as the report headers.
@@ -78,6 +83,7 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	set(GroveUpdateModeHeader, r.UpdateMode)
 	set(GroveUpdateStateHeader, r.UpdateState)
 	set(GroveUpdateErrorHeader, r.UpdateError)
+	set(GroveAccountHeader, r.Account)
 	if !r.CheckedAt.IsZero() {
 		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
 	}
@@ -91,6 +97,7 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 		UpdateMode:  cleanReportField(h.Get(GroveUpdateModeHeader)),
 		UpdateState: cleanReportField(h.Get(GroveUpdateStateHeader)),
 		UpdateError: cleanReportField(h.Get(GroveUpdateErrorHeader)),
+		Account:     cleanReportField(h.Get(GroveAccountHeader)),
 	}
 	if t, err := time.Parse(time.RFC3339, h.Get(GroveUpdateCheckedHeader)); err == nil {
 		r.CheckedAt = t.UTC()
