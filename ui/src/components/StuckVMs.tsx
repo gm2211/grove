@@ -74,7 +74,7 @@ export function StuckVMs({ problems }: { problems?: FleetProblem[] }) {
               {unlockable(p) && unlocking !== p.worker && (
                 <span className="ml-auto">
                   {sent[p.worker!] ? (
-                    <span className="text-[12px] text-[#a3b0b4]">password sent; the VM recovers on its next boot</span>
+                    <span className="text-[12px] text-[#a3b0b4]">password sent; grove rebuilds the VM in about a minute</span>
                   ) : (
                     <Button size="sm" variant="primary" onClick={() => setUnlocking(p.worker!)}>
                       Unlock keychain

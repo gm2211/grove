@@ -77,6 +77,7 @@ func TestKeychainUnlock_CollectionRebuildsOnlyThatWorkersLockedVMs(t *testing.T)
 		{Name: "macos-mac-1-0", Worker: "mac-1", Status: "failed", StatusMessage: locked},
 		{Name: "macos-mac-1-1", Worker: "mac-1", Status: "failed", StatusMessage: "disk full"},
 		{Name: "linux-mac-1-0", Worker: "mac-1", Status: "running"},
+		{Name: "macos-mac-1-2", Worker: "mac-1", Status: "pending", StatusMessage: locked},
 		{Name: "macos-mac-2-0", Worker: "mac-2", Status: "failed", StatusMessage: locked},
 	}}
 	srv := newTestServer(oc, nil, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, Options{Token: "operator", AccessStore: access})
@@ -91,9 +92,11 @@ func TestKeychainUnlock_CollectionRebuildsOnlyThatWorkersLockedVMs(t *testing.T)
 		oc.mu.Lock()
 		calls := append([]string(nil), oc.deleteCalls...)
 		oc.mu.Unlock()
-		if len(calls) > 0 {
-			if len(calls) != 1 || calls[0] != "macos-mac-1-0" {
-				t.Fatalf("deleted %v, want only macos-mac-1-0", calls)
+		if len(calls) >= 2 {
+			// A VM Orchard is still restarting for the locked keychain (pending) never booted
+			// either: rebuilt too.
+			if len(calls) != 2 || calls[0] != "macos-mac-1-0" || calls[1] != "macos-mac-1-2" {
+				t.Fatalf("deleted %v, want macos-mac-1-0 and macos-mac-1-2", calls)
 			}
 			return
 		}

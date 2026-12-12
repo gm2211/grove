@@ -156,7 +156,7 @@ func (s *Server) handleKeychainUnlockStatus(w http.ResponseWriter, r *http.Reque
 // wrapper's unlock, both of which take seconds.
 const keychainRebuildDelay = 45 * time.Second
 
-// rebuildLockedVMs deletes worker's VMs that failed for a locked keychain, so the reconciler
+// rebuildLockedVMs deletes worker's VMs that can't boot for a locked keychain, so the reconciler
 // recreates them now, with the keychain unlocked, instead of after fleet.LoginSessionRetry (an
 // hour). A boot-looping VM needs nothing: Orchard restarts it anyway.
 func (s *Server) rebuildLockedVMs(worker string) {
@@ -173,7 +173,9 @@ func (s *Server) rebuildLockedVMs(worker string) {
 		return
 	}
 	for _, vm := range vms {
-		if vm.Worker != worker || vm.Status != "failed" || !fleet.NeedsLoginSession(vm.StatusMessage) {
+		// Any status: Orchard keeps a VM that can't boot for the keychain pending or restarting as
+		// often as failed, and such a VM never booted, so it holds no job.
+		if vm.Worker != worker || !fleet.NeedsLoginSession(vm.StatusMessage) {
 			continue
 		}
 		if err := s.orchard.DeleteVM(ctx, vm.Name); err != nil {
