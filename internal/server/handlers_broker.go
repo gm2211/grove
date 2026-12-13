@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/broker"
+	"github.com/gm2211/grove/internal/fleet"
 )
 
 // BrokerEntriesResponse is GET /broker/entries: every live entry for the calling worker's broker.
@@ -29,6 +30,11 @@ type BrokerEntriesResponse struct {
 	// answered yet. It names no version; the worker's root helper picks the latest itself
 	// (handlers_tailscale.go).
 	UpdateTailscale bool `json:"updateTailscale,omitempty"`
+	// GPUNode is where an approved GPU node stands (only for a credential of RoleGPUNode), and
+	// NomadNode its Nomad identity when it asked for one with ?nomadNode=1 (handlers_gpunode.go).
+	// Never for a worker, job, VM, device or operator identity.
+	GPUNode   *GPUNodeStatus      `json:"gpuNode,omitempty"`
+	NomadNode *fleet.NodeIdentity `json:"nomadNode,omitempty"`
 }
 
 // VMImagePullLogin is the registry login a worker's Orchard worker hands Tart to pull its pools' VM
@@ -77,6 +83,21 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.brokerPeerAllowed(r, p) {
 		http.Error(w, "forbidden: this broker credential is bound to the machine that joined with it; run `grove setup` on this Mac for its own", http.StatusForbidden)
+		return
+	}
+	if s.opts.AccessStore != nil && s.opts.AccessStore.Role(p.ID) == RoleGPUNode {
+		// A GPU node runs no broker: it gets no job's entries, no keychain password and no
+		// registry login, only where it stands, its Nomad identity and grove's update request.
+		if !s.brokerBound(p) {
+			http.Error(w, "forbidden: a GPU node credential must be bound to its machine", http.StatusForbidden)
+			return
+		}
+		s.brokerPolls.record(p.Name, time.Now())
+		resp := BrokerEntriesResponse{Entries: []broker.Entry{}}
+		resp.UpdateGrove = s.observeGroveReport(r, p.Name)
+		s.gpuNodePoll(r, p.Name, &resp)
+		w.Header().Set("Cache-Control", "no-store")
+		s.writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	entries, err := s.dispatch.BrokerEntries(r.Context(), p.Name)

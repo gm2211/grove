@@ -248,6 +248,8 @@ export interface PendingJoin {
   expiresAt: string;
   /** A request for a broker credential alone (the control plane's own worker). */
   brokerOnly?: boolean;
+  /** A GPU node (Windows/WSL2 or Linux with an NVIDIA card) asking to join the cuda pool. */
+  gpuNode?: boolean;
   /**
    * A worker by this name already exists and its broker credential is not bound to the machine
    * asking. The control plane refuses a plain approval: `grove join approve CODE --replace`.

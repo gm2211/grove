@@ -13,13 +13,25 @@ import (
 // worker that is offline or paused is listed too, marked, because a job may wait for it. Usable
 // memory is the GPU's share of the pool VM's memory on Apple silicon (compute.UnifiedUsable), or
 // the card's own memory. Sorted by pool, then worker.
-func (s *Spec) ComputeOffers(workers []orchard.Worker) []compute.Offer {
+//
+// GPU nodes (Pool.Nodes) are offered from what each node reported on its broker poll (nodes), under
+// the node pool it was approved into.
+func (s *Spec) ComputeOffers(workers []orchard.Worker, nodes []GPUNode) []compute.Offer {
 	if s == nil {
 		return nil
 	}
 	var out []compute.Offer
 	for _, p := range s.Pools {
 		if p.GPU == nil || p.Isolated() {
+			continue
+		}
+		if p.Nodes() {
+			for _, n := range nodes {
+				if n.Pool != p.Name || n.GPU.Backend != p.GPU.Backend {
+					continue
+				}
+				out = append(out, compute.Offer{Worker: n.Name, Pool: p.Name, GPU: n.GPU, UsableMemoryMiB: n.GPU.MemoryMiB, Online: n.Online, Paused: n.Paused})
+			}
 			continue
 		}
 		for _, w := range workers {
@@ -51,4 +63,15 @@ func (s *Spec) ComputeOffers(workers []orchard.Worker) []compute.Offer {
 		return out[i].Worker < out[j].Worker
 	})
 	return out
+}
+
+// GPUNode is a machine that joined as a GPU node, as the control plane last heard from it.
+type GPUNode struct {
+	Name string
+	// Pool is the GPU node pool it was approved into.
+	Pool string
+	GPU  compute.GPU
+	// Online is whether its broker polled recently.
+	Online bool
+	Paused bool
 }

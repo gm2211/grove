@@ -135,6 +135,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	// place a GPU job, GET /compute shows it. It lists workers through the cutoff gate (set below,
 	// before anything is served), so a severed Mac's GPU is never offered.
 	var computeWorkers orchard.Client = oc
+	// GPU nodes, as the HTTP server last heard from them (set once it exists).
+	gpuNodes := func() []fleet.GPUNode { return nil }
 	computeOffers := func(ctx context.Context) ([]compute.Offer, error) {
 		spec, err := fleet.Load(cfg.Fleet)
 		if err != nil {
@@ -144,7 +146,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		if err != nil {
 			return nil, err
 		}
-		return spec.ComputeOffers(workers), nil
+		return spec.ComputeOffers(workers, gpuNodes()), nil
 	}
 	ds, err := dispatch.New(nc, dispatch.Options{PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
 		ImageResolver: &registryauth.Resolver{Store: registryStore}})
@@ -269,7 +271,9 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 			return errors.New("enrollment issuer does not support worker credential creation")
 		}
 	}
+	serverOpts.GPUNodes = gpuNodeEnroller(cfg)
 	srv := server.New(oc, nc, ds, ac, serverOpts)
+	gpuNodes = srv.GPUNodes
 	go reloadOperatorTokenOnHangup(ctx, srv, cfg.Server.Token)
 	go runGitHubRenewal(ctx, gitAuthStore)
 	// Idle means no job is pending or running: a restart drops the in-memory credential entries
@@ -314,6 +318,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.health = poolHealth
 		loop.registry = registryStore
 		loop.brokerCAs = brokerCAs
+		loop.gpuNodes = srv.GPUNodePool
 		// Image names and Orchard's messages only; without it the pool just isn't kept on its last
 		// good image, so a broken file must not stop serve.
 		if holds, err := fleet.OpenImageHolds(filepath.Join(filepath.Dir(cfgPath), "images.json")); err != nil {
@@ -429,6 +434,10 @@ func newAPIServer(addr string, handler http.Handler) *http.Server {
 // re-validates fleet.yaml on every tick — cheap, and it means an operator editing pools in
 // fleet.yaml takes effect on the next tick without restarting `grove serve`.
 type fleetReconcileLoop struct {
+	// gpuNodes says which GPU node pool an approved GPU node belongs to (the roll call's
+	// fleet.Options.GPUNodes); nil: none.
+	gpuNodes func(name string) (string, bool)
+
 	cfg    *config.Config
 	client orchard.Client
 	status *server.FleetReconcileStatus
@@ -566,6 +575,7 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 
 	options.Load = l.jobLoad(ctx, time.Now())
 	options.BrokerCAs = l.brokerCAs
+	options.GPUNodes = l.gpuNodes
 	if l.registry != nil {
 		options.RegistryPull = l.registry
 	}
@@ -754,6 +764,11 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 		if p.GPU != nil && !p.Isolated() {
 			pc.GPU = p.GPU.Backend
 		}
+		if p.Nodes() {
+			// GPU nodes join only over Nomad's mutual TLS, into the pool's own node pool.
+			pc.NodePool = p.Name
+			pc.NoBroker = true
+		}
 		pools = append(pools, pc)
 	}
 	return pools, nil
@@ -816,4 +831,23 @@ func tailscaleAuthenticator(cfg config.ServerTailscaleConfig) *tsauth.Authentica
 	slog.Info("serve: Tailscale identity auth on", "tailscale", bin, "configGrants", len(cfg.Grants),
 		"policyCapability", tsauth.CapabilityName)
 	return tsauth.New(tsauth.CLIWhoIs{Runner: install.ExecRunner{}, Bin: bin}, cfg.Grants)
+}
+
+// gpuNodeEnroller is what hands approved GPU nodes their Nomad identity, or nil when Nomad runs
+// without mutual TLS (then nothing may join anyway, and GPU nodes need it). Built from the same
+// pieces as the fleet reconciler's enrolment (fleetOptions).
+func gpuNodeEnroller(cfg *config.Config) server.GPUNodeEnroller {
+	opts, err := fleetOptions(cfg)
+	if err != nil || opts.NodeTLS == nil {
+		return nil
+	}
+	return &fleet.GPUNodeEnroller{
+		Spec:       func() (*fleet.Spec, error) { return fleet.Load(cfg.Fleet) },
+		CA:         opts.NodeTLS.CA,
+		Certs:      opts.NodeCerts,
+		Intros:     opts.NodeIntros,
+		Pools:      opts.NodePools,
+		Nodes:      opts.Nodes,
+		RPCAddress: opts.NomadRPCAddress,
+	}
 }

@@ -462,7 +462,11 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
         # Public resolvers, never the VM's own: a shared VM's resolver is its host Mac, and the
         # egress fence lets a container reach no private address at all.
-        dns_servers = ["1.1.1.1", "8.8.8.8"]
+{{if eq .GPU "cuda"}}
+        # The NVIDIA runtime hands the container the GPU Nomad assigned (NVIDIA_VISIBLE_DEVICES);
+        # the GPU node's docker plugin allows exactly runc and nvidia.
+        runtime = "nvidia"
+{{end}}        dns_servers = ["1.1.1.1", "8.8.8.8"]
         # Never the VM's docker socket: it would give the job root on the guest, past the fence
         # that keeps jobs off home networks. So a NOMAD_META_image override is ignored.
       }
@@ -651,7 +655,13 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
       resources {
         cpu    = {{if .CPU}}{{.CPU}}{{else}}2000{{end}}
         memory = {{if .Memory}}{{.Memory}}{{else}}4096{{end}}
-      }
+{{if eq .GPU "cuda"}}
+        # A cuda pool's job gets one whole NVIDIA GPU (the nomad-device-nvidia plugin on the
+        # GPU node); Nomad places it only where one is free.
+        device "nvidia/gpu" {
+          count = 1
+        }
+{{end}}      }
     }
 {{if .MacOS}}
     # cleanup: a root task that runs once "main" has ended, however it ended. Every job in this

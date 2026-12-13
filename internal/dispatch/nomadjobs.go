@@ -61,6 +61,9 @@ type PoolConfig struct {
 	// GPU of this backend are placed in it automatically, and a GPU job is accepted only by a pool
 	// of its backend.
 	GPU compute.Backend
+	// NoBroker marks a GPU node pool (fleet.Pool.Nodes): its nodes run no credential broker, so
+	// Submit refuses JobRequest.Credentials there and gives no private-repo clone token.
+	NoBroker bool
 }
 
 // templateData is what a nomad/jobs/<kind>.nomad.hcl template is rendered with — see
@@ -84,6 +87,9 @@ type templateData struct {
 	// Xcode makes the job the Xcode variant: it is named grove-<kind>-<pool>-xcode and adds a
 	// constraint on the client node meta xcode = "true".
 	Xcode bool
+	// GPU is the pool's GPU backend: "cuda" asks Nomad for one NVIDIA GPU (device "nvidia/gpu")
+	// for the job's main task, which the docker driver then hands the container.
+	GPU string
 }
 
 // MacOS reports whether the pool's guest is macOS (raw_exec as the job user, no containers): its OS
@@ -177,7 +183,7 @@ func EnsureJobs(ctx context.Context, nc nomad.Client, pools []PoolConfig) error 
 					return fmt.Errorf("nomadjobs: parse template %s: %w", file, err)
 				}
 				var buf bytes.Buffer
-				data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS, Xcode: xcode}
+				data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS, Xcode: xcode, GPU: string(pool.GPU)}
 				if !pool.Isolated {
 					data.NodePool = pool.NodePool
 				}

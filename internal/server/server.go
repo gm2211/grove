@@ -86,7 +86,10 @@ type Options struct {
 	Cutoff *cutoff.Store
 	// Compute lists where GPU jobs can run, for GET /compute (the same function dispatch ranks to
 	// place GPU jobs). Nil answers 503.
-	Compute              func(ctx context.Context) ([]compute.Offer, error)
+	Compute func(ctx context.Context) ([]compute.Offer, error)
+	// GPUNodes hands approved GPU nodes their Nomad identity (*fleet.GPUNodeEnroller). Nil: no
+	// GPU node gets one.
+	GPUNodes             GPUNodeEnroller
 	ControllerURL        string
 	ServerURL            string
 	IssueWorkerBootstrap func(context.Context, string) (string, error)
@@ -113,6 +116,8 @@ type Server struct {
 	workerTailscales *workerTailscales
 	// brokerPolls is when each worker's bound broker credential last polled (joinReplaces).
 	brokerPolls *brokerPolls
+	// gpuReports is what each GPU node last said about its GPU (handlers_gpunode.go). Memory only.
+	gpuReports *gpuReports
 	// live is every authenticated request in flight, for an emergency cutoff to end (live.go).
 	live liveRequests
 	// token is the operator token in force: Options.Token at start, then whatever
@@ -167,6 +172,7 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.C
 		opts:             opts,
 		log:              log,
 		fleetReconcile:   &FleetReconcileStatus{},
+		gpuReports:       &gpuReports{m: map[string]gpuReport{}},
 		joins:            newJoinStore(),
 		workerHosts:      &workerHosts{},
 		keychainUnlocks:  &keychainUnlocks{},

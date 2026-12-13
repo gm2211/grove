@@ -105,9 +105,15 @@ type Pool struct {
 // PoolGPU is Pool.GPU.
 type PoolGPU struct {
 	// Backend is the GPU the pool's workers must have: "metal" for a macOS pool (the VM uses the
-	// Mac's GPU through Virtualization.framework's paravirtualized Metal device).
+	// Mac's GPU through Virtualization.framework's paravirtualized Metal device), or "cuda" for a
+	// pool of GPU nodes (Nodes), which has no image and no VMs.
 	Backend compute.Backend `yaml:"backend" json:"backend"`
 }
+
+// Nodes reports whether p is a GPU node pool: its members are machines that joined as GPU nodes
+// (a Windows or Linux box with an NVIDIA card, running a Nomad client of its own, see docs/GPU.md),
+// not Orchard VMs. The reconciler makes no VM for it; the roll call accepts exactly those nodes.
+func (p Pool) Nodes() bool { return p.GPU != nil && p.GPU.Backend == compute.BackendCUDA }
 
 // Selector is the labels a worker must carry to run p's VMs: WorkerSelector, plus the GPU label of
 // a GPU pool, so a pool for the Mac's GPU never lands on a Mac without one.

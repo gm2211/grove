@@ -42,7 +42,11 @@ export function PendingJoins() {
           needs you
         </span>
         <h2 className="m-0 text-[13.5px] font-medium text-[#eaf4f4]">
-          {data.length === 1 ? "A Mac is waiting to join" : `${data.length} Macs are waiting to join`}
+          {data.length === 1
+            ? data[0].gpuNode
+              ? "A GPU node is waiting to join"
+              : "A Mac is waiting to join"
+            : `${data.length} machines are waiting to join`}
         </h2>
         <span className="ml-auto text-[12px] text-[#a3b0b4]">Approving mints its worker and device credentials.</span>
       </div>
@@ -57,6 +61,11 @@ export function PendingJoins() {
               style={{ borderColor: "#3a3220" }}
             >
               <span className="mono text-[12.5px] text-[#eaf4f4]">{join.name}</span>
+              {join.gpuNode ? (
+                <span className="kicker text-[10px]" style={{ color: "var(--amber)" }}>
+                  GPU node
+                </span>
+              ) : null}
               <span className="mono text-[11.5px] text-[#a3b0b4]">
                 {join.node ? `${join.tailnetIp} (${join.node})` : join.tailnetIp}
               </span>

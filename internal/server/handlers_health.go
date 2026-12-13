@@ -15,7 +15,7 @@ type HealthzResponse struct {
 	ServerTime string `json:"serverTime"`
 	// Features names optional API capabilities this server has, so a client can ask for one only
 	// where it is understood: "environment" is JobRequest.Environment, "toolchain" is Environment.Toolchain,
-	// "credential:google" is a Credential of kind google (Antigravity's agy), "gpu" is JobRequest.GPU and GET /compute.
+	// "credential:google" is a Credential of kind google (Antigravity's agy), "gpu" is JobRequest.GPU and GET /compute, "gpu-node" is a gpuNode join (handlers_gpunode.go).
 	Features []string `json:"features"`
 }
 
@@ -23,7 +23,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	resp := HealthzResponse{OK: true, Version: s.opts.Version, ServerTime: time.Now().UTC().Format(time.RFC3339), Features: []string{"environment", "toolchain", "credential:google", "gpu"}}
+	resp := HealthzResponse{OK: true, Version: s.opts.Version, ServerTime: time.Now().UTC().Format(time.RFC3339), Features: []string{"environment", "toolchain", "credential:google", "gpu", "gpu-node"}}
 
 	if err := s.orchard.Ping(ctx); err != nil {
 		resp.Orchard = "down"

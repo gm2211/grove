@@ -109,7 +109,21 @@ func (r *Reconciler) RollCall(ctx context.Context) ([]RollCallAction, error) {
 			claimed = current
 		}
 		reason := ""
+		if pool, ok := o.gpuNodePool(name); ok && !known {
+			// A GPU node: a machine an operator approved into a GPU node pool, with no VM behind
+			// it. Its certificate and introduction token name it and that node pool, so it can't
+			// claim another; still, one node per name and only in its own node pool.
+			switch {
+			case len(claimed) > 1:
+				reason = fmt.Sprintf("%d Nomad nodes claim GPU node %s", len(claimed), name)
+			case claimed[0].NodePool != pool:
+				reason = fmt.Sprintf("GPU node registered in node pool %q, not %q", claimed[0].NodePool, pool)
+			default:
+				continue
+			}
+		}
 		switch {
+		case reason != "":
 		case !known || !parsed:
 			reason = "no VM of this name in Orchard"
 		case len(claimed) > 1:
@@ -187,4 +201,12 @@ func connectedNodes(ns []nomad.NodeSummary) []nomad.NodeSummary {
 		}
 	}
 	return out
+}
+
+// gpuNodePool is Options.GPUNodes, false when unset.
+func (o Options) gpuNodePool(name string) (string, bool) {
+	if o.GPUNodes == nil {
+		return "", false
+	}
+	return o.GPUNodes(name)
 }
