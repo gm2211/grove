@@ -64,6 +64,9 @@ type CheckResult struct {
 	Run []string
 	// Items are what the failure is about (registry-login: the images that need a login).
 	Items []string
+	// shapeOnly marks a broker failure that is only its launch shape (still a LaunchAgent): it
+	// runs, so RepairNomadJoin goes on with it.
+	shapeOnly bool
 }
 
 // RunDoctor runs every check and returns them in table order. cfg may be nil if no config.yaml

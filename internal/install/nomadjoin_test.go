@@ -530,3 +530,29 @@ func TestWorkerRequestHeaderValue_Probe(t *testing.T) {
 		}
 	}
 }
+
+// A broker that is still a LaunchAgent runs while its user is logged in: the join repair goes on
+// with it (the launch shape is doctor's own finding), while a broker that isn't right otherwise
+// stops the repair.
+func TestRepairNomadJoin_LaunchAgentBrokerIsNotABlocker(t *testing.T) {
+	h := newJoinHarness(t)
+	var marker atomic.Value
+	marker.Store(broker.NomadRelayMarker)
+	srv := relayServer(&marker)
+	defer srv.Close()
+	h.tick = func(now time.Time) { h.report(nil, []fleet.WorkerVM{{Name: "vm-a", NodeReady: true}}, nil) }
+	w := h.wait(srv.URL)
+	w.CheckBroker = func(context.Context) CheckResult {
+		return CheckResult{Name: "broker", Detail: "still a LaunchAgent", shapeOnly: true}
+	}
+	var out bytes.Buffer
+	if err := RepairNomadJoin(context.Background(), h.runner, Options{Home: h.dir}, &out, w); err != nil {
+		t.Fatalf("a LaunchAgent broker stopped the repair: %v\n%s", err, out.String())
+	}
+	w.CheckBroker = func(context.Context) CheckResult {
+		return CheckResult{Name: "broker", Detail: "not installed"}
+	}
+	if err := RepairNomadJoin(context.Background(), h.runner, Options{Home: h.dir}, &out, w); err == nil {
+		t.Fatal("a missing broker did not stop the repair")
+	}
+}

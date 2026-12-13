@@ -315,15 +315,16 @@ func TestRequest_DedupesRateLimitsAndOneRunPerWorker(t *testing.T) {
 	if again := h.p.Request("mac1", id1); !again.Done || len(again.VMs) != 1 || len(h.nomad.registers) != 1 {
 		t.Fatalf("repeat = %+v, registers = %d", again, len(h.nomad.registers))
 	}
-	// A new id inside the interval is refused, finally.
+	// A new id inside the interval, after a run that passed, gets that pass back (its own id,
+	// a note saying how old it is) and runs nothing.
 	h.clk.advance(time.Minute)
 	second := h.p.Request("mac1", id2)
-	if !second.Done || !second.Refused || second.Note == "" || len(h.nomad.registers) != 1 {
+	if !second.Done || second.Refused || second.ID != id2 || len(second.VMs) != 1 || second.VMs[0].Status != StatusOK || !strings.Contains(second.Note, "passed") || len(h.nomad.registers) != 1 {
 		t.Fatalf("second = %+v", second)
 	}
 	h.clk.advance(DefaultMinInterval)
-	if still := h.p.Request("mac1", id2); !still.Refused || len(h.nomad.registers) != 1 {
-		t.Fatalf("a refusal must stay final for its id: %+v", still)
+	if still := h.p.Request("mac1", id2); still.Refused || still.ID != id2 || len(h.nomad.registers) != 1 {
+		t.Fatalf("an answer must stay final for its id: %+v", still)
 	}
 	// Another worker is its own budget.
 	if other := h.p.Run(context.Background(), "mac2", id3); other.Refused || len(other.VMs) != 1 || other.VMs[0].VM != "linux-mac2-1" {
