@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net/http"
 	"regexp"
 	"sync"
 	"time"
@@ -10,12 +9,40 @@ import (
 )
 
 // WorkerRequestHeader is the header a worker's broker sends on GET /broker/entries to ask the
-// control plane for something about its own worker: today `rejoin=<32 lowercase hex id>`, rebuild
-// my VMs that never joined Nomad. Anything else is ignored. The request names no VM and no
-// version; the control plane picks the VMs itself, from what it saw (spec S5: no new route).
+// control plane for something about its own worker: `rejoin=<32 lowercase hex id>`, rebuild my
+// VMs that never joined Nomad, and `probe=<id>`, run a test job on each of my VMs, or both
+// separated by a comma (no spaces). Anything else is ignored whole. The request names no VM, no
+// node and no version; the control plane picks them itself, from what it saw (spec S5: no new
+// route).
 const WorkerRequestHeader = "Grove-Worker-Request"
 
-var workerRequestRe = regexp.MustCompile(`^rejoin=([0-9a-f]{32})$`)
+var workerRequestRe = regexp.MustCompile(`^(rejoin|probe)=([0-9a-f]{32})(?:,(rejoin|probe)=([0-9a-f]{32}))?$`)
+
+// parseWorkerRequest reads WorkerRequestHeader's value: the rejoin and probe ids ("" for a kind it
+// doesn't ask for). A malformed value, or one naming a kind twice, asks for nothing.
+func parseWorkerRequest(v string) (rejoin, probe string) {
+	m := workerRequestRe.FindStringSubmatch(v)
+	if m == nil {
+		return "", ""
+	}
+	set := func(kind, id string) bool {
+		switch {
+		case kind == "":
+			return true
+		case kind == "rejoin" && rejoin == "":
+			rejoin = id
+		case kind == "probe" && probe == "":
+			probe = id
+		default:
+			return false
+		}
+		return true
+	}
+	if !set(m[1], m[2]) || !set(m[3], m[4]) {
+		return "", ""
+	}
+	return rejoin, probe
+}
 
 // rejoinAnswerKeep is how many answered ids are kept per worker.
 const rejoinAnswerKeep = 8
@@ -36,12 +63,10 @@ func (a *rejoinAnswers) find(worker, id string) (fleet.RejoinAnswer, bool) {
 
 // observeRejoinRequest handles WorkerRequestHeader for worker, whose bound broker credential made
 // the poll. An id already answered gets its stored answer back and is never run again.
-func (s *Server) observeRejoinRequest(r *http.Request, worker string) *fleet.RejoinAnswer {
-	m := workerRequestRe.FindStringSubmatch(r.Header.Get(WorkerRequestHeader))
-	if m == nil {
+func (s *Server) observeRejoinRequest(id, worker string) *fleet.RejoinAnswer {
+	if id == "" {
 		return nil
 	}
-	id := m[1]
 	a := s.rejoinAnswers
 	a.mu.Lock()
 	defer a.mu.Unlock()

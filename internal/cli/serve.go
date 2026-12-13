@@ -27,6 +27,7 @@ import (
 	"github.com/gm2211/grove/internal/health"
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/nomad"
+	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/sandbox"
@@ -231,6 +232,9 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts.BrokerCAs = brokerCAs
 	rejoins := &fleet.RejoinRequests{}
 	serverOpts.Rejoins = rejoins
+	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
+		serverOpts.NomadProbe = prober // never a typed nil in the interface
+	}
 	serverOpts.WorkerVMImages = func(ctx context.Context, worker string) ([]string, error) {
 		spec, err := fleet.Load(cfg.Fleet)
 		if err != nil {
@@ -886,4 +890,40 @@ func gpuNodeEnroller(cfg *config.Config) server.GPUNodeEnroller {
 		Nodes:      opts.Nodes,
 		RPCAddress: opts.NomadRPCAddress,
 	}
+}
+
+// newNomadProber builds the control plane's test-job runner (internal/nomadprobe) from the
+// management Nomad client, fleet.yaml's pools (read afresh each run) and Orchard through the
+// cutoff gate. A severed worker's VMs are never listed. nil when this Nomad client can't list
+// nodes with their node pool, which leaves a worker's request refused.
+func newNomadProber(cfg *config.Config, nc nomad.Client, orch orchard.Client, severed *cutoff.Store) *nomadprobe.Prober {
+	nodes, ok := nomad.AsNodePurger(nc)
+	if !ok {
+		return nil
+	}
+	p := &nomadprobe.Prober{
+		Nomad: nc,
+		Nodes: nodes,
+		Pools: func() (map[string]dispatch.PoolConfig, error) {
+			list, err := poolConfigs(cfg)
+			if err != nil {
+				return nil, err
+			}
+			out := make(map[string]dispatch.PoolConfig, len(list))
+			for _, pc := range list {
+				out[pc.Name] = pc
+			}
+			return out, nil
+		},
+		VMs: func(ctx context.Context, worker string) ([]orchard.VM, error) {
+			if severed != nil && severed.Severed(worker) {
+				return nil, nil
+			}
+			return orch.ListVMs(ctx)
+		},
+	}
+	if loads, ok := nomad.AsNodeLoads(nc); ok {
+		p.Loads = loads
+	}
+	return p
 }

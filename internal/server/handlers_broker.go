@@ -7,6 +7,7 @@ import (
 
 	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/nomadprobe"
 )
 
 // BrokerEntriesResponse is GET /broker/entries: every live entry for the calling worker's broker.
@@ -45,6 +46,10 @@ type BrokerEntriesResponse struct {
 	// not-joined VMs. Neither carries a credential.
 	VMs    []fleet.WorkerVM    `json:"vms,omitempty"`
 	Rejoin *fleet.RejoinAnswer `json:"rejoin,omitempty"`
+	// Probe answers the worker's request (WorkerRequestHeader `probe=`) for a test job on each of
+	// its VMs: not done while it runs, then the result per VM. Only a bound worker credential
+	// gets it, only about its own worker's VMs.
+	Probe *nomadprobe.Result `json:"probe,omitempty"`
 }
 
 // VMImagePullLogin is the registry login a worker's Orchard worker hands Tart to pull its pools' VM
@@ -133,7 +138,9 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	resp.NotJoined = s.notJoinedFor(p.Name)
 	resp.VMs = s.fleetReconcile.WorkerVMsFor(p.Name)
-	resp.Rejoin = s.observeRejoinRequest(r, p.Name)
+	rejoinID, probeID := parseWorkerRequest(r.Header.Get(WorkerRequestHeader))
+	resp.Rejoin = s.observeRejoinRequest(rejoinID, p.Name)
+	resp.Probe = s.observeProbeRequest(probeID, p.Name)
 	if pw, ok := s.keychainUnlocks.take(p.Name); ok {
 		resp.KeychainUnlock = pw
 		s.log.Info("keychain unlock collected by the worker's broker", "worker", p.Name)

@@ -266,6 +266,9 @@ func fixDoctor(ctx context.Context, in io.Reader, out io.Writer) error {
 	err = fixWorkerInstall(ctx, in, out, r, exe, admin)
 	if rerr := repairNomadJoin(ctx, out); rerr != nil {
 		err = errors.Join(err, rerr)
+	} else if perr := runNomadProbe(ctx, out); perr != nil {
+		// Joined, but a test job on a VM failed: say which.
+		err = errors.Join(err, perr)
 	}
 	return err
 }

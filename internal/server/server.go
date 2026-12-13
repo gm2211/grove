@@ -67,6 +67,9 @@ type Options struct {
 	// Rejoins records a worker's request (WorkerRequestHeader) to have its not-joined VMs rebuilt,
 	// for the fleet reconciler to act on. Nil answers every request as not accepted.
 	Rejoins *fleet.RejoinRequests
+	// NomadProbe runs the test job a worker asks for (WorkerRequestHeader `probe=`). Nil answers
+	// every such request as refused.
+	NomadProbe NomadProber
 	// Pauses records why each worker is paused (snooze, operator, health). Nil disables
 	// snoozing (POST /workers/{name}/snooze answers 503) and leaves pause/resume as plain Orchard
 	// calls. `grove serve` hands the same store to the expiry loop and the health monitor.

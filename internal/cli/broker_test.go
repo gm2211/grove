@@ -186,3 +186,71 @@ func TestBrokerFetch_IgnoresASymlinkedRequestFile(t *testing.T) {
 		t.Fatalf("sent %q for a symlinked request file", got)
 	}
 }
+
+// A probe request rides every sync until the control plane's answer is Done: the progress answers
+// leave the file; the report keeps the last answer for the waiter. With a rejoin asked for too, the
+// file goes only once both have their answers.
+func TestBrokerFetch_ProbeRequestStaysUntilTheAnswerIsDone(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	dir := t.TempDir()
+	oldReq, oldRep := brokerRequestPath, brokerNotJoinedPath
+	t.Cleanup(func() { brokerRequestPath, brokerNotJoinedPath = oldReq, oldRep })
+	brokerRequestPath = filepath.Join(dir, "credentials", "worker-request.json")
+	brokerNotJoinedPath = filepath.Join(dir, "not-joined.json")
+	var headers []string
+	answers := []string{"", `,"probe":{"id":"` + id + `","done":false}`, `,"probe":{"id":"` + id + `","done":true,"vms":[{"vm":"vm-a","pool":"linux","status":"ok"}]}`, ""}
+	rejoin := ""
+	call := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers = append(headers, r.Header.Get(server.WorkerRequestHeader))
+		w.Write([]byte(`{"entries":[]` + rejoin + answers[call] + "}"))
+		call++
+	}))
+	defer srv.Close()
+	fetch := brokerFetch(srv.URL, time.Time{}, func(context.Context) (string, error) { return "t", nil }, nil, nil, nil)
+	ctx := context.Background()
+	if err := install.WriteWorkerRequest(brokerRequestPath, install.WorkerRequest{ID: id, Probe: true}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // no answer, then a progress answer: the file stays
+		if _, err := fetch(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(brokerRequestPath); err != nil {
+			t.Fatalf("the request was deleted before the answer was done (sync %d): %v", i, err)
+		}
+	}
+	if _, err := fetch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(brokerRequestPath); !os.IsNotExist(err) {
+		t.Errorf("the finished request file is still there: %v", err)
+	}
+	if _, err := fetch(ctx); err != nil { // nothing sent; the report keeps the final answer
+		t.Fatal(err)
+	}
+	want := []string{"probe=" + id, "probe=" + id, "probe=" + id, ""}
+	if strings.Join(headers, "|") != strings.Join(want, "|") {
+		t.Fatalf("headers = %q, want %q", headers, want)
+	}
+	data, _ := os.ReadFile(brokerNotJoinedPath)
+	if !strings.Contains(string(data), `"probe"`) || !strings.Contains(string(data), `"done":true`) || !strings.Contains(string(data), "vm-a") {
+		t.Errorf("report lacks the probe answer: %s", data)
+	}
+
+	// Both kinds: the probe is done but the rejoin has no answer, so the file stays.
+	headers, call = nil, 2
+	if err := install.WriteWorkerRequest(brokerRequestPath, install.WorkerRequest{ID: id, Rejoin: true, Probe: true}); err != nil {
+		t.Fatal(err)
+	}
+	fetch = brokerFetch(srv.URL, time.Time{}, func(context.Context) (string, error) { return "t", nil }, nil, nil, nil)
+	if _, err := fetch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(brokerRequestPath); err != nil {
+		t.Fatalf("the request was deleted with no rejoin answer: %v", err)
+	}
+	if len(headers) != 1 || headers[0] != "rejoin="+id+",probe="+id {
+		t.Fatalf("headers = %q", headers)
+	}
+}

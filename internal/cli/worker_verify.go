@@ -12,6 +12,7 @@ import (
 )
 
 var workerVerifyTimeout time.Duration
+var workerVerifyNoTestJob bool
 
 var workerVerifyCmd = &cobra.Command{
 	Use:   "verify",
@@ -22,21 +23,32 @@ It reads what the control plane tells this Mac's broker. If VMs have run for a w
 joining Nomad it runs the same repair as ` + "`grove doctor --fix`" + ` once (checks the broker's Nomad
 relay and this Mac's route to the control plane, then asks the control plane to rebuild the stuck
 VMs once they are idle) and keeps waiting. It exits non-zero, naming the VMs, when they are still
-not nodes after --timeout. A Mac that has no VMs after 5 minutes only gets a warning.`,
+not nodes after --timeout. A Mac that has no VMs after 5 minutes only gets a warning.
+
+Once every VM is a node, the control plane runs a one-line test job on each VM (a probe job pinned
+to that VM's node, then removed) to prove it takes jobs; if one fails it repairs once and tries
+again. --no-test-job skips that.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		return verifyWorkerNomad(cmd.Context(), cmd.OutOrStdout(), workerVerifyTimeout)
+		return verifyWorkerNomad(cmd.Context(), cmd.OutOrStdout(), workerVerifyTimeout, workerVerifyNoTestJob)
 	},
 }
 
 func init() {
 	workerVerifyCmd.Flags().DurationVar(&workerVerifyTimeout, "timeout", 20*time.Minute, "how long to wait for every VM to be a Nomad node")
+	workerVerifyCmd.Flags().BoolVar(&workerVerifyNoTestJob, "no-test-job", false, "don't run the control plane's test job on each VM once they are nodes")
 	workerCmd.AddCommand(workerVerifyCmd)
 }
 
 // verifyWorkerNomad is a seam for tests.
-var verifyWorkerNomad = func(ctx context.Context, out io.Writer, timeout time.Duration) error {
-	return install.VerifyWorkerNomad(ctx, doctorRunner, install.Options{}, out, timeout, install.JoinWait{Version: Version})
+var verifyWorkerNomad = func(ctx context.Context, out io.Writer, timeout time.Duration, noTestJob bool) error {
+	return install.VerifyWorkerNomad(ctx, doctorRunner, install.Options{}, out, timeout, install.JoinWait{Version: Version, SkipProbe: noTestJob})
+}
+
+// runNomadProbe is what `grove doctor --fix` calls once the repair succeeded: the control plane's
+// test job on each of this Mac's VMs. A seam for tests.
+var runNomadProbe = func(ctx context.Context, out io.Writer) error {
+	return install.RunNomadProbe(ctx, install.Options{}, out, install.JoinWait{Version: Version})
 }
 
 // repairNomadJoin is what `grove doctor --fix` calls once the worker install is done; a seam for
@@ -52,7 +64,7 @@ var setupVerifyNomad = setupVerifyNomadImpl
 
 func setupVerifyNomadImpl(ctx context.Context, r install.Runner, out io.Writer, asUser, groveBin string) error {
 	if asUser == "" {
-		return verifyWorkerNomad(ctx, out, workerVerifyTimeout20m)
+		return verifyWorkerNomad(ctx, out, workerVerifyTimeout20m, false)
 	}
 	fmt.Fprintf(out, "\nVerifying %s's VMs join Nomad:\n", asUser)
 	return r.RunStreaming(ctx, "", "/usr/bin/sudo", "-n", "-u", asUser, "-H", "--", groveBin, "worker", "verify")

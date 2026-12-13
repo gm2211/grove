@@ -6,6 +6,9 @@ build time (`embed.go`, package `nomadjobs`) and rendered + registered by the gr
 per (kind, pool) combination present in `fleet.yaml`, as `grove-<kind>-<pool>` — e.g.
 `grove-build-linux`, `grove-shell-macos`.
 
+`probe.nomad.hcl` is not one of the three: it is the control plane's own one-line test job on one
+VM's node (package `internal/nomadprobe`, spec S25), not parameterized and never dispatched.
+
 ## Rendering
 
 Each template expects a data value with at least:

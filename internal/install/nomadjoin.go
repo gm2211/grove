@@ -16,6 +16,7 @@ import (
 	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/nomadprobe"
 )
 
 // JoinWait holds the timeouts and test seams of RepairNomadJoin and the waits of `grove worker
@@ -31,8 +32,12 @@ type JoinWait struct {
 	RelayTimeout  time.Duration // the broker's relay marker after a restart (default 30s)
 	AnswerTimeout time.Duration // the control plane's answer to the rebuild request (default 2m)
 	JoinTimeout   time.Duration // every VM a ready Nomad node after the rebuild (default 10m)
+	ProbeTimeout  time.Duration // the control plane's test job on every VM (default 5m)
 	Poll          time.Duration // how often a file or URL is looked at (default 3s)
 	Progress      time.Duration // how often progress is printed (default 30s)
+
+	// SkipProbe leaves out the test job on each VM (`grove worker verify --no-test-job`).
+	SkipProbe bool
 
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -61,6 +66,7 @@ func (w JoinWait) withDefaults(opts Options) JoinWait {
 	def(&w.RelayTimeout, 30*time.Second)
 	def(&w.AnswerTimeout, 2*time.Minute)
 	def(&w.JoinTimeout, 10*time.Minute)
+	def(&w.ProbeTimeout, 5*time.Minute)
 	def(&w.Poll, 3*time.Second)
 	def(&w.Progress, 30*time.Second)
 	if w.Now == nil {
@@ -382,7 +388,7 @@ func VerifyWorkerNomad(ctx context.Context, r Runner, opts Options, out io.Write
 			last = rep
 			if Joined(rep, true) {
 				fmt.Fprintf(out, "%d VMs on this Mac are Nomad nodes\n", len(rep.VMs))
-				return nil
+				return w.verifyJobs(ctx, r, opts, out, wait)
 			}
 			if _, stuck := JoinState(rep); len(stuck) > 0 && !repaired {
 				repaired = true
@@ -418,4 +424,83 @@ func VerifyWorkerNomad(ctx context.Context, r Runner, opts Options, out io.Write
 			return err
 		}
 	}
+}
+
+// verifyJobs runs the control plane's test job on every VM and, when one fails, repairs once
+// (RepairNomadJoin) and runs it again; the error names what still fails.
+func (w JoinWait) verifyJobs(ctx context.Context, r Runner, opts Options, out io.Writer, wait JoinWait) error {
+	if w.SkipProbe {
+		return nil
+	}
+	err := RunNomadProbe(ctx, opts, out, wait)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Test job: %v; repairing once\n", err)
+	if rerr := RepairNomadJoin(ctx, r, opts, out, wait); rerr != nil {
+		return fmt.Errorf("%w; the repair then failed: %v", err, rerr)
+	}
+	if err2 := RunNomadProbe(ctx, opts, out, wait); err2 != nil {
+		return fmt.Errorf("after a repair: %w", err2)
+	}
+	return nil
+}
+
+// RunNomadProbe asks the control plane (through the broker's poll, spec S5) to run its test job on
+// each of this Mac's VMs, and waits for the answer. It prints one line per VM and returns an error
+// naming the VMs where it failed. The control plane picks the VMs and nodes itself.
+func RunNomadProbe(ctx context.Context, opts Options, out io.Writer, wait JoinWait) error {
+	w := wait.withDefaults(opts)
+	id, err := NewWorkerRequestID()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "Test job: asking the control plane to run one on each of this Mac's VMs")
+	if err := WriteWorkerRequest(w.RequestPath, WorkerRequest{ID: id, Probe: true}); err != nil {
+		return fmt.Errorf("cannot write the test job request: %w", err)
+	}
+	deadline := w.Now().Add(w.ProbeTimeout)
+	for {
+		if rep, ok := w.ReadReport(); ok && rep.Probe != nil && rep.Probe.ID == id && rep.Probe.Done {
+			return printProbe(out, *rep.Probe)
+		}
+		if !w.Now().Before(deadline) {
+			_ = RemoveWorkerRequest(w.RequestPath)
+			return fmt.Errorf("the control plane did not finish the test jobs in %s: its grove may be older than this one (update it), or a VM is slow to run its job", w.ProbeTimeout)
+		}
+		if err := w.Sleep(ctx, w.Poll); err != nil {
+			return err
+		}
+	}
+}
+
+func printProbe(out io.Writer, res nomadprobe.Result) error {
+	if len(res.VMs) == 0 {
+		if res.Refused {
+			return fmt.Errorf("the control plane ran no test job: %s", res.Note)
+		}
+		fmt.Fprintf(out, "Test job: nothing to test: %s\n", res.Note)
+		return nil
+	}
+	var failed []string
+	for _, v := range res.VMs {
+		mark := "✓"
+		if v.Status != nomadprobe.StatusOK {
+			mark = "✗"
+			failed = append(failed, v.VM+" ("+v.Status+": "+v.Detail+")")
+		}
+		pool := v.Pool
+		if pool == "" {
+			pool = "-"
+		}
+		line := fmt.Sprintf("%s %s %s", mark, v.VM, pool)
+		if v.Detail != "" {
+			line += ": " + v.Detail
+		}
+		fmt.Fprintln(out, line)
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("the test job failed on %s", strings.Join(failed, ", "))
+	}
+	return nil
 }

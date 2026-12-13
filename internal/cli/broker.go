@@ -24,6 +24,7 @@ import (
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/install"
+	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/server"
 )
 
@@ -247,6 +248,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 	// The last answer to a worker request stays in the report, so a waiter that polls the file
 	// less often than the broker syncs still sees it.
 	var lastRejoin *fleet.RejoinAnswer
+	var lastProbe *nomadprobe.Result
 	return func(ctx context.Context) ([]broker.Entry, error) {
 		mu.Lock()
 		if client == nil {
@@ -286,14 +288,20 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		if resp.Rejoin != nil {
 			lastRejoin = resp.Rejoin
 		}
-		rejoin := lastRejoin
+		if resp.Probe != nil {
+			lastProbe = resp.Probe
+		}
+		rejoin, probe := lastRejoin, lastProbe
 		mu.Unlock()
 		if brokerNotJoinedPath != "" {
-			if err := install.WriteNotJoinedReport(brokerNotJoinedPath, resp.NotJoined, resp.VMs, rejoin, time.Now()); err != nil {
+			if err := install.WriteNotJoinedReport(brokerNotJoinedPath, resp.NotJoined, resp.VMs, rejoin, probe, time.Now()); err != nil {
 				slog.Debug("broker: cannot write the not-joined report", "err", err)
 			}
 		}
-		if resp.Rejoin != nil && req.Valid() && resp.Rejoin.ID == req.ID {
+		// The request file goes once every kind it asked for has its final answer.
+		if req.Valid() &&
+			(!req.Rejoin || (rejoin != nil && rejoin.ID == req.ID)) &&
+			(!req.Probe || (probe != nil && probe.ID == req.ID && probe.Done)) {
 			if err := install.RemoveWorkerRequest(brokerRequestPath); err != nil {
 				slog.Warn("broker: cannot delete the answered worker request", "err", err)
 			}
