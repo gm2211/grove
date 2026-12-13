@@ -1576,6 +1576,17 @@ one when you are done.
 
 ## Troubleshooting
 
+**`not joined: <worker>: 2 running VMs … with no ready Nomad node for 39h`** in `grove status`
+or `grove doctor` (`vms-joined`). An online worker's VMs run but never register with Nomad (more
+than 5 minutes), so they take no job. The line names the Mac, its VMs, how long, the last Nomad
+error when grove knows one (e.g. `dial tcp 100.101.229.60:4647: i/o timeout`: the VM can't reach
+the control plane's Nomad RPC) and the worker's grove version, then the fix to run on that Mac as
+its worker user. A grove that reports a version (0.1.76 or newer) fixes itself with
+`grove doctor --fix`. One too old to report a version can't be updated from here: run
+`brew upgrade gm2211/grove/grove && grove install --role worker` on it once. Where the
+version isn't known (`grove doctor` or `grove status` can't reach the grove API) the line says
+so and offers both.
+
 **Tart flashes in the Dock on a worker Mac.** Something ran Homebrew's `tart` instead of the
 Grove Tart copy (which is a background app). Confirm with
 `/usr/bin/log show --last 2h --style compact --predicate 'process == "launchservicesd" AND eventMessage CONTAINS "cirruslabs.tart"'`:

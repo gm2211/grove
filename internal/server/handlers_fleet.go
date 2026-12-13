@@ -207,11 +207,23 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	if resp.Problems == nil {
 		resp.Problems = []fleet.Problem{}
 	}
+	online := map[string]bool{}
+	for _, wrk := range workers {
+		online[wrk.Name] = !wrk.Offline
+	}
 	for i := range resp.Problems {
 		p := &resp.Problems[i]
 		if p.Kind == fleet.ProblemNotJoined {
 			if why := s.fleetReconcile.notJoinedReason(p.VM); why != "" {
 				p.Detail += "; " + why
+				p.Reason = why
+			}
+			if online[p.Worker] {
+				ver := ""
+				if g := s.workerGroves.status(p.Worker); g != nil {
+					ver = g.Version
+				}
+				p.Grove, p.Fix = ver, fleet.NotJoinedFix(ver)
 			}
 		}
 		if g := s.workerGroves.status(p.Worker); g != nil && p.Worker != "" && g.Account != "" {

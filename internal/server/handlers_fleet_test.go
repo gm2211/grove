@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
 )
@@ -172,5 +173,46 @@ func TestHandleFleet_StripsVMScripts(t *testing.T) {
 	}
 	if len(oc.vms[0].StartupScript) == 0 {
 		t.Error("handler mutated the orchard VM it was handed")
+	}
+}
+
+func TestHandleFleet_NotJoinedCarriesGroveFixAndReason(t *testing.T) {
+	started := time.Now().Add(-39 * time.Hour)
+	oc := &fakeOrchard{
+		workers: []orchard.Worker{{Name: "old-mac"}, {Name: "new-mac"}, {Name: "off-mac", Offline: true}},
+		vms: []orchard.VM{
+			{Name: "linux-old-mac-0", Worker: "old-mac", Status: "running", StartedAt: started},
+			{Name: "linux-new-mac-0", Worker: "new-mac", Status: "running", StartedAt: started},
+			{Name: "linux-off-mac-0", Worker: "off-mac", Status: "running", StartedAt: started},
+		},
+	}
+	srv := newTestServer(oc, &fakeNomad{}, nil, Options{})
+	srv.fleetReconcile.SetNotJoinedReasons(map[string]string{"linux-old-mac-0": "dial tcp 100.101.229.60:4647: i/o timeout"})
+	srv.workerGroves.observe("new-mac", GroveReport{Version: "0.1.91"})
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/fleet", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp FleetResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	byVM := map[string]fleet.Problem{}
+	for _, p := range resp.Problems {
+		byVM[p.VM] = p
+	}
+	old := byVM["linux-old-mac-0"]
+	if old.Kind != fleet.ProblemNotJoined || old.Grove != "" || old.Fix != "brew upgrade gm2211/grove/grove && grove install --role worker" ||
+		old.Reason != "dial tcp 100.101.229.60:4647: i/o timeout" || !strings.Contains(old.Detail, old.Reason) {
+		t.Errorf("old worker: %+v", old)
+	}
+	cur := byVM["linux-new-mac-0"]
+	if cur.Grove != "0.1.91" || cur.Fix != "grove doctor --fix" || cur.Reason != "" {
+		t.Errorf("current worker: %+v", cur)
+	}
+	if off := byVM["linux-off-mac-0"]; off.Fix != "" || off.Grove != "" {
+		t.Errorf("offline worker must carry no fix: %+v", off)
 	}
 }
