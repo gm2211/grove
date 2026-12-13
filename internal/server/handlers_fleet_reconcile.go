@@ -26,6 +26,29 @@ type FleetReconcileStatus struct {
 	// notJoined is why each VM may sit outside Nomad, as the last enrolment saw it
 	// (fleet.EnrolState.NotJoinedReasons).
 	notJoined map[string]string
+	// notJoinedByWorker is each worker's own not-joined VMs, for its broker poll's answer.
+	notJoinedByWorker map[string][]fleet.Problem
+}
+
+// SetNotJoinedByWorker records, after each tick, the not-joined problems per worker name; the
+// broker poll hands a worker only its own.
+func (s *FleetReconcileStatus) SetNotJoinedByWorker(by map[string][]fleet.Problem) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notJoinedByWorker = by
+}
+
+// NotJoinedFor returns a copy of worker's not-joined problems.
+func (s *FleetReconcileStatus) NotJoinedFor(worker string) []fleet.Problem {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]fleet.Problem(nil), s.notJoinedByWorker[worker]...)
 }
 
 // SetNotJoinedReasons records, after each enrolment, why each VM may sit outside Nomad; the

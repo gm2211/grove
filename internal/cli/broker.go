@@ -154,6 +154,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 		return errors.New("no control plane to sync with: pass --server, or set server.url in the grove config")
 	}
 
+	brokerNotJoinedPath = install.NotJoinedPath(install.Options{})
 	store := broker.NewStore(0)
 	unlocks := newKeychainHandoff()
 	selfUpdate := newSelfUpdateState()
@@ -219,6 +220,10 @@ func brokerSources(r broker.Runner) *broker.TartSources {
 	return s
 }
 
+// brokerNotJoinedPath is where brokerFetch writes the control plane's not-joined report for
+// `grove doctor`; "" (tests) writes nothing.
+var brokerNotJoinedPath string
+
 // brokerFetch pulls this worker's entries from serverURL with the broker credential token
 // returns. It reads the credential on first use and keeps it once found: until `grove setup` has
 // stored one, every sync fails (and says why) but the broker keeps serving, so job VMs still get
@@ -260,6 +265,11 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		resp, err := c.BrokerSyncReports(ctx, caMade, report, tsReport)
 		if err != nil {
 			return nil, err
+		}
+		if brokerNotJoinedPath != "" {
+			if err := install.WriteNotJoinedReport(brokerNotJoinedPath, resp.NotJoined, time.Now()); err != nil {
+				slog.Debug("broker: cannot write the not-joined report", "err", err)
+			}
 		}
 		if resp.KeychainUnlock != "" && unlock != nil {
 			unlock(resp.KeychainUnlock)

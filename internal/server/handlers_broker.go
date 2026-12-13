@@ -35,6 +35,11 @@ type BrokerEntriesResponse struct {
 	// Never for a worker, job, VM, device or operator identity.
 	GPUNode   *GPUNodeStatus      `json:"gpuNode,omitempty"`
 	NomadNode *fleet.NodeIdentity `json:"nomadNode,omitempty"`
+	// NotJoined is this worker's own VMs that have run for fleet.NotJoinedAfter with no ready
+	// Nomad node: names, times and the last Nomad error, never a credential. Only a bound worker
+	// credential gets it, and only its own worker's (spec S5: no new route); `grove doctor` on the
+	// worker reads it from not-joined.json.
+	NotJoined []fleet.Problem `json:"notJoined,omitempty"`
 }
 
 // VMImagePullLogin is the registry login a worker's Orchard worker hands Tart to pull its pools' VM
@@ -121,6 +126,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	s.observeBrokerCA(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
+	resp.NotJoined = s.notJoinedFor(p.Name)
 	if pw, ok := s.keychainUnlocks.take(p.Name); ok {
 		resp.KeychainUnlock = pw
 		s.log.Info("keychain unlock collected by the worker's broker", "worker", p.Name)
@@ -227,4 +233,18 @@ func (s *Server) brokerPeerAllowed(r *http.Request, p Principal) bool {
 		return false
 	}
 	return true
+}
+
+// notJoinedFor is worker's not-joined VMs with the grove version it reports and the fix, as
+// /fleet words them.
+func (s *Server) notJoinedFor(worker string) []fleet.Problem {
+	problems := s.fleetReconcile.NotJoinedFor(worker)
+	ver := ""
+	if g := s.workerGroves.status(worker); g != nil {
+		ver = g.Version
+	}
+	for i := range problems {
+		problems[i].Grove, problems[i].Fix = ver, fleet.NotJoinedFix(ver)
+	}
+	return problems
 }

@@ -1587,6 +1587,12 @@ its worker user. A grove that reports a version (0.1.76 or newer) fixes itself w
 version isn't known (`grove doctor` or `grove status` can't reach the grove API) the line says
 so and offers both.
 
+`grove doctor` on the worker Mac itself reports it too (`vms-joined`): the control plane hands each
+worker's broker its own not-joined VMs on the broker's poll, and the broker writes them, with the
+time of the report, to `~/.config/grove/not-joined.json` (names, times and Nomad's error, no
+credential). Doctor reads that file; a report older than 10 minutes is flagged as stale, and an
+empty one means this Mac's VMs have joined.
+
 **Tart flashes in the Dock on a worker Mac.** Something ran Homebrew's `tart` instead of the
 Grove Tart copy (which is a background app). Confirm with
 `/usr/bin/log show --last 2h --style compact --predicate 'process == "launchservicesd" AND eventMessage CONTAINS "cirruslabs.tart"'`:

@@ -112,3 +112,20 @@ func notJoinedFor(d time.Duration) string {
 	}
 	return offlineFor(d)
 }
+
+// NotJoinedProblemsByWorker keeps the not-joined problems of problems, keyed by worker, each with
+// the last Nomad error reasons holds for its VM. It is what the control plane hands each worker's
+// broker poll: VM names, times and error text, never a credential.
+func NotJoinedProblemsByWorker(problems []Problem, reasons map[string]string) map[string][]Problem {
+	out := map[string][]Problem{}
+	for _, p := range problems {
+		if p.Kind != ProblemNotJoined || p.Worker == "" {
+			continue
+		}
+		if why := reasons[p.VM]; why != "" {
+			p.Reason = why
+		}
+		out[p.Worker] = append(out[p.Worker], p)
+	}
+	return out
+}
