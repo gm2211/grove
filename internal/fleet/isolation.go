@@ -457,3 +457,14 @@ grove_priv /bin/sh -s <<'GROVE_PF_LOADER_NOW'
 @PF_LOADER@
 GROVE_PF_LOADER_NOW
 `
+
+// GPUNodeEgressFence is the egress fence script a GPU node (internal/install gpunode.go) installs
+// at /usr/local/sbin/grove-egress-fence and runs before every Docker start: a Linux VM's fence
+// with no broker exception, since a GPU node runs no broker.
+func GPUNodeEgressFence() string {
+	return strings.NewReplacer(
+		"Installed by grove's fleet startup script for pools with network: isolated, and re-run before\n# every Docker start",
+		"Installed by grove gpu-node install, and re-run before\n# every Docker start",
+		"@BROKER_EXCEPTION@\n", "",
+	).Replace(egressFenceTemplate)
+}

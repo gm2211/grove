@@ -13,6 +13,7 @@ job: gpu {backend, minMemoryGiB, prefer}  ──►  control plane ranks the GPU
 | Machine | How | Labels / meta |
 |---|---|---|
 | Apple silicon Mac (worker) | the worker wrapper reads `sysctl hw.memsize`, `machdep.cpu.brand_string` and the GPU core count from `ioreg` at every start | Orchard worker labels `gpu=metal`, `gpu-memory-mib` (the whole unified memory), `gpu-model` (e.g. `apple-m5-max`), `gpu-cores` |
+| GPU node (Windows/WSL2 or Linux, NVIDIA) | `grove gpu-node run` reads `nvidia-smi` every 30 s and sends it on its broker poll (`Grove-Gpu` header) | backend `cuda`, model, dedicated memory, compute capability, count; the control plane re-derives every field (`server.ParseGPUReport`) |
 
 (`internal/compute` holds the label names and the parser; a label that doesn't parse is dropped,
 never guessed.)
@@ -64,6 +65,79 @@ doesn't do that.
 **Usable memory.** On Apple silicon the GPU shares the machine's memory. macOS lets the GPU wire
 about three quarters of RAM by default, so a metal offer's `usableMemoryMiB` is 3/4 of the pool
 VM's memory (capped at the Mac's). `minMemoryGiB` is checked against that number.
+
+**NVIDIA GPU (`cuda`).** A cuda pool is a pool of GPU nodes, not of VMs: no image, no sizes, no
+`perWorker`. Each approved GPU node runs its own Nomad client in that pool's node pool, and each
+job gets one whole GPU (`device "nvidia/gpu"`) and the `nvidia` Docker runtime:
+
+```yaml
+pools:
+  - name: cuda
+    gpu: {backend: cuda}
+    jobCPU: 8000
+    jobMemory: 24576
+    environments:               # optional: digest-pinned CUDA images a job may pick
+      allow: [ghcr.io/acme/]   # (bash, coreutils and jq, like any environment image)
+```
+
+Without an environment a job runs in grove's runner image (Ubuntu with python3 and pip); the
+NVIDIA runtime adds the driver's `nvidia-smi` and `libcuda` to it, so `pip install torch` and go.
+A GPU node gets no registry login, so its images must be public.
+
+## Windows and Linux GPU nodes
+
+```
+Windows PC ──────────────────────────────────────────────┐
+│  NVIDIA driver (Windows)     Tailscale (Windows)        │
+│  WSL2 distro "grove" (mirrored networking, no drives,   │
+│  no Windows interop) ── root:                           │
+│    grove gpu-node run ── broker poll ──► control plane  │  GPU report in, Nomad identity out
+│    nomad client (mTLS, intro token) ──► Nomad servers   │  node pool "cuda"
+│    docker + nvidia runtime + DOCKER-USER fence           │
+│      └─ job container ── one GPU                         │
+└──────────────────────────────────────────────────────────┘
+```
+
+**Set up (Windows).** From PowerShell opened as administrator, one line:
+
+```powershell
+irm https://raw.githubusercontent.com/gm2211/grove/main/scripts/install-windows.ps1 | iex
+```
+
+then press **Approve** on the grove Map (the request says "GPU node"). The script checks the
+NVIDIA driver and Tailscale, installs WSL if needed (one reboot; it carries on when you log back
+in), imports Ubuntu 24.04 (checked against Canonical's SHA256SUMS) as the distro `grove`, finds
+the control plane on the tailnet, and runs `grove gpu-node setup` inside it. That installs Docker,
+the NVIDIA container toolkit (its apt key checked by fingerprint), Nomad 2.0.7 and
+nomad-device-nvidia 1.1.0 (both by pinned SHA-256), the Linux VMs' egress fence, and two systemd
+units, then asks to join. Needs Windows 11 22H2 or later (WSL's mirrored networking, which lets
+the distro use the PC's Tailscale) and an NVIDIA driver. On Linux, `grove gpu-node setup --server
+http://<control plane>:6130` as root does the same.
+
+**Keeping it running.** A scheduled task starts the distro when you log in and keeps it up. It
+stores no password, so after a reboot the node stays offline until you log in. Logging in is the
+only way to bring it back that keeps your password out of storage. The script also turns off sleep
+on AC power.
+
+**How it joins.** The join request carries `gpuNode: true`. Approval issues a broker-scoped
+credential bound to the PC's tailnet address and node, with the role `gpu-node`. Over that
+credential's broker poll (`GET /broker/entries`, no new route) the node reports its GPU and, with
+`?nomadNode=1`, collects its Nomad identity: grove's CA, a one-day client certificate of its own,
+the control plane's Nomad RPC address and, until it has registered, an introduction token bound to
+its name and the cuda node pool. It asks again at half-life. The node checks the identity before
+writing it (`gpunode.Validate`: plain names, an `ip:4647` server, a key that matches a certificate
+that chains to the CA). A GPU node's poll never carries job entries, a keychain password or a
+registry login. The roll call keeps one Nomad node per approved name, in the cuda node pool only,
+and drains anything else. The emergency cutoff revokes the credential and drains the node.
+
+**What a job can reach.** Jobs are containers (docker is the only driver; raw_exec is off), with
+no volumes and no privileged mode, behind the same DOCKER-USER fence as a Linux VM: the internet,
+not the LAN, the tailnet or Windows. The distro mounts no Windows drive and can't start Windows
+programs. A job holds no broker placeholders on a GPU node (the pool runs no broker): `credentials`
+are refused at submit, and private repositories are not cloned there.
+
+**Remove.** Run the line again with `$GroveUninstall = $true;` in front. Then revoke the node's
+credential on the Map.
 
 ## Asking for a GPU
 

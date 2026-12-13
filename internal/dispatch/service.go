@@ -620,6 +620,9 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 	if len(req.Credentials) > 0 && s.pools[req.Pool].Isolated {
 		return nil, false, fmt.Errorf("dispatch: pool %s is sealed and its jobs can't reach the credential broker; send credentials only to a shared pool", req.Pool)
 	}
+	if len(req.Credentials) > 0 && s.pools[req.Pool].NoBroker {
+		return nil, false, fmt.Errorf("dispatch: pool %s is a GPU node pool, which runs no credential broker; send credentials only to a VM pool", req.Pool)
+	}
 	placeholders, err := mintPlaceholders(req.Credentials)
 	if err != nil {
 		return nil, false, err
@@ -824,6 +827,11 @@ func withoutCaller(req JobRequest) JobRequest {
 // value instead (see nomad/jobs/*.nomad.hcl).
 func (s *service) repoCredential(req JobRequest) (string, bool) {
 	if s.opts.RepoAuth == nil || req.Repo == "" {
+		return "", false
+	}
+	if s.pools[req.Pool].NoBroker {
+		// A GPU node runs no credential broker, and the token itself never goes to a machine's
+		// jobs on a shared pool: such a job clones public repositories only.
 		return "", false
 	}
 	if req.Kind != KindBuild && req.Kind != KindAgent {

@@ -125,6 +125,12 @@ func (s *Server) engageCutoff(ctx context.Context, by, reason string, now time.T
 		s.log.Error("cutoff: step failed", "step", step, "err", err)
 	}
 
+	// GPU nodes run a Nomad client of their own with no VM: noted before their credentials are
+	// revoked, so step 5 drains them too.
+	gpuNodes := map[string]bool{}
+	if s.opts.AccessStore != nil {
+		gpuNodes = s.opts.AccessStore.GPUNodeNames()
+	}
 	// Who is a node: every Orchard worker, and every machine a node credential is named after.
 	var workers []string
 	orchardWorkers, err := s.orchard.ListWorkers(ctx)
@@ -231,8 +237,9 @@ func (s *Server) engageCutoff(ctx context.Context, by, reason string, now time.T
 			fail("list Nomad nodes", err)
 		}
 		for _, n := range nodes {
-			// The control plane's own sandbox-host client is not a VM and is not drained.
-			if n.Meta["vm"] == "" && !vmNames[n.Name] {
+			// The control plane's own sandbox-host client is not a VM and is not drained; a GPU
+			// node is drained like a VM.
+			if n.Meta["vm"] == "" && !vmNames[n.Name] && !gpuNodes[n.Name] && n.Meta[GPUNodeMeta] == "" {
 				continue
 			}
 			if err := s.nomad.DrainNode(ctx, n.ID, true, time.Second); err != nil {

@@ -37,6 +37,7 @@ internal/registryauth/        operator-armed registry pull login for Linux pools
 internal/broker/              per-worker credential broker: placeholders in, real tokens out (see below)
 internal/cutoff/              emergency kill switch: the cutoff record and the reconciler's gate (see below)
 internal/compute/             GPU shape: what a worker advertises (labels), what a job asks (JobRequest.GPU), ranking offers (docs/GPU.md)
+internal/gpunode/             a GPU node's own side (WSL2/Linux + NVIDIA): nvidia-smi report, Nomad identity checks and files (see below)
 internal/health/              rebuilds VMs / pauses Macs that keep losing sealed-pool jobs
 internal/mcp/                 MCP server (stdio)
 internal/tui/                 terminal look (lipgloss): tables, status colors, marks; prompts (huh: Confirm/Select/Input/Secret); plain off a TTY or with NO_COLOR
@@ -250,6 +251,31 @@ register on a certificate alone, and keep `internal/install/nomadtls_integration
 Nomad, run in CI) proving that a client with no TLS, another CA's certificate, no introduction
 token, or a token for another node pool is refused, and that a renewed certificate is what a
 reloaded client handshakes with. Details: docs/OPERATIONS.md "Nomad mutual TLS and client introduction".
+
+## GPU nodes — keep it that way
+
+A cuda pool (`gpu: {backend: cuda}`) has no VMs: approved GPU nodes (a WSL2 distro on a Windows PC
+from `scripts/install-windows.ps1`, or any Linux box, `grove gpu-node setup`) run their own Nomad
+client in its node pool. The join (`gpuNode: true`) issues a bound broker credential of role
+`gpu-node` (`AccessStore.IssueJoinedBoundRole`); its poll of `GET /broker/entries` (spec S5, no new
+route) carries the GPU report in and the Nomad identity out (`?nomadNode=1`,
+`fleet.GPUNodeEnroller`: a one-day certificate, an introduction token only while unregistered).
+
+- A GPU node's poll never gets job entries, a keychain password or a registry login
+  (`handleBrokerEntries` answers it first). A cuda pool is `NoBroker`: `credentials` are refused
+  at submit and no clone token is handed out. Never mint a broker entry for it.
+- The node writes only what `gpunode.Validate` accepts (plain names, `ip:4647` servers, a key
+  matching a certificate that chains to the CA), never through a symlink, 0600 in a 0700 dir.
+  Nomad there has `tls` on RPC and HTTP with `verify_https_client` (WSL shares 127.0.0.1 with
+  Windows), docker as the only driver (no raw_exec), no volumes or privileged, runtimes runc and
+  nvidia only, and the Linux VMs' DOCKER-USER fence. The unit starts only once grove-node.hcl
+  exists, so Nomad never runs without TLS.
+- The roll call (`Options.GPUNodes`) keeps one node per approved name in the cuda node pool and
+  drains the rest; the cutoff drains every node with `grove_gpu_node` meta or an approved name.
+  `spec/quint/enrol.qnt` `noAttackerInGPUPool` models it.
+- The Windows keep-alive is a logon scheduled task: never a stored password or auto-login.
+  Every download is pinned (Ubuntu rootfs by SHA256SUMS, Nomad and the plugin by SHA-256, the
+  NVIDIA apt key by fingerprint).
 
 ## macOS guest admin password
 

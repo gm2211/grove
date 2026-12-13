@@ -43,6 +43,10 @@ type joinRequest struct {
 	// credential. The control plane's own worker joins this way (`grove install --role worker`
 	// there), since it registers with Orchard without a join.
 	BrokerOnly bool
+	// GPUNode asks to join as a GPU node (a Windows/WSL2 or Linux machine with an NVIDIA card that
+	// runs its own Nomad client): a broker credential alone, like BrokerOnly, marked RoleGPUNode,
+	// which is what lets it fetch a Nomad identity for the fleet's GPU node pool.
+	GPUNode bool
 }
 
 type joinStore struct {
@@ -82,6 +86,7 @@ func (s *Server) handleCreateJoinRequest(w http.ResponseWriter, r *http.Request)
 		Name       string `json:"name"`
 		TailnetIP  string `json:"tailnetIp"`
 		BrokerOnly bool   `json:"brokerOnly"`
+		GPUNode    bool   `json:"gpuNode"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJoinRequestBody)).Decode(&in); err != nil || strings.TrimSpace(in.Name) == "" {
 		http.Error(w, "worker name is required", http.StatusBadRequest)
@@ -120,7 +125,7 @@ func (s *Server) handleCreateJoinRequest(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	code := strings.ToUpper(codeRaw[:8])
-	jr := &joinRequest{ID: id, Secret: secret, Code: code, Name: strings.TrimSpace(in.Name), TailnetIP: source, BrokerOnly: in.BrokerOnly, ExpiresAt: time.Now().Add(joinTTL)}
+	jr := &joinRequest{ID: id, Secret: secret, Code: code, Name: strings.TrimSpace(in.Name), TailnetIP: source, BrokerOnly: in.BrokerOnly || in.GPUNode, GPUNode: in.GPUNode, ExpiresAt: time.Now().Add(joinTTL)}
 	s.joins.mu.Lock()
 	fromSource := 0
 	for existingID, existing := range s.joins.byID {
@@ -151,6 +156,9 @@ func (s *Server) handleCreateJoinRequest(w http.ResponseWriter, r *http.Request)
 		// Echoed so the asker can tell a control plane that understood it from an older one that
 		// would run a full join.
 		out["brokerOnly"] = true
+	}
+	if jr.GPUNode {
+		out["gpuNode"] = true
 	}
 	s.writeJSON(w, http.StatusCreated, out)
 }
@@ -357,7 +365,7 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.joins.mu.Lock()
-	name, source, brokerOnly := jr.Name, jr.TailnetIP, jr.BrokerOnly
+	name, source, brokerOnly, gpuNode := jr.Name, jr.TailnetIP, jr.BrokerOnly, jr.GPUNode
 	s.joins.mu.Unlock()
 	if s.opts.IssueWorkerBootstrap == nil && !brokerOnly {
 		http.Error(w, "control plane is missing worker enrollment credentials; rerun `grove install --role control-plane`", http.StatusServiceUnavailable)
@@ -433,7 +441,11 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 			_ = s.opts.AccessStore.Revoke(principal.ID)
 		}
 	}
-	brokerToken, brokerPrincipal, err := s.opts.AccessStore.IssueJoinedBound(jr.Name, []string{ScopeBroker}, bind)
+	role := ""
+	if gpuNode {
+		role = RoleGPUNode
+	}
+	brokerToken, brokerPrincipal, err := s.opts.AccessStore.IssueJoinedBoundRole(jr.Name, []string{ScopeBroker}, bind, role)
 	if err != nil {
 		revokeClient()
 		s.joins.mu.Lock()
@@ -465,7 +477,7 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 	// Only here does a worker an emergency cutoff severed come back: a fresh `grove setup` on the
 	// machine, approved by the operator.
 	s.restoreAfterCutoff(r.Context(), name)
-	s.log.Info("join: approved; broker credential bound to the joining machine", "name", name, "ip", bind.IP, "node", bind.Node, "nodeName", nodeName, "brokerOnly", brokerOnly, "by", principalFromContext(r.Context()).ID)
+	s.log.Info("join: approved; broker credential bound to the joining machine", "name", name, "ip", bind.IP, "node", bind.Node, "nodeName", nodeName, "brokerOnly", brokerOnly, "gpuNode", gpuNode, "by", principalFromContext(r.Context()).ID)
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "approved", "name": jr.Name})
 }
 
@@ -483,6 +495,8 @@ type pendingJoin struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// BrokerOnly marks a request for a broker credential alone (the control plane's own worker).
 	BrokerOnly bool `json:"brokerOnly,omitempty"`
+	// GPUNode marks a request from a machine joining as a GPU node.
+	GPUNode bool `json:"gpuNode,omitempty"`
 	// ReplacesWorker says approving needs `grove join approve CODE --replace`, and ReplaceReason
 	// why: "other-machine" (a worker by this name exists and its broker credential is not bound to
 	// the machine asking) or "live-worker" (it is, and that worker's broker is running there).
@@ -506,7 +520,7 @@ func (s *Server) handleListPendingJoins(w http.ResponseWriter, r *http.Request) 
 		if jr.Approved || jr.Approving {
 			continue
 		}
-		out = append(out, pendingJoin{Code: jr.Code, Name: jr.Name, TailnetIP: jr.TailnetIP, ExpiresAt: jr.ExpiresAt.UTC(), BrokerOnly: jr.BrokerOnly})
+		out = append(out, pendingJoin{Code: jr.Code, Name: jr.Name, TailnetIP: jr.TailnetIP, ExpiresAt: jr.ExpiresAt.UTC(), BrokerOnly: jr.BrokerOnly, GPUNode: jr.GPUNode})
 	}
 	s.joins.mu.Unlock()
 	for i := range out {

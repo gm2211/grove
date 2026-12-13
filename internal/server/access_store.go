@@ -118,7 +118,14 @@ type DeviceCredential struct {
 	// issued before the binding existed, which keep working from any address.
 	BoundIP   string `json:"boundIp,omitempty"`
 	BoundNode string `json:"boundNode,omitempty"`
+	// Role is RoleGPUNode on the broker credential of a machine an operator approved as a GPU node
+	// (a join request with gpuNode), empty otherwise. Only such a credential is handed a Nomad
+	// client identity for a GPU node pool (handlers_gpunode.go).
+	Role string `json:"role,omitempty"`
 }
+
+// RoleGPUNode is DeviceCredential.Role for an approved GPU node's broker credential.
+const RoleGPUNode = "gpu-node"
 
 // Binding is the machine a join-issued broker credential may be presented from.
 type Binding struct {
@@ -249,10 +256,41 @@ func (s *AccessStore) IssueJoined(name string, scopes []string) (string, Princip
 // that joined (see Binding). It is the only way a broker credential is issued, and join approval
 // its only caller.
 func (s *AccessStore) IssueJoinedBound(name string, scopes []string, bind Binding) (string, Principal, error) {
+	return s.IssueJoinedBoundRole(name, scopes, bind, "")
+}
+
+// IssueJoinedBoundRole is IssueJoinedBound with a Role recorded on the credential (RoleGPUNode).
+func (s *AccessStore) IssueJoinedBoundRole(name string, scopes []string, bind Binding, role string) (string, Principal, error) {
 	if bind.IP == "" {
 		return "", Principal{}, errors.New("a bound credential needs the joining machine's address")
 	}
-	return s.issue(name, scopes, SourceJoin, 0, bind)
+	return s.issueRole(name, scopes, SourceJoin, 0, bind, role)
+}
+
+// Role returns the Role of credential id, "" for an unknown one.
+func (s *AccessStore) Role(id string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.credentials[id].Role
+}
+
+// GPUNodeNames returns the names of every machine with a live (not revoked, not expired), bound
+// broker credential of RoleGPUNode: the machines an operator approved as GPU nodes.
+func (s *AccessStore) GPUNodeNames() map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := time.Now()
+	out := map[string]bool{}
+	for _, record := range s.credentials {
+		if record.Role != RoleGPUNode || record.RevokedAt != nil || record.BoundIP == "" || !slices.Contains(record.Scopes, ScopeBroker) {
+			continue
+		}
+		if record.ExpiresAt != nil && !now.Before(*record.ExpiresAt) {
+			continue
+		}
+		out[record.Name] = true
+	}
+	return out
 }
 
 // Binding returns the machine credential id is bound to. ok is false for an unknown id; a
@@ -308,6 +346,10 @@ func (s *AccessStore) IsBrokerMachine(ip, node string) bool {
 }
 
 func (s *AccessStore) issue(name string, scopes []string, source string, ttl time.Duration, bind Binding) (string, Principal, error) {
+	return s.issueRole(name, scopes, source, ttl, bind, "")
+}
+
+func (s *AccessStore) issueRole(name string, scopes []string, source string, ttl time.Duration, bind Binding, role string) (string, Principal, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", Principal{}, errors.New("device name is required")
@@ -335,6 +377,7 @@ func (s *AccessStore) issue(name string, scopes []string, source string, ttl tim
 			CreatedAt: time.Now().UTC(),
 			BoundIP:   bind.IP,
 			BoundNode: bind.Node,
+			Role:      role,
 		},
 		TokenHash: hashToken(token),
 	}

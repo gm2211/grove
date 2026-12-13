@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/broker"
+	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/gitauth"
 	"github.com/gm2211/grove/internal/registryauth"
@@ -149,6 +150,28 @@ func (c *Client) BrokerSyncReports(ctx context.Context, caMade time.Time, report
 		tailscale.SetHeaders(header)
 	}
 	if err := c.doJSONHeader(ctx, http.MethodGet, "/broker/entries", header, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GPUNodePoll is an approved GPU node's broker poll: it reports the node's GPU
+// (server.GPUReportHeader) and grove (GroveReport), and with wantIdentity asks for its Nomad
+// identity (?nomadNode=1). Nil reports send nothing.
+func (c *Client) GPUNodePoll(ctx context.Context, gpu *compute.GPU, report *server.GroveReport, wantIdentity bool) (*server.BrokerEntriesResponse, error) {
+	var out server.BrokerEntriesResponse
+	header := http.Header{}
+	if gpu != nil {
+		server.SetGPUReport(header, *gpu)
+	}
+	if report != nil {
+		report.SetHeaders(header)
+	}
+	path := "/broker/entries"
+	if wantIdentity {
+		path += "?nomadNode=1"
+	}
+	if err := c.doJSONHeader(ctx, http.MethodGet, path, header, nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
