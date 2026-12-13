@@ -374,6 +374,8 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
   the advertised ones, so the address alone can't point it at the relay). It reaches nothing a VM
   can't reach directly through the host firewall's Nomad pass; keep it that narrow.
 
+- The broker poll's answer also carries this worker's own not-joined VMs (`BrokerEntriesResponse.NotJoined`: names, times, the last Nomad error, never a credential; only to a bound credential, only that worker's), which the broker writes to `not-joined.json` beside `registry-source` for `grove doctor`'s `vms-joined` check (spec S5: no new route).
+
 `internal/broker/proxy_test.go` drives the whole path end to end; keep its refusal cases passing.
 
 ## The worker Mac's VM firewall

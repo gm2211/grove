@@ -137,6 +137,9 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 		results = append(results, checkWorkerShape(ctx, opts, cfg))
 		results = append(results, checkHeadlessTart(ctx, r, opts))
 		results = append(results, checkBroker(ctx, r, opts))
+		if cfg == nil || cfg.Server.Listen == "" { // the control plane's own vms-joined covers its Mac
+			results = append(results, checkWorkerVMsJoined(NotJoinedPath(opts), time.Now()))
+		}
 		if opts.Rootless && !rootlessFirewallWanted(opts) {
 			results = append(results, checkRootlessFirewall())
 		} else {

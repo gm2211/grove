@@ -319,6 +319,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.registry = registryStore
 		loop.brokerCAs = brokerCAs
 		loop.gpuNodes = srv.GPUNodePool
+		loop.nomadNodes = nc
 		// Image names and Orchard's messages only; without it the pool just isn't kept on its last
 		// good image, so a broken file must not stop serve.
 		if holds, err := fleet.OpenImageHolds(filepath.Join(filepath.Dir(cfgPath), "images.json")); err != nil {
@@ -478,11 +479,33 @@ type fleetReconcileLoop struct {
 	// (shared with the HTTP server), so VMs that booted trusting an older one are rebuilt.
 	brokerCAs *fleet.BrokerCAs
 
+	// nomadNodes lists Nomad's nodes, to tell each worker which of its VMs never joined; nil
+	// skips that.
+	nomadNodes nomad.Client
+
 	// jobs, vmLoads and tracker feed elastic pools' autoscaling (see fleet.JobLoad); nil leaves
 	// elastic pools at their current size.
 	jobs    dispatch.Service
 	vmLoads nomad.NodeLoads
 	tracker *fleet.LoadTracker
+}
+
+// notJoinedByWorker is each worker's own VMs that have run for fleet.NotJoinedAfter with no ready
+// Nomad node, for its broker poll's answer. It returns nil when a listing failed (the last answer
+// stands) and an empty map when nothing is stuck (every worker's report clears).
+func (l *fleetReconcileLoop) notJoinedByWorker(ctx context.Context, reasons map[string]string, now time.Time) map[string][]fleet.Problem {
+	if l.nomadNodes == nil {
+		return nil
+	}
+	vms, err := l.client.ListVMs(ctx)
+	if err != nil {
+		return nil
+	}
+	nodes, err := l.nomadNodes.ListNodes(ctx)
+	if err != nil {
+		return nil
+	}
+	return fleet.NotJoinedProblemsByWorker(fleet.Problems(vms, nodes, now), reasons)
 }
 
 // scaleUpAfter is how long a job must wait unplaced before it counts as demand for more VMs, so
@@ -616,7 +639,11 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 	} else {
 		l.warnedEnrol.clear()
 	}
-	l.status.SetNotJoinedReasons(l.enrolment.NotJoinedReasons())
+	reasons := l.enrolment.NotJoinedReasons()
+	l.status.SetNotJoinedReasons(reasons)
+	if by := l.notJoinedByWorker(ctx, reasons, time.Now()); by != nil {
+		l.status.SetNotJoinedByWorker(by)
+	}
 	for _, name := range l.enrolment.Enrolled {
 		slog.Info("serve: fleet reconciler: enrolled VM into Nomad", "vm", name)
 	}
