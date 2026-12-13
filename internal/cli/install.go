@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/install"
 )
 
@@ -202,8 +204,23 @@ func applyInstall(cmd *cobra.Command, opts install.Options, dryRun, yes, noSudo 
 			return outcome, fmt.Errorf("install: %w", err)
 		}
 	}
+	if opts.Role == install.RoleControlPlane && !dryRun && outcome != install.RootPrinted {
+		if err := verifyControlPlaneNomad(cmd.Context(), out); err != nil {
+			return outcome, fmt.Errorf("the control plane installed but isn't healthy yet: %w", err)
+		}
+	}
 	fmt.Fprintln(out, "\nrun `grove doctor` to verify.")
 	return outcome, nil
+}
+
+// verifyControlPlaneNomad waits for this control plane's Nomad, grove-server and sandbox host;
+// a seam for tests.
+var verifyControlPlaneNomad = func(ctx context.Context, out io.Writer) error {
+	cfg, _, err := config.Load()
+	if err != nil {
+		return err
+	}
+	return install.VerifyControlPlaneNomad(ctx, cfg, out)
 }
 
 // driveInstall runs plan, then the privileged steps it left, and (when those ran through an admin

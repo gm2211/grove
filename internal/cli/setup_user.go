@@ -185,7 +185,7 @@ func repairForUser(cmd *cobra.Command, r install.Runner, t *workerTarget, inst i
 		return fmt.Errorf("%s's worker is set up but not running (what launchd and its log say is above); `grove setup --user %s --rejoin` starts over with a fresh join", t.User, t.User)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Worker for %s checked and running. `sudo -u %s -H grove doctor` shows its health.\n", t.User, t.User)
-	return nil
+	return setupVerifyNomad(cmd.Context(), r, cmd.OutOrStdout(), t.User, t.GroveBin)
 }
 
 func orUnknown(s string) string {

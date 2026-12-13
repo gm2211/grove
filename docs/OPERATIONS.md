@@ -1587,6 +1587,18 @@ its worker user. A grove that reports a version (0.1.76 or newer) fixes itself w
 version isn't known (`grove doctor` or `grove status` can't reach the grove API) the line says
 so and offers both.
 
+`grove doctor --fix` on that Mac repairs it (`vms-joined` is an automatic fix now), one printed
+line per step: it checks the broker is up, that GET `/nomad-relay` on the VM bridge answers
+`grove-nomad-relay/1` (restarting the broker once if not, and naming the grove version if it still
+doesn't), that this Mac can itself open a TCP connection to the control plane's Nomad RPC address
+(if not, the relay can't help and it says so), and then waits for a fresh report from the control
+plane. If VMs are still outside Nomad it asks the control plane, through the broker's next poll,
+to rebuild them: once each, only while idle, at most one request per Mac per 10 minutes. It then
+waits up to 10 minutes for every VM to be a ready Nomad node and fails naming the VMs otherwise.
+The relay covers Linux guests; a macOS guest that never joins is only rebuilt, not relayed.
+`grove worker verify [--timeout 20m]` runs the same wait (and the same repair, once) and exits
+non-zero when VMs are still not nodes at the timeout; `grove setup` runs it at the end.
+
 `grove doctor` on the worker Mac itself reports it too (`vms-joined`): the control plane hands each
 worker's broker its own not-joined VMs on the broker's poll, and the broker writes them, with the
 time of the report, to `~/.config/grove/not-joined.json` (names, times and Nomad's error, no

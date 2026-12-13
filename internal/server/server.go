@@ -64,6 +64,9 @@ type Options struct {
 	// made the CA it serves, for the fleet reconciler to rebuild VMs that trust an older one. Nil
 	// ignores the header.
 	BrokerCAs *fleet.BrokerCAs
+	// Rejoins records a worker's request (WorkerRequestHeader) to have its not-joined VMs rebuilt,
+	// for the fleet reconciler to act on. Nil answers every request as not accepted.
+	Rejoins *fleet.RejoinRequests
 	// Pauses records why each worker is paused (snooze, operator, health). Nil disables
 	// snoozing (POST /workers/{name}/snooze answers 503) and leaves pause/resume as plain Orchard
 	// calls. `grove serve` hands the same store to the expiry loop and the health monitor.
@@ -116,6 +119,8 @@ type Server struct {
 	workerTailscales *workerTailscales
 	// brokerPolls is when each worker's bound broker credential last polled (joinReplaces).
 	brokerPolls *brokerPolls
+	// rejoinAnswers keeps each worker's last few answered rejoin request ids.
+	rejoinAnswers *rejoinAnswers
 	// gpuReports is what each GPU node last said about its GPU (handlers_gpunode.go). Memory only.
 	gpuReports *gpuReports
 	// live is every authenticated request in flight, for an emergency cutoff to end (live.go).
@@ -179,6 +184,7 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.C
 		workerGroves:     &workerGroves{},
 		workerTailscales: &workerTailscales{},
 		brokerPolls:      &brokerPolls{},
+		rejoinAnswers:    &rejoinAnswers{},
 	}
 	s.token.Store(&opts.Token)
 	s.handler = s.routes()

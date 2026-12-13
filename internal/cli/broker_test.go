@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/server"
 )
 
@@ -102,5 +104,85 @@ func TestBrokerSourcesRunOnlyTheGroveTart(t *testing.T) {
 		if !strings.HasPrefix(c, shim+" ") {
 			t.Errorf("ran %q, want only %s", c, shim)
 		}
+	}
+}
+
+// A request `grove doctor --fix` left in the worker request file rides every sync as the
+// Grove-Worker-Request header until the control plane answers with its id; the file is then
+// deleted, and the report keeps the answer and the VMs for the waiter.
+func TestBrokerFetch_SendsTheWorkerRequestUntilAnswered(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	dir := t.TempDir()
+	oldReq, oldRep := brokerRequestPath, brokerNotJoinedPath
+	t.Cleanup(func() { brokerRequestPath, brokerNotJoinedPath = oldReq, oldRep })
+	brokerRequestPath = filepath.Join(dir, "credentials", "worker-request.json")
+	brokerNotJoinedPath = filepath.Join(dir, "not-joined.json")
+	var headers []string
+	answer := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers = append(headers, r.Header.Get(server.WorkerRequestHeader))
+		body := `{"entries":[],"vms":[{"name":"vm-a","status":"running","nodeReady":false}]`
+		if answer {
+			body += `,"rejoin":{"id":"` + id + `","accepted":true,"vms":["vm-a"]}`
+		}
+		w.Write([]byte(body + "}"))
+	}))
+	defer srv.Close()
+	fetch := brokerFetch(srv.URL, time.Time{}, func(context.Context) (string, error) { return "t", nil }, nil, nil, nil)
+	ctx := context.Background()
+	if _, err := fetch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := install.WriteWorkerRequest(brokerRequestPath, install.WorkerRequest{ID: id, Rejoin: true}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // not answered yet: sent again
+		if _, err := fetch(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer = true
+	if _, err := fetch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fetch(ctx); err != nil { // after the file is gone: nothing sent
+		t.Fatal(err)
+	}
+	want := []string{"", "rejoin=" + id, "rejoin=" + id, "rejoin=" + id, ""}
+	if strings.Join(headers, "|") != strings.Join(want, "|") {
+		t.Fatalf("headers = %q, want %q", headers, want)
+	}
+	if _, err := os.Stat(brokerRequestPath); !os.IsNotExist(err) {
+		t.Errorf("the answered request file is still there: %v", err)
+	}
+	data, _ := os.ReadFile(brokerNotJoinedPath)
+	if !strings.Contains(string(data), `"rejoin"`) || !strings.Contains(string(data), "vm-a") {
+		t.Errorf("report lacks the answer or the VMs: %s", data)
+	}
+}
+
+// A request file that is a symlink is not followed.
+func TestBrokerFetch_IgnoresASymlinkedRequestFile(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	dir := t.TempDir()
+	oldReq, oldRep := brokerRequestPath, brokerNotJoinedPath
+	t.Cleanup(func() { brokerRequestPath, brokerNotJoinedPath = oldReq, oldRep })
+	real := filepath.Join(dir, "real.json")
+	os.WriteFile(real, []byte(`{"id":"`+id+`","rejoin":true}`), 0o600)
+	brokerRequestPath = filepath.Join(dir, "worker-request.json")
+	brokerNotJoinedPath = ""
+	os.Symlink(real, brokerRequestPath)
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get(server.WorkerRequestHeader))
+		w.Write([]byte(`{"entries":[]}`))
+	}))
+	defer srv.Close()
+	fetch := brokerFetch(srv.URL, time.Time{}, func(context.Context) (string, error) { return "t", nil }, nil, nil, nil)
+	if _, err := fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "" {
+		t.Fatalf("sent %q for a symlinked request file", got)
 	}
 }

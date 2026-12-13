@@ -229,6 +229,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	// One record of each worker broker's CA, written by its syncs and read by the reconciler.
 	brokerCAs := &fleet.BrokerCAs{}
 	serverOpts.BrokerCAs = brokerCAs
+	rejoins := &fleet.RejoinRequests{}
+	serverOpts.Rejoins = rejoins
 	serverOpts.WorkerVMImages = func(ctx context.Context, worker string) ([]string, error) {
 		spec, err := fleet.Load(cfg.Fleet)
 		if err != nil {
@@ -318,6 +320,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.health = poolHealth
 		loop.registry = registryStore
 		loop.brokerCAs = brokerCAs
+		loop.rejoins = rejoins
 		loop.gpuNodes = srv.GPUNodePool
 		loop.nomadNodes = nc
 		// Image names and Orchard's messages only; without it the pool just isn't kept on its last
@@ -478,6 +481,9 @@ type fleetReconcileLoop struct {
 	// brokerCAs is when each worker's credential broker made its CA, as its syncs report it
 	// (shared with the HTTP server), so VMs that booted trusting an older one are rebuilt.
 	brokerCAs *fleet.BrokerCAs
+	// rejoins is the not-joined VMs each worker asked to have rebuilt (shared with the HTTP
+	// server).
+	rejoins *fleet.RejoinRequests
 
 	// nomadNodes lists Nomad's nodes, to tell each worker which of its VMs never joined; nil
 	// skips that.
@@ -490,22 +496,23 @@ type fleetReconcileLoop struct {
 	tracker *fleet.LoadTracker
 }
 
-// notJoinedByWorker is each worker's own VMs that have run for fleet.NotJoinedAfter with no ready
-// Nomad node, for its broker poll's answer. It returns nil when a listing failed (the last answer
-// stands) and an empty map when nothing is stuck (every worker's report clears).
-func (l *fleetReconcileLoop) notJoinedByWorker(ctx context.Context, reasons map[string]string, now time.Time) map[string][]fleet.Problem {
+// workerListings is, from one listing of Orchard's VMs and Nomad's nodes, each worker's VMs that
+// have run for fleet.NotJoinedAfter with no ready Nomad node (for its broker poll's answer) and
+// each worker's VMs with their Nomad readiness. Both are nil when a listing failed (the last
+// answer stands); not-joined is an empty map when nothing is stuck (every worker's report clears).
+func (l *fleetReconcileLoop) workerListings(ctx context.Context, reasons map[string]string, now time.Time) (map[string][]fleet.Problem, map[string][]fleet.WorkerVM) {
 	if l.nomadNodes == nil {
-		return nil
+		return nil, nil
 	}
 	vms, err := l.client.ListVMs(ctx)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	nodes, err := l.nomadNodes.ListNodes(ctx)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return fleet.NotJoinedProblemsByWorker(fleet.Problems(vms, nodes, now), reasons)
+	return fleet.NotJoinedProblemsByWorker(fleet.Problems(vms, nodes, now), reasons), fleet.WorkerVMsByWorker(vms, nodes, now)
 }
 
 // scaleUpAfter is how long a job must wait unplaced before it counts as demand for more VMs, so
@@ -598,6 +605,7 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 
 	options.Load = l.jobLoad(ctx, time.Now())
 	options.BrokerCAs = l.brokerCAs
+	options.Rejoins = l.rejoins
 	options.GPUNodes = l.gpuNodes
 	if l.registry != nil {
 		options.RegistryPull = l.registry
@@ -641,8 +649,9 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 	}
 	reasons := l.enrolment.NotJoinedReasons()
 	l.status.SetNotJoinedReasons(reasons)
-	if by := l.notJoinedByWorker(ctx, reasons, time.Now()); by != nil {
+	if by, vmsBy := l.workerListings(ctx, reasons, time.Now()); by != nil {
 		l.status.SetNotJoinedByWorker(by)
+		l.status.SetWorkerVMs(vmsBy)
 	}
 	for _, name := range l.enrolment.Enrolled {
 		slog.Info("serve: fleet reconciler: enrolled VM into Nomad", "vm", name)

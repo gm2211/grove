@@ -73,6 +73,9 @@ type Options struct {
 	// BrokerCAs, when set, rebuilds an idle shared VM that booted before its worker's credential
 	// broker made the CA it serves now (see BrokerCAs). Nil never does.
 	BrokerCAs *BrokerCAs
+	// Rejoins, when set, rebuilds, once and only while idle, a VM its worker asked to have rebuilt
+	// because it never joined Nomad (see RejoinRequests). Nil never does.
+	Rejoins *RejoinRequests
 	// Now returns the current time; defaults to time.Now. Overridable for tests.
 	Now func() time.Time
 	// Logger receives Run's per-tick errors without stopping the loop. Defaults to log.Default().
@@ -288,6 +291,9 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 					why, due := r.unhealthyVMDue(existing)
 					if why == "" {
 						why, due = r.staleBrokerCA(pool, worker.Name, existing), true
+					}
+					if why == "" {
+						why, due = r.rejoinRebuild(pool, worker.Name, existing), true
 					}
 					if why == "" || !due {
 						continue // already up to date, or unhealthy too recently to rebuild yet

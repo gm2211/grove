@@ -28,6 +28,29 @@ type FleetReconcileStatus struct {
 	notJoined map[string]string
 	// notJoinedByWorker is each worker's own not-joined VMs, for its broker poll's answer.
 	notJoinedByWorker map[string][]fleet.Problem
+	// vmsByWorker is each worker's own VMs and whether each has a ready Nomad node.
+	vmsByWorker map[string][]fleet.WorkerVM
+}
+
+// SetWorkerVMs records, after each tick, every worker's VMs with their Nomad readiness; the
+// broker poll hands a worker only its own.
+func (s *FleetReconcileStatus) SetWorkerVMs(by map[string][]fleet.WorkerVM) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.vmsByWorker = by
+}
+
+// WorkerVMsFor returns a copy of worker's VMs.
+func (s *FleetReconcileStatus) WorkerVMsFor(worker string) []fleet.WorkerVM {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]fleet.WorkerVM(nil), s.vmsByWorker[worker]...)
 }
 
 // SetNotJoinedByWorker records, after each tick, the not-joined problems per worker name; the
