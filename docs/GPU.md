@@ -98,7 +98,21 @@ Windows PC ───────────────────────
 └──────────────────────────────────────────────────────────┘
 ```
 
-**Set up (Windows).** From PowerShell opened as administrator, one line:
+**Set up (Windows) from your Mac.** On any Mac on the tailnet:
+
+```
+grove setup --remote g-windows [--remote-user <Windows account>]
+```
+
+Tailscale SSH has no Windows server, so this uses Windows' own OpenSSH server. If it is off, setup
+prints the one line to paste once at the PC (administrator PowerShell: install and start sshd,
+reachable from tailnet addresses only) and waits for it. Then it logs in (ssh's own password prompt,
+never stored; with a key on the Mac it authorizes the key, so later runs ask nothing), runs the
+script below on the PC, waits out the WSL reboot if there is one, and approves the join itself
+with your operator token, after checking the request is a GPU node join from that PC's tailnet
+address. Without an operator token on the Mac it tells you the code to approve on the Map.
+
+**Set up (Windows) at the PC.** From PowerShell opened as administrator, one line:
 
 ```powershell
 irm https://raw.githubusercontent.com/gm2211/grove/main/scripts/install-windows.ps1 | iex

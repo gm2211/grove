@@ -19,10 +19,15 @@
 #
 # The distro can't reach Windows: no drive mounts and no Windows interop (/etc/wsl.conf).
 #
+# Or from a Mac on the same tailnet: `grove setup --remote <this PC>` runs this over the PC's
+# built-in OpenSSH server and approves the join itself.
+#
 # Options (set as variables before the line, e.g. $GroveServer = 'http://100.64.0.1:6130'):
 #   $GroveServer     the control plane's join URL (default: found on your tailnet)
 #   $GroveName       this node's name (default: this PC's Tailscale name)
 #   $GroveUninstall  $true removes the distro and the scheduled task
+#   $GroveRemote     $true when `grove setup --remote` runs it: no logon resume task, and a reboot
+#                    exits 3010 for the Mac to wait out and run it again
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -140,11 +145,19 @@ function Register-KeepAlive {
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
-  Start-ScheduledTask -TaskName $TaskName
+  # Starts now only if you are logged in at the PC; otherwise at your next logon.
+  try { Start-ScheduledTask -TaskName $TaskName } catch { }
+}
+
+# C:\ProgramData\grove holds a script that runs elevated: only Administrators and SYSTEM may
+# change it (ProgramData lets any user create files in a new folder by default).
+function New-GroveHome {
+  New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
+  & icacls.exe $Home_ /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
 }
 
 function Register-Resume {
-  New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
+  New-GroveHome
   $saved = Join-Path $Home_ 'install-windows.ps1'
   Invoke-WebRequest -UseBasicParsing -Uri $ScriptUrl -OutFile $saved
   $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -191,6 +204,11 @@ function Install-GroveNode {
   if ($LASTEXITCODE -ne 0) {
     Say 'installing WSL (Windows needs one reboot for it)'
     & wsl.exe --install --no-distribution
+    if ($GroveRemote) {
+      Say 'rebooting in 10 seconds to finish installing WSL; the Mac carries on when the PC is back'
+      & shutdown.exe /r /t 10 /c 'grove: rebooting to finish installing WSL'
+      exit 3010
+    }
     Register-Resume
     Say 'rebooting in 60 seconds; setup carries on by itself when you log back in (cancel with: shutdown /a)'
     & shutdown.exe /r /t 60 /c 'grove: rebooting to finish installing WSL; setup resumes when you log in'
@@ -203,6 +221,7 @@ function Install-GroveNode {
 
   if ((Get-WslDistros) -notcontains $Distro) {
     Say 'downloading Ubuntu 24.04 for WSL (verified against Canonical''s SHA256SUMS)'
+    New-GroveHome
     $dir = Join-Path $Home_ 'wsl'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $tar = Join-Path $Home_ $RootfsFile

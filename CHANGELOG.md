@@ -9,7 +9,8 @@ All notable changes to grove are documented here.
   the NVIDIA runtime and a Nomad client in a fleet.yaml pool with `gpu: {backend: cuda}`, and each
   CUDA job gets one whole GPU. The node reports its card on its broker poll and collects its
   Nomad identity there: a one-day certificate and an introduction token, as Linux VMs get. `grove
-  gpu-node setup|join|status` does the same on any Linux machine. `GET /compute` and `grove
+  setup --remote <pc>` does all of it from a Mac over the PC's OpenSSH server and approves the
+  join itself. `grove gpu-node setup|join|status` does the same on any Linux machine. `GET /compute` and `grove
   compute` list the node. docs/GPU.md "Windows and Linux GPU nodes".
 
 - **GPU jobs.** Worker Macs advertise their GPU (backend `metal`, unified memory, model, cores) as

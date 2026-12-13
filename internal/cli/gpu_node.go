@@ -77,6 +77,9 @@ On Windows, scripts/install-windows.ps1 does all of it in a WSL2 distro. See doc
 	Root.AddCommand(cmd)
 }
 
+// gpuNodeJoinCodePrefix starts the machine-readable line naming the join code.
+const gpuNodeJoinCodePrefix = "grove-join-code: "
+
 func gpuNodeExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func runGPUNodeSetup(cmd *cobra.Command, _ []string) error {
@@ -141,6 +144,8 @@ func runGPUNodeJoin(cmd *cobra.Command, _ []string) error {
 		return errors.New("the control plane's grove predates GPU nodes; it updates itself within the hour, then run this again")
 	}
 	fmt.Fprintf(out, "\nApprove %q on the grove Map (Pending joins), code %s.\nWaiting up to %s...\n", name, start.Code, gpuNodeWait)
+	// The line `grove setup --remote` reads to approve the request itself.
+	fmt.Fprintf(out, "%s%s\n", gpuNodeJoinCodePrefix, start.Code)
 
 	secret := map[string]string{"X-Grove-Join-Secret": start.Secret}
 	poll := base + "/api/v1/join/requests/" + url.PathEscape(start.ID)

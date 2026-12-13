@@ -111,6 +111,9 @@ func init() {
 	setupCmd.Flags().StringVar(&setupGroveBin, "grove-bin", "", "")
 	_ = setupCmd.Flags().MarkHidden("from-admin")
 	_ = setupCmd.Flags().MarkHidden("grove-bin")
+	for _, hook := range setupFlagHooks {
+		hook(setupCmd)
+	}
 	Root.AddCommand(setupCmd)
 
 	joinCmd := &cobra.Command{Use: "join", Short: "Approve Grove enrollment requests."}
@@ -131,7 +134,14 @@ func init() {
 	Root.AddCommand(joinCmd)
 }
 
+// setupFlagHooks add flags to `grove setup` from other files (setup_remote.go). Go runs a
+// package's init functions file by file in name order, so they register from a var initialiser.
+var setupFlagHooks []func(*cobra.Command)
+
 func runSetup(cmd *cobra.Command, _ []string) error {
+	if setupRemote != "" {
+		return runSetupRemote(cmd)
+	}
 	if setupFromAdmin {
 		return runSetupFromAdmin(cmd)
 	}
