@@ -51,6 +51,14 @@ type Problem struct {
 	Restarts uint64    `json:"restarts,omitempty"`
 	Since    time.Time `json:"since,omitempty"`
 	Detail   string    `json:"detail"`
+	// Reason, on a not-joined problem, is the last Nomad error the enrolment saw for the VM (also
+	// appended to Detail), kept apart so a CLI can word it.
+	Reason string `json:"reason,omitempty"`
+	// Grove, on a not-joined problem, is the grove version the worker reported ("" when it
+	// reports none: older than 0.1.76). Fix is the one-line command to run on that Mac. Both are
+	// set only by the control plane's /fleet, so a Fix of "" means the version isn't known here.
+	Grove string `json:"grove,omitempty"`
+	Fix   string `json:"fix,omitempty"`
 }
 
 // Problems lists the VMs in vms that can't take jobs, most urgent kind first, then by VM name. A

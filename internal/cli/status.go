@@ -73,6 +73,9 @@ var statusCmd = &cobra.Command{
 		}
 		if orchardErr == nil {
 			printBootLoops(ctx, out, orchardClient)
+			if nomadErr == nil {
+				printNotJoinedDirect(ctx, out, cfg, orchardClient, nomadClient, time.Now())
+			}
 		}
 
 		if orchardErr != nil || nomadErr != nil {
@@ -124,6 +127,54 @@ func printFleetStatus(out io.Writer, fl *server.FleetResponse, now time.Time) {
 	for _, f := range fleet.LoginSessionFailures(vms) {
 		fmt.Fprintf(out, "needs login: %s\n", f.Describe())
 	}
+	isOnline := map[string]bool{}
+	for _, w := range fl.Workers {
+		isOnline[w.Name] = w.Online
+	}
+	printNotJoined(out, fl.Problems, isOnline, now)
+}
+
+// printNotJoined prints one line per online worker whose running VMs have no ready Nomad node,
+// from problems (a missing worker in online counts as offline).
+func printNotJoined(out io.Writer, problems []fleet.Problem, online map[string]bool, now time.Time) {
+	for _, w := range fleet.NotJoinedByWorker(problems, func(name string) bool { return online[name] }) {
+		fmt.Fprintf(out, "not joined: %s\n", w.Describe(now))
+	}
+}
+
+// printNotJoinedDirect is the control plane's own view: it asks the grove API, which knows each
+// worker's grove version and Nomad error, and falls back to what Orchard and Nomad show.
+func printNotJoinedDirect(ctx context.Context, out io.Writer, cfg *config.Config, oc orchard.Client, nc nomad.Client, now time.Time) {
+	if cfg.Server.URL != "" {
+		if fl, err := fetchFleet(ctx); err == nil {
+			online := map[string]bool{}
+			for _, w := range fl.Workers {
+				online[w.Name] = w.Online
+			}
+			printNotJoined(out, fl.Problems, online, now)
+			return
+		}
+	}
+	if oc == nil || nc == nil {
+		return
+	}
+	vms, err := oc.ListVMs(ctx)
+	if err != nil {
+		return
+	}
+	workers, err := oc.ListWorkers(ctx)
+	if err != nil {
+		return
+	}
+	nodes, err := nc.ListNodes(ctx)
+	if err != nil {
+		return
+	}
+	online := map[string]bool{}
+	for _, w := range workers {
+		online[w.Name] = !w.Offline
+	}
+	printNotJoined(out, fleet.Problems(vms, nodes, now), online, now)
 }
 
 // printSnoozed lists the workers snoozed right now, from the control plane's pause store (only

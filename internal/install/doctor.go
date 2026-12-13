@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,6 +103,7 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 			checkNomadTLS(cfg.Nomad, time.Now()),
 			checkNomadToken(ctx, cfg.Nomad),
 			checkBootLoops(ctx, cfg.Orchard),
+			checkVMsJoined(ctx, cfg),
 			checkHTTPEndpoint(ctx, "grove-server", cfg.Server.URL, "/api/v1/healthz", cfg.Server.Token),
 		)
 		if cfg.Server.Listen != "" {
@@ -247,6 +249,113 @@ func bootLoopsResult(ctx context.Context, client orchard.Client) CheckResult {
 	}
 	return CheckResult{Name: name, OK: false, Detail: strings.Join(append(lines, logins...), "; "),
 		Person: true, Remediation: "read the VM's startup log (`grove vm ls`, then the worker's Orchard log); grove rebuilds boot-looping VMs every " + fleet.FailedVMRetry.String()}
+}
+
+// fleetView is the part of GET /fleet the vms-joined check reads.
+type fleetView struct {
+	Workers []struct {
+		Name   string `json:"name"`
+		Online bool   `json:"online"`
+	} `json:"workers"`
+	Problems []fleet.Problem `json:"problems"`
+}
+
+// checkVMsJoined fails when an online worker's running VMs have had no ready Nomad node for
+// fleet.NotJoinedAfter: they take no job, and nothing else says so.
+func checkVMsJoined(ctx context.Context, cfg *config.Config) CheckResult {
+	const name = "vms-joined"
+	if cfg.Orchard.URL == "" || cfg.Nomad.URL == "" {
+		return CheckResult{Name: name, OK: true, Detail: "skipped: orchard or nomad not configured"}
+	}
+	oc, err := wire.NewOrchardClient(cfg.Orchard)
+	if err != nil {
+		return CheckResult{Name: name, OK: true, Detail: "skipped: " + err.Error()}
+	}
+	nc, err := wire.NewNomadClient(cfg.Nomad)
+	if err != nil {
+		return CheckResult{Name: name, OK: true, Detail: "skipped: " + err.Error()}
+	}
+	var fetch func(context.Context) (*fleetView, error)
+	if cfg.Server.URL != "" {
+		fetch = func(ctx context.Context) (*fleetView, error) {
+			return fetchFleetView(ctx, cfg.Server.URL, cfg.Server.Token)
+		}
+	}
+	return vmsJoinedResult(ctx, oc, nc, fetch, time.Now())
+}
+
+func fetchFleetView(ctx context.Context, base, token string) (*fleetView, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/api/v1/fleet", nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := (&http.Client{Timeout: httpCheckTimeout}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET /fleet: %s", resp.Status)
+	}
+	var v fleetView
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// vmsJoinedResult asks the grove API (fetch, when given) for the problems, which carry each
+// worker's grove version and Nomad error, and otherwise works them out from Orchard and Nomad,
+// where the version is unknown.
+func vmsJoinedResult(ctx context.Context, oc orchard.Client, nc nomad.Client, fetch func(context.Context) (*fleetView, error), now time.Time) CheckResult {
+	const name = "vms-joined"
+	checkCtx, cancel := context.WithTimeout(ctx, httpCheckTimeout)
+	defer cancel()
+	var problems []fleet.Problem
+	online := map[string]bool{}
+	haveAPI := false
+	if fetch != nil {
+		if v, err := fetch(checkCtx); err == nil {
+			haveAPI = true
+			problems = v.Problems
+			for _, w := range v.Workers {
+				online[w.Name] = w.Online
+			}
+		}
+	}
+	if !haveAPI {
+		workers, err := oc.ListWorkers(checkCtx)
+		if err != nil {
+			return CheckResult{Name: name, OK: true, Detail: "skipped: " + err.Error()}
+		}
+		vms, err := oc.ListVMs(checkCtx)
+		if err != nil {
+			return CheckResult{Name: name, OK: true, Detail: "skipped: " + err.Error()}
+		}
+		nodes, err := nc.ListNodes(checkCtx)
+		if err != nil {
+			return CheckResult{Name: name, OK: true, Detail: "skipped: " + err.Error()}
+		}
+		for _, w := range workers {
+			online[w.Name] = !w.Offline
+		}
+		problems = fleet.Problems(vms, nodes, now)
+	}
+	stuck := fleet.NotJoinedByWorker(problems, func(w string) bool { return online[w] })
+	if len(stuck) == 0 {
+		return CheckResult{Name: name, OK: true, Detail: "every online worker's running VMs have joined Nomad"}
+	}
+	lines := make([]string, len(stuck))
+	fixes := make([]string, len(stuck))
+	for i, w := range stuck {
+		lines[i] = w.Describe(now)
+		fixes[i] = w.Worker + ": " + w.Fix
+	}
+	return CheckResult{Name: name, OK: false, Detail: strings.Join(lines, "; "), Person: true,
+		Remediation: "on each Mac, as its worker user, run: " + strings.Join(fixes, "; ")}
 }
 
 func checkAuthenticatedService(ctx context.Context, name, endpoint string, ping func(context.Context) error) CheckResult {

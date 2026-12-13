@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/config"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/pki"
@@ -613,5 +614,61 @@ func TestBootLoopsResult_LoginSessionFailureWarns(t *testing.T) {
 	}})
 	if !r.OK || !r.Warn || !strings.Contains(r.Detail, "the worker user on a has no login session") {
 		t.Errorf("login-session failure: %+v", r)
+	}
+}
+
+type joinedOrchard struct {
+	orchard.Client
+	workers []orchard.Worker
+	vms     []orchard.VM
+}
+
+func (j joinedOrchard) ListWorkers(context.Context) ([]orchard.Worker, error) { return j.workers, nil }
+func (j joinedOrchard) ListVMs(context.Context) ([]orchard.VM, error)         { return j.vms, nil }
+
+type joinedNomad struct {
+	nomad.Client
+	nodes []nomad.Node
+}
+
+func (j joinedNomad) ListNodes(context.Context) ([]nomad.Node, error) { return j.nodes, nil }
+
+func TestVMsJoinedResult(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	started := now.Add(-39 * time.Hour)
+	oc := joinedOrchard{
+		workers: []orchard.Worker{{Name: "a"}, {Name: "b", Offline: true}, {Name: "c"}},
+		vms: []orchard.VM{
+			{Name: "linux-a-0", Worker: "a", Status: "running", StartedAt: started},
+			{Name: "linux-b-0", Worker: "b", Status: "running", StartedAt: started},
+			{Name: "linux-c-0", Worker: "c", Status: "running", StartedAt: started},
+		},
+	}
+	// Orchard and Nomad alone: the grove version is unknown.
+	r := vmsJoinedResult(ctx, oc, joinedNomad{nodes: []nomad.Node{{Name: "linux-c-0", Status: "ready"}}}, nil, now)
+	if r.OK || !r.Person || !strings.Contains(r.Detail, "a: 1 running VM (linux-a-0) with no ready Nomad node for 39h; grove version unknown here") ||
+		strings.Contains(r.Detail, "linux-b-0") || strings.Contains(r.Detail, "linux-c-0") ||
+		!strings.Contains(r.Remediation, "brew upgrade gm2211/grove/grove && grove install --role worker") || !strings.Contains(r.Remediation, "grove doctor --fix") {
+		t.Errorf("fallback: %+v", r)
+	}
+	// Everyone joined.
+	if r := vmsJoinedResult(ctx, oc, joinedNomad{nodes: []nomad.Node{{Name: "linux-a-0", Status: "ready"}, {Name: "linux-b-0", Status: "ready"}, {Name: "linux-c-0", Status: "ready"}}}, nil, now); !r.OK {
+		t.Errorf("joined: %+v", r)
+	}
+	// The grove API knows the version and the Nomad error.
+	api := func(context.Context) (*fleetView, error) {
+		v := &fleetView{Problems: []fleet.Problem{{Kind: fleet.ProblemNotJoined, VM: "linux-a-0", Worker: "a", Since: started,
+			Reason: "dial tcp 100.101.229.60:4647: i/o timeout", Fix: fleet.NotJoinedFix("")}}}
+		v.Workers = append(v.Workers, struct {
+			Name   string `json:"name"`
+			Online bool   `json:"online"`
+		}{"a", true})
+		return v, nil
+	}
+	r = vmsJoinedResult(ctx, oc, joinedNomad{}, api, now)
+	if r.OK || !strings.Contains(r.Detail, "grove too old to report its version") || !strings.Contains(r.Detail, "last Nomad error: dial tcp 100.101.229.60:4647: i/o timeout") ||
+		strings.Contains(r.Remediation, "or grove doctor --fix") {
+		t.Errorf("api: %+v", r)
 	}
 }
