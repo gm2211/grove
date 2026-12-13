@@ -18,7 +18,8 @@ HTTPS/HTTP to the configured Grove server.
 | Tool | Purpose |
 |---|---|
 | `grove_fleet` | Normalised fleet summary: hosts, workers online/cordoned, VMs by pool/status, nodes ready, running jobs. |
-| `grove_run` | Submit a job (`shell`, `build`, or `agent`) to a pool. Waits for completion by default and returns exit code, node, duration and a log tail; pass `wait: false` to fire-and-forget (useful for long-lived `agent` sessions). |
+| `grove_compute` | List the fleet's GPUs (backend, model, memory, usable memory, online) and each GPU pool's load; same as `GET /compute`. Call before a GPU `grove_run`. |
+| `grove_run` | Submit a job (`shell`, `build`, or `agent`) to a pool. Waits for completion by default and returns exit code, node, duration and a log tail; pass `wait: false` to fire-and-forget (useful for long-lived `agent` sessions). `gpu`, `gpu_memory_gib`, `gpu_prefer` ask for a GPU (docs/GPU.md). |
 | `grove_job_status` | Get a job's current status/exit code/node/timestamps. |
 | `grove_job_logs` | Fetch the trailing log lines for a job. |
 | `grove_job_cancel` | Cancel a running or pending job. |

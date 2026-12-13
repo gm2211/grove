@@ -119,7 +119,7 @@ func ParseTagRef(ref string) (repo string, ok bool) {
 // the image in. An environment with a toolchain can run natively on a macOS pool with toolchains
 // enabled; fallbackTarget checks the target is one.
 func effectivePin(req JobRequest) bool {
-	return req.PinPool || req.Xcode || (req.Environment != nil && req.Environment.Toolchain == nil)
+	return req.PinPool || req.Xcode || req.GPU != nil || (req.Environment != nil && req.Environment.Toolchain == nil)
 }
 
 // acceptsToolchain is whether pc is a shared macOS pool with toolchains enabled: the only kind of

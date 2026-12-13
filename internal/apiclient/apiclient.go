@@ -569,3 +569,12 @@ func (c *Client) EngageCutoff(ctx context.Context, reason string) (*server.Cutof
 	}
 	return &out, nil
 }
+
+// Compute returns every GPU a job can ask for and how busy each GPU pool is (GET /compute).
+func (c *Client) Compute(ctx context.Context) (*server.ComputeResponse, error) {
+	var out server.ComputeResponse
+	if err := c.doJSON(ctx, http.MethodGet, "/compute", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

@@ -451,7 +451,25 @@ case "$grove_xcode_build" in
   ""|*[!A-Za-z0-9]*) ;;
   *) grove_xcode_labels=(--labels "xcode=$grove_xcode_build") ;;
 esac
-%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
+# This Mac's GPU (compute.Label*): Apple silicon's GPU shares the machine's memory, so the label
+# carries all of it; a GPU pool's VM gets its share (docs/GPU.md). Read at every start, left off
+# when anything doesn't parse, and added as its own --labels like xcode's.
+grove_gpu_labels=()
+if [ "$(/usr/bin/uname -m)" = arm64 ]; then
+  grove_gpu_bytes=$(/usr/sbin/sysctl -n hw.memsize 2>/dev/null) || grove_gpu_bytes=""
+  grove_gpu_model=$(/usr/sbin/sysctl -n machdep.cpu.brand_string 2>/dev/null | /usr/bin/tr 'A-Z' 'a-z' | /usr/bin/tr -cs 'a-z0-9' '-' | /usr/bin/sed 's/^-*//; s/-*$//' | /usr/bin/cut -c1-64) || grove_gpu_model=""
+  grove_gpu_cores=$(/usr/sbin/ioreg -r -d1 -c AGXAccelerator 2>/dev/null | /usr/bin/awk -F'= ' '/"gpu-core-count"/ {print $2; exit}') || grove_gpu_cores=""
+  case "$grove_gpu_bytes" in
+    ""|*[!0-9]*) ;;
+    *)
+      grove_gpu_label="gpu=metal,gpu-memory-mib=$(( grove_gpu_bytes / 1048576 ))"
+      case "$grove_gpu_model" in ""|*[!a-z0-9-]*) ;; *) grove_gpu_label="$grove_gpu_label,gpu-model=$grove_gpu_model" ;; esac
+      case "$grove_gpu_cores" in ""|*[!0-9]*) ;; *) grove_gpu_label="$grove_gpu_label,gpu-cores=$grove_gpu_cores" ;; esac
+      grove_gpu_labels=(--labels "$grove_gpu_label")
+      ;;
+  esac
+fi
+%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" "${grove_gpu_labels[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
 `, groveTartBinDir(opts), credentialPath(opts, registryCredentialName),
 		groveExecutable(opts), brokerServerArg(opts), registrySourcePath(opts),
 		workerXcodeVersionPlist,

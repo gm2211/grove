@@ -229,14 +229,14 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 		matched := false
 		var pausedMatch []string
 		for _, worker := range workers {
-			if worker.SchedulingPaused && labelsContain(worker.Labels, pool.WorkerSelector) {
+			if worker.SchedulingPaused && labelsContain(worker.Labels, pool.Selector()) {
 				pausedMatch = append(pausedMatch, worker.Name)
 			}
 			if worker.Offline || worker.SchedulingPaused {
 				continue
 			}
 
-			if !labelsContain(worker.Labels, pool.WorkerSelector) {
+			if !labelsContain(worker.Labels, pool.Selector()) {
 				continue
 			}
 			if problem := guestPasswordBlock(pool, worker); problem != "" {
@@ -679,7 +679,7 @@ func (r *Reconciler) placement(pool Pool, image string, workers []orchard.Worker
 	on = map[string]bool{}
 	gone := r.Options.Images.missingOn(pool, image, r.Options.now())
 	for _, w := range workers {
-		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.WorkerSelector) || guestPasswordBlock(pool, w) != "" {
+		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.Selector()) || guestPasswordBlock(pool, w) != "" {
 			continue
 		}
 		if m, ok := gone[w.Name]; ok {

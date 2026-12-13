@@ -36,6 +36,7 @@ internal/grant/               allow-list syntax (principal id, tag:<name>) share
 internal/registryauth/        operator-armed registry pull login for Linux pools' images (see below)
 internal/broker/              per-worker credential broker: placeholders in, real tokens out (see below)
 internal/cutoff/              emergency kill switch: the cutoff record and the reconciler's gate (see below)
+internal/compute/             GPU shape: what a worker advertises (labels), what a job asks (JobRequest.GPU), ranking offers (docs/GPU.md)
 internal/health/              rebuilds VMs / pauses Macs that keep losing sealed-pool jobs
 internal/mcp/                 MCP server (stdio)
 internal/tui/                 terminal look (lipgloss): tables, status colors, marks; prompts (huh: Confirm/Select/Input/Secret); plain off a TTY or with NO_COLOR

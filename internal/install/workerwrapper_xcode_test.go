@@ -87,7 +87,8 @@ func TestWorkerWrapper_AdvertisesTheXcodeBuild(t *testing.T) {
 func TestWorkerWrapper_NoXcodeNoLabel(t *testing.T) {
 	for name, plist := range map[string]string{"missing": "", "odd build": writeVersionPlist(t, "17A 400;x")} {
 		args, _ := xcodeWrapperRun(t, plist)
-		if strings.Contains(args, "xcode") || strings.Count(args, "--labels") != 1 {
+		// The GPU label (Apple silicon) is its own --labels and not the subject here.
+		if strings.Contains(args, "xcode") || strings.Count(args, "--labels")-strings.Count(args, "--labels gpu=") != 1 {
 			t.Errorf("%s: orchard must get only the configured labels:\n%s", name, args)
 		}
 	}

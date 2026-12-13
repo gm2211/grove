@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/gm2211/grove/internal/artifacts"
+	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/cutoff"
 	"github.com/gm2211/grove/internal/dispatch"
@@ -130,7 +131,22 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	}
 
 	poolHealth := &fleet.PoolHealth{}
-	ds, err := dispatch.New(nc, dispatch.Options{PoolHealth: poolHealth, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
+	// Where GPU jobs can run, read fresh from fleet.yaml and Orchard each time: Submit ranks it to
+	// place a GPU job, GET /compute shows it. It lists workers through the cutoff gate (set below,
+	// before anything is served), so a severed Mac's GPU is never offered.
+	var computeWorkers orchard.Client = oc
+	computeOffers := func(ctx context.Context) ([]compute.Offer, error) {
+		spec, err := fleet.Load(cfg.Fleet)
+		if err != nil {
+			return nil, err
+		}
+		workers, err := computeWorkers.ListWorkers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return spec.ComputeOffers(workers), nil
+	}
+	ds, err := dispatch.New(nc, dispatch.Options{PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
 		ImageResolver: &registryauth.Resolver{Store: registryStore}})
 	if err != nil {
 		return fmt.Errorf("dispatch service: %w", err)
@@ -173,6 +189,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		slog.Warn("serve: an emergency cutoff is in force; severed workers stay out until each runs `grove setup` and its join is approved", "engagedAt", st.EngagedAt)
 	}
 	gated := cutoff.Gate(oc, cutoffStore)
+	computeWorkers = gated
 	expirer := &snooze.Expirer{Store: pauseStore, Orchard: gated}
 	go func() {
 		tick := func() {
@@ -205,7 +222,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate, TailscaleUpdate: tailscaleSelf,
 		ControllerURL: cfg.Orchard.URL, ServerURL: cfg.Server.URL,
 		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore,
-		Cutoff: cutoffStore,
+		Cutoff: cutoffStore, Compute: computeOffers,
 	}
 	// One record of each worker broker's CA, written by its syncs and read by the reconciler.
 	brokerCAs := &fleet.BrokerCAs{}
@@ -734,6 +751,9 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 		}
 		pc.Toolchains = p.Toolchains != nil && p.Toolchains.Enabled
 		pc.Xcode = p.HostXcode != nil && p.MacOS() && !p.Isolated()
+		if p.GPU != nil && !p.Isolated() {
+			pc.GPU = p.GPU.Backend
+		}
 		pools = append(pools, pc)
 	}
 	return pools, nil

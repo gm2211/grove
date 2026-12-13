@@ -39,14 +39,14 @@ func TestSubmitXcodeJobGoesToTheXcodeVariant(t *testing.T) {
 // With no pool named, an Xcode job is placed on a macOS pool that shares Xcode, skipping the rest.
 func TestPlacePoolPicksAPoolWithXcode(t *testing.T) {
 	s := placementService(xcodePools()...)
-	if got, err := s.placePool(JobRequest{Xcode: true}); err != nil || got != "macos" {
+	if got, err := s.placePool(context.Background(), JobRequest{Xcode: true}); err != nil || got != "macos" {
 		t.Fatalf("placePool = %q, %v; want macos", got, err)
 	}
 	// "bare-mac" sorts first, but shares no Xcode.
-	if got, err := s.placePool(JobRequest{}); err != nil || got != "bare-mac" {
+	if got, err := s.placePool(context.Background(), JobRequest{}); err != nil || got != "bare-mac" {
 		t.Fatalf("placePool without xcode = %q, %v; want bare-mac", got, err)
 	}
-	if _, err := placementService(PoolConfig{Name: "linux", OS: "linux"}, PoolConfig{Name: "bare-mac", OS: "darwin"}).placePool(JobRequest{Xcode: true}); err == nil || !strings.Contains(err.Error(), "no Xcode") {
+	if _, err := placementService(PoolConfig{Name: "linux", OS: "linux"}, PoolConfig{Name: "bare-mac", OS: "darwin"}).placePool(context.Background(), JobRequest{Xcode: true}); err == nil || !strings.Contains(err.Error(), "no Xcode") {
 		t.Fatalf("placePool with no Xcode pool: %v", err)
 	}
 }

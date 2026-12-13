@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/gm2211/grove/internal/compute"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +57,10 @@ type PoolConfig struct {
 	// so EnsureJobs also registers an Xcode variant of every kind (see jobNameFor) for jobs with
 	// JobRequest.Xcode. Never set on a Linux or sealed pool.
 	Xcode bool
+	// GPU is fleet.yaml `gpu.backend` for a GPU pool, "" for any other: only jobs that ask for a
+	// GPU of this backend are placed in it automatically, and a GPU job is accepted only by a pool
+	// of its backend.
+	GPU compute.Backend
 }
 
 // templateData is what a nomad/jobs/<kind>.nomad.hcl template is rendered with — see
@@ -80,6 +85,11 @@ type templateData struct {
 	// constraint on the client node meta xcode = "true".
 	Xcode bool
 }
+
+// MacOS reports whether the pool's guest is macOS (raw_exec as the job user, no containers): its OS
+// says darwin, or it is the pool named macos. The templates branch on this, never on the name, so
+// a second macOS pool (fleet.yaml os: macos, e.g. the metal GPU pool) gets macOS jobs.
+func (d templateData) MacOS() bool { return d.OS == "darwin" || d.Pool == "macos" }
 
 // DefaultRunnerImage is the container a Linux job runs in when its pool names no runnerImage, and
 // so the image a build's `source` task holds the private-repo clone token in. It is pinned by

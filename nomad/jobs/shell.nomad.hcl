@@ -52,7 +52,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
       replace    = false
     }
 
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
     # prepare: a root prestart task, on macOS only, that does for a shell job what "source" does
     # for a build or an agent before "main" starts: kill what earlier jobs left running as the
     # job user if the VM is otherwise idle, record this job, and make the job's own home. It
@@ -205,7 +205,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         GROVE_BROKER_CA = "${meta.grove_broker_ca}"
       }
 
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
       # macOS guests have no container runtime; jobs run as native processes.
       driver = "raw_exec"
 
@@ -254,7 +254,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         DEFAULT_IMAGE="{{.RunnerImage}}"
         script_src="$NOMAD_TASK_DIR/script.sh"
         T="$${NOMAD_META_timeout_seconds:-3600}"
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
         state="$NOMAD_ALLOC_DIR/data/grove"
         # This task runs as the unprivileged job user (see `user` above). Its home is this job's
         # alone: an empty directory in the allocation that the root task before this one made
@@ -417,7 +417,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         memory = {{if .Memory}}{{.Memory}}{{else}}4096{{end}}
       }
     }
-{{if eq .Pool "macos"}}
+{{if .MacOS}}
     # cleanup: a root task that runs once "main" has ended, however it ended. Every job in this
     # VM runs as the same user in a VM that is reused, so what a job leaves running could read
     # the next job's environment (its secrets, its credential placeholders). Nomad kills the

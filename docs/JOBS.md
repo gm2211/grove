@@ -225,6 +225,13 @@ would fail there anyway.
   or take fallback jobs. When the last 3 fallback runs of a kind, pool and repo all failed, that
   group stops falling back for 7 days and waits for its own pool, with `pendingReason` saying why.
 
+## Jobs that need a GPU
+
+`JobRequest.gpu: {backend: cuda|metal|any, minMemoryGiB, prefer: fast|big}` asks for a GPU. Leave
+`pool` empty: grove places the job in the GPU pool whose worker ranks first, or answers 400 naming
+the largest GPU there is. A job without `gpu` is never placed in a GPU pool. `GET /compute` and
+`grove compute` list what exists. See [GPU.md](GPU.md).
+
 ## Jobs that need Xcode
 
 A `macos` pool with `hostXcode` in fleet.yaml (docs/IMAGES.md "Optional host Xcode sharing") shares
