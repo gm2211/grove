@@ -278,7 +278,11 @@ func checkVMsJoined(ctx context.Context, cfg *config.Config) CheckResult {
 	var fetch func(context.Context) (*fleetView, error)
 	if cfg.Server.URL != "" {
 		fetch = func(ctx context.Context) (*fleetView, error) {
-			return fetchFleetView(ctx, cfg.Server.URL, cfg.Server.Token)
+			token, err := config.ResolveServerToken(ctx, cfg)
+			if err != nil {
+				return nil, err
+			}
+			return fetchFleetView(ctx, cfg.Server.URL, token)
 		}
 	}
 	return vmsJoinedResult(ctx, oc, nc, fetch, time.Now())
