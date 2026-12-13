@@ -109,6 +109,9 @@ type Server struct {
 	artifacts artifacts.Client
 	opts      Options
 	log       *slog.Logger
+	// startedAt is when this server was built; GET /fleet reports it (FleetResponse.ServingSince)
+	// so a client can tell "no worker has reported since a restart" from "too old to report".
+	startedAt time.Time
 
 	workerHosts *workerHosts
 	// keychainUnlocks holds passwords typed into the panel until their worker's broker collects them
@@ -173,6 +176,7 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.C
 		opts.RecyclePollInterval = 5 * time.Second
 	}
 	s := &Server{
+		startedAt:        time.Now(),
 		orchard:          oc,
 		nomad:            nc,
 		dispatch:         ds,

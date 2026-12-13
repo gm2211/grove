@@ -66,6 +66,9 @@ type FleetResponse struct {
 	// ControlPlaneTailscale is the Tailscale of the machine `grove serve` runs on; nil when it
 	// doesn't report one.
 	ControlPlaneTailscale *ControlPlaneTailscale `json:"controlPlaneTailscale,omitempty"`
+	// ServingSince is when this control plane's server started. A worker's grove version is known
+	// only from its broker's polls (every 30 s), so right after a restart it is unknown for all.
+	ServingSince time.Time `json:"servingSince,omitzero"`
 }
 
 // FleetTotals is a set of at-a-glance counts derived from the same fleet snapshot as
@@ -199,6 +202,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		resp.ControlPlane = s.opts.SelfUpdate.Report()
 	}
 	resp.ControlPlaneTailscale = s.controlPlaneTailscale()
+	resp.ServingSince = s.startedAt
 	if resp.ControlPlaneTailscale != nil && !operator {
 		resp.ControlPlaneTailscale.UpdateError, resp.ControlPlaneTailscale.UpdateBlocked = "", ""
 	}
