@@ -144,7 +144,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		if err != nil {
 			return nil, err
 		}
-		return spec.ComputeOffers(workers), nil
+		return spec.ComputeOffers(workers, nil), nil
 	}
 	ds, err := dispatch.New(nc, dispatch.Options{PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
 		ImageResolver: &registryauth.Resolver{Store: registryStore}})

@@ -28,6 +28,10 @@ const LabelWorkerPin = "org.cirruslabs.orchard.worker-name"
 
 // Options tunes the Reconciler's behaviour. The zero value is usable.
 type Options struct {
+	// GPUNodes says which GPU node pool a Nomad node name belongs to, when the name is a machine
+	// an operator approved as a GPU node (internal/server's access store). RollCall accepts such a
+	// node in that node pool only. Nil: no GPU nodes, every node must be a VM.
+	GPUNodes func(name string) (pool string, ok bool)
 	// TailscaleAuthKey is ignored: no VM joins the tailnet. A shared VM reaches the control
 	// plane's Nomad through its host Mac's NAT instead, and a tailnet key in a VM's startup script
 	// was readable by anything that can list Orchard's VMs.
@@ -204,6 +208,11 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 	scaled := r.scale(workers, vms)
 
 	for _, pool := range r.Spec.Pools {
+		if pool.Nodes() {
+			// GPU nodes join by themselves; there is no VM to make. Any VM named for the pool is
+			// left undesired and swept below.
+			continue
+		}
 		if problem := isolationProblem(pool); problem != "" {
 			plan.Blocked = append(plan.Blocked, PlannedBlock{Pool: pool.Name, Reason: problem})
 			blocked[pool.Name] = problem

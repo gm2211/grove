@@ -157,6 +157,14 @@ func (s *Spec) Validate() error {
 		}
 		seen[p.Name] = true
 
+		if p.Nodes() {
+			// A GPU node pool: no VMs, so no image or VM sizing; its members join as GPU nodes.
+			if err := validatePoolGPU(p); err != nil {
+				return fmt.Errorf("pool %q: %w", p.Name, err)
+			}
+			continue
+		}
+
 		if p.Image == "" {
 			return fmt.Errorf("pool %q: image is required", p.Name)
 		}
@@ -295,9 +303,29 @@ func validatePoolGPU(p Pool) error {
 			return fmt.Errorf("gpu is not supported on a sealed pool")
 		}
 	case compute.BackendCUDA:
-		return fmt.Errorf("gpu.backend cuda is for GPU nodes (a Windows or Linux machine with an NVIDIA card), not a pool of Mac VMs")
+		// A pool of GPU nodes: machines that joined with `grove setup --gpu-node`, each a Nomad
+		// client of its own running jobs in containers with the GPU passed in.
+		switch {
+		case p.MacOS():
+			return fmt.Errorf("gpu.backend cuda runs on Linux GPU nodes (WSL2 on Windows), not macOS")
+		case p.Image != "":
+			return fmt.Errorf("gpu.backend cuda pools have no image: their members are GPU nodes that joined, not VMs")
+		case p.Isolated():
+			return fmt.Errorf("gpu is not supported on a sealed pool")
+		case p.PerWorker != 0 || p.MaxPerWorker != nil || p.MinPerWorker != nil:
+			return fmt.Errorf("gpu.backend cuda pools have no VMs, so no perWorker/minPerWorker/maxPerWorker")
+		case p.Toolchains != nil || p.HostXcode != nil:
+			return fmt.Errorf("toolchains and hostXcode are macOS settings")
+		}
+		if p.Environments != nil {
+			for _, entry := range p.Environments.Allow {
+				if err := dispatch.ValidateAllowEntry(entry); err != nil {
+					return fmt.Errorf("environments.%w", err)
+				}
+			}
+		}
 	default:
-		return fmt.Errorf("gpu.backend must be %q, got %q", compute.BackendMetal, p.GPU.Backend)
+		return fmt.Errorf("gpu.backend must be %q or %q, got %q", compute.BackendMetal, compute.BackendCUDA, p.GPU.Backend)
 	}
 	return nil
 }

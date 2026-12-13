@@ -87,6 +87,8 @@ check S3  enrol.qnt    identityFixed            invariant noForeignIdentity     
 check S3  enrol.qnt    identityFixed            invariant noAttackerInProd             holds
 check S3  enrol.qnt    identityBefore           invariant noForeignIdentity            fails
 check S3  enrol.qnt    identityBefore           invariant noAttackerInProd             fails
+check S3  enrol.qnt    identityFixed            invariant noAttackerInGPUPool          holds
+check S3  enrol.qnt    identityBefore           invariant noAttackerInGPUPool          fails
 check S4  enrol.qnt    identityFixed            invariant rollCallLeavesOnlyAccounted  holds
 check S4  enrol.qnt    identityBefore           invariant rollCallLeavesOnlyAccounted  holds
 check L8  enrol.qnt    certsTolerant            invariant neverExpires                 holds

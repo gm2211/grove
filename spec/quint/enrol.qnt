@@ -15,9 +15,13 @@ module identity {
   // not block), the way Plan decides where a pool's VMs go. Before: name, pin and spec only.
   const fixed: bool
 
-  pure val pools = Set("prod", "dev")
-  pure val selector = Map("prod" -> Set("good"), "dev" -> Set("evil"))
-  pure val workers = Set("good", "evil")
+  pure val pools = Set("prod", "dev", "cuda")
+  pure val selector = Map("prod" -> Set("good"), "dev" -> Set("evil"), "cuda" -> Set())
+  pure val workers = Set("good", "evil", "gpu")
+  // GPU nodes (Pool.Nodes): machines an operator approved into a GPU node pool. They have no VM;
+  // their identity (certificate + intro token for their name and node pool) comes over their own
+  // bound broker credential, whose device record says gpu-node, so a worker never receives one.
+  pure val approved = Set({ pool: "cuda", worker: "gpu" })
   type Name = { pool: str, worker: str }
   type Node = { name: Name, pool: str, by: str, eligible: bool }   // by: "vm" | "attacker"
   pure val names = tuples(pools, workers).map(((p, w)) => { pool: p, worker: w })
@@ -87,7 +91,7 @@ module identity {
   // fleet.Reconciler.RollCall: drain every live node no VM accounts for, every node sharing its VM
   // with another, every node outside its pool's node pool; delete the VM such a node claimed
   def claims(n: Name): Set[Node] = nodes.filter(x => x.eligible and x.name == n)
-  def accounted(x: Node): bool = vms.contains(x.name) and claims(x.name).size() == 1 and x.pool == x.name.pool
+  def accounted(x: Node): bool = (vms.contains(x.name) or approved.contains(x.name)) and claims(x.name).size() == 1 and x.pool == x.name.pool
   action rollCall = all {
     val bad = nodes.filter(x => x.eligible and not(accounted(x)))
     val badNames = bad.map(x => x.name)
@@ -98,12 +102,24 @@ module identity {
     },
   }
 
-  action step = any { enrol, vmRegisters, apply, attackerCreates, attackerRegisters, rollCall }
+  // an approved GPU node registers with the identity it fetched for itself
+  action gpuNodeRegisters = {
+    nondet n = approved.oneOf()
+    all {
+      not(nodes.exists(x => x.name == n and x.by == "node")),
+      nodes' = nodes.union(Set({ name: n, pool: n.pool, by: "node", eligible: true })),
+      vms' = vms, creds' = creds, leaked' = leaked, dirty' = true,
+    }
+  }
+
+  action step = any { enrol, vmRegisters, gpuNodeRegisters, apply, attackerCreates, attackerRegisters, rollCall }
 
   // S3: no identity for a pool the compromised worker isn't in ever reaches it.
   val noForeignIdentity = leaked.forall(n => selector.get(n.pool).contains(n.worker))
   // S3, consequence: no Nomad node the attacker runs is eligible for prod's jobs.
   val noAttackerInProd = nodes.forall(x => not(x.by == "attacker" and x.pool == "prod" and x.eligible))
+  // S3, GPU nodes: the attacker never runs an eligible node in the GPU node pool.
+  val noAttackerInGPUPool = nodes.forall(x => not(x.by == "attacker" and x.pool == "cuda" and x.eligible))
   // S4: right after a roll call, every eligible node is one a VM accounts for, alone, in its pool.
   val rollCallLeavesOnlyAccounted = not(dirty) implies nodes.forall(x => x.eligible implies accounted(x))
 }

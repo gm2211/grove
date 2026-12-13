@@ -184,3 +184,37 @@ func TestRollCall_ADisconnectedNodeOfAPreviousBootIsDrainedButTheVMIsKept(t *tes
 		t.Fatalf("two connected nodes must still delete the VM (deleted %v, %v)", f.client.deleted, err)
 	}
 }
+
+// An approved GPU node is accepted in its own node pool only, once; any other name with no VM is
+// still taken out, and nothing is deleted for a GPU node (it has no VM).
+func TestRollCall_GPUNodes(t *testing.T) {
+	f := newRollCallFixture("linux-mac1-0")
+	f.r.Options.GPUNodes = func(name string) (string, bool) {
+		switch name {
+		case "g-windows", "g-wrongpool", "g-twin":
+			return "cuda", true
+		}
+		return "", false
+	}
+	f.node("n1", "linux-mac1-0", "linux")
+	f.node("gw", "g-windows", "cuda")
+	f.node("wp", "g-wrongpool", "linux")
+	f.node("t1", "g-twin", "cuda")
+	f.node("t2", "g-twin", "cuda")
+	f.node("stranger", "stranger-box", "cuda")
+	if _, err := f.r.RollCall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	drained := map[string]bool{}
+	for _, c := range f.drainer.calls {
+		drained[c.id] = true
+	}
+	for id, want := range map[string]bool{"n1": false, "gw": false, "wp": true, "t1": true, "t2": true, "stranger": true} {
+		if drained[id] != want {
+			t.Errorf("node %s drained = %v, want %v", id, drained[id], want)
+		}
+	}
+	if len(f.client.deleted) != 0 {
+		t.Errorf("deleted %v", f.client.deleted)
+	}
+}

@@ -26,7 +26,7 @@ func TestComputeOffers(t *testing.T) {
 		{Name: "junk", Labels: map[string]string{compute.LabelBackend: "metal"}},
 		{Name: "small", Labels: metalLabels("65536"), Resources: map[string]uint64{"memory-mib": 65536}},
 	}
-	got := spec.ComputeOffers(workers)
+	got := spec.ComputeOffers(workers, nil)
 	if len(got) != 2 {
 		t.Fatalf("got %+v", got)
 	}
@@ -77,5 +77,24 @@ func TestValidateGPUPool(t *testing.T) {
 		if err := base(tc.mod); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err %v, want %q", name, err, tc.want)
 		}
+	}
+}
+
+func TestGPUNodePool(t *testing.T) {
+	cuda := Pool{Name: "cuda", GPU: &PoolGPU{Backend: compute.BackendCUDA}, Environments: &PoolEnvironments{Allow: []string{"docker.io/pytorch/"}}}
+	if err := (&Spec{Pools: []Pool{cuda}}).Validate(); err != nil {
+		t.Fatalf("valid node pool: %v", err)
+	}
+	if !cuda.Nodes() || cuda.MacOS() {
+		t.Fatal("Nodes/MacOS")
+	}
+	spec := &Spec{Pools: []Pool{cuda}}
+	rtx := compute.GPU{Backend: compute.BackendCUDA, Vendor: "nvidia", Model: "nvidia-geforce-rtx-5080", MemoryMiB: 16303, ComputeCapability: "12.0", Count: 1}
+	got := spec.ComputeOffers(nil, []GPUNode{
+		{Name: "g-windows", Pool: "cuda", GPU: rtx, Online: true},
+		{Name: "other", Pool: "elsewhere", GPU: rtx, Online: true},
+	})
+	if len(got) != 1 || got[0].Worker != "g-windows" || got[0].UsableMemoryMiB != 16303 || !got[0].Available() {
+		t.Fatalf("offers %+v", got)
 	}
 }
