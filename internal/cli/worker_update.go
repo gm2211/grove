@@ -7,6 +7,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -84,6 +85,10 @@ func init() {
 	workerCmd.AddCommand(workerUpdateCmd)
 }
 
+// workerReportGrace is how long after the control plane starts a worker may go unreported before
+// "?" means it runs a grove too old to report: two broker polls.
+const workerReportGrace = time.Minute
+
 type updateRow struct {
 	Name, Now, Next string
 	Todo            string // a step for the operator, or ""
@@ -111,6 +116,10 @@ func updateRows(names []string, fl *server.FleetResponse, latest string, refused
 		case known && !e.Online && row.Now == "?":
 			row.Next = "offline; it can't be reached until it is back"
 			row.Todo = "if it runs a grove older than 0.1.76, run `brew upgrade grove` on it once (or `grove update`)"
+		case row.Now == "?" && !fl.ServingSince.IsZero() && time.Since(fl.ServingSince) < workerReportGrace:
+			// The control plane restarted moments ago and knows no worker's grove until its
+			// broker's next poll; the request is queued and picked up then.
+			row.Next = "asked; it hasn't reported its grove since the control plane restarted, and picks the request up on its next poll"
 		case row.Now == "?":
 			row.Next = "runs a grove older than 0.1.76, which can't take update requests"
 			row.Todo = "run `brew upgrade grove` on it once (or `grove update`); after that it updates from here"

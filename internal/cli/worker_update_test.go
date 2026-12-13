@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gm2211/grove/internal/server"
 )
@@ -37,5 +38,21 @@ func TestUpdateRowsReadAsSentences(t *testing.T) {
 	}
 	if strings.Contains(got, "has not reported") {
 		t.Errorf("still the old wording:\n%s", got)
+	}
+}
+
+func TestUpdateRowsRightAfterRestartIsNotTooOld(t *testing.T) {
+	fl := &server.FleetResponse{
+		Workers:      []server.FleetEntry{{Name: "studio", Online: true}},
+		ServingSince: time.Now().Add(-10 * time.Second),
+	}
+	rows := updateRows([]string{"studio"}, fl, "0.1.94", nil, false)
+	if len(rows) != 1 || strings.Contains(rows[0].Next, "older than") || rows[0].Todo != "" {
+		t.Fatalf("a worker unreported right after a restart reads as too old: %+v", rows)
+	}
+	fl.ServingSince = time.Now().Add(-5 * time.Minute)
+	rows = updateRows([]string{"studio"}, fl, "0.1.94", nil, false)
+	if !strings.Contains(rows[0].Next, "older than 0.1.76") {
+		t.Fatalf("a worker unreported long after a restart should read as too old: %+v", rows)
 	}
 }
