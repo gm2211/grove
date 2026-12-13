@@ -144,7 +144,7 @@ func checkBroker(ctx context.Context, r Runner, opts Options) CheckResult {
 	}
 	if _, err := os.Stat(installed); err != nil {
 		if _, agentErr := os.Stat(legacyAgentPlist(opts, d.Label)); agentErr == nil {
-			return CheckResult{Name: name, OK: false, Detail: "still a LaunchAgent, which stops when this user logs out and does not start at boot", Remediation: daemonsRemediation(opts)}
+			return CheckResult{Name: name, OK: false, Detail: "still a LaunchAgent, which stops when this user logs out and does not start at boot", Remediation: daemonsRemediation(opts), shapeOnly: true}
 		}
 		return CheckResult{Name: name, OK: false, Detail: "not installed, so jobs here can't use credentials", Remediation: setup}
 	}

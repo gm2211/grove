@@ -181,7 +181,13 @@ func RepairNomadJoin(ctx context.Context, r Runner, opts Options, out io.Writer,
 	} else {
 		res = checkBroker(ctx, r, opts)
 	}
-	if !res.OK {
+	switch {
+	case !res.OK && res.shapeOnly:
+		// A LaunchAgent broker runs while this user is logged in, which is enough to relay the
+		// VMs' Nomad now; the launch shape is `grove doctor`'s own finding, with its own fix. The
+		// relay check and the fresh report below prove it is actually serving.
+		fmt.Fprintf(out, "Nomad join: the broker %s (grove doctor lists that fix); going on with it\n", res.Detail)
+	case !res.OK:
 		return fmt.Errorf("the credential broker isn't running right: %s", res.Detail)
 	}
 

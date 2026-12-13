@@ -110,6 +110,7 @@ type workerState struct {
 	inflight bool
 	last     time.Time // when the last run started
 	lastBad  bool      // whether it found something wrong
+	lastGood *run      // the last run that found nothing wrong, while kept
 }
 
 type run struct {
@@ -223,6 +224,13 @@ func (p *Prober) begin(worker, id string) (*run, bool) {
 	switch {
 	case ws.inflight:
 		refuse("a test job for this worker is already running")
+	case !ws.last.IsZero() && now.Sub(ws.last) < p.minInterval() && !ws.lastBad && ws.lastGood != nil && ws.lastGood.res.Done:
+		// A run passed moments ago: that is the answer, not a refusal (setup right after
+		// verify must not read "no test ran" as a failure). Nothing new runs.
+		r.res = ws.lastGood.res
+		r.res.ID = id
+		r.res.Note = "a test job passed on each VM " + now.Sub(ws.lastGood.at).Round(time.Second).String() + " ago; not run again so soon"
+		close(r.done)
 	case !ws.last.IsZero() && now.Sub(ws.last) < p.minInterval() && !(ws.lastBad && now.Sub(ws.last) >= FailedRetryAfter):
 		refuse("a test job ran for this worker less than " + p.minInterval().String() + " ago")
 	default:
@@ -252,6 +260,11 @@ func (p *Prober) execute(r *run, worker, id string) {
 	r.res.VMs, r.res.Note, r.res.Done = vms, note, true
 	if ws := p.workers[worker]; ws != nil {
 		ws.inflight, ws.lastBad = false, bad
+		if bad {
+			ws.lastGood = nil
+		} else {
+			ws.lastGood = r
+		}
 	}
 	close(r.done)
 }
