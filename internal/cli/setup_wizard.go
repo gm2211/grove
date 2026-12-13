@@ -264,6 +264,9 @@ func runSetupLinux(cmd *cobra.Command) error {
 	if _, err := setupControlPlaneApply(cmd, install.Options{Role: install.RoleControlPlane}); err != nil {
 		return err
 	}
+	if err := verifyControlPlaneNomad(cmd.Context(), out); err != nil {
+		return fmt.Errorf("the control plane isn't healthy yet: %w", err)
+	}
 	fmt.Fprintln(out, "\nHealth:")
 	if _, err := setupHealth(cmd.Context(), out); err != nil {
 		return fmt.Errorf("%w: `grove doctor` explains each one", err)

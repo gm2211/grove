@@ -376,6 +376,8 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
 
 - The broker poll's answer also carries this worker's own not-joined VMs (`BrokerEntriesResponse.NotJoined`: names, times, the last Nomad error, never a credential; only to a bound credential, only that worker's), which the broker writes to `not-joined.json` beside `registry-source` for `grove doctor`'s `vms-joined` check (spec S5: no new route).
 
+- The poll also carries this worker's own VMs with their Nomad readiness (`BrokerEntriesResponse.VMs`) and the answer to a request the worker made (`Rejoin`), both only to a bound credential and only that worker's (spec S5: no new route). A worker-to-control-plane request rides the `Grove-Worker-Request` header (`rejoin=<32 lowercase hex id>`, strict parse, anything else ignored) from a 0600 request file (`credentials/worker-request.json`, `install.WriteWorkerRequest`) that only the broker reads and deletes once the answer carries its id; `grove doctor --fix` and `grove worker verify` write it. The control plane keeps each worker's last few answered ids (an answered id never runs again) and rate-limits one rebuild request per worker per 10 minutes (`fleet.RejoinRequests`); the reconciler then rebuilds a snapshotted not-joined VM once, only if it booted before the request, only while idle and never a sealed pool's (`Reconciler.rejoinRebuild`). The request names no VM and carries no code. Never widen it to a request that picks a VM, a version or a command.
+
 `internal/broker/proxy_test.go` drives the whole path end to end; keep its refusal cases passing.
 
 ## The worker Mac's VM firewall

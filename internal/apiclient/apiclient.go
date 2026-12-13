@@ -138,6 +138,12 @@ func (c *Client) BrokerSyncReport(ctx context.Context, caMade time.Time, report 
 // (server.TailscaleReport, as headers); the answer's UpdateTailscale says an operator asked it to
 // update Tailscale. A nil report sends none.
 func (c *Client) BrokerSyncReports(ctx context.Context, caMade time.Time, report *server.GroveReport, tailscale *server.TailscaleReport) (*server.BrokerEntriesResponse, error) {
+	return c.BrokerSyncRequest(ctx, caMade, report, tailscale, "")
+}
+
+// BrokerSyncRequest is BrokerSyncReports that also sends request, a server.WorkerRequestHeader
+// value (such as "rejoin=<id>"), when not empty.
+func (c *Client) BrokerSyncRequest(ctx context.Context, caMade time.Time, report *server.GroveReport, tailscale *server.TailscaleReport, request string) (*server.BrokerEntriesResponse, error) {
 	var out server.BrokerEntriesResponse
 	header := http.Header{}
 	if !caMade.IsZero() {
@@ -148,6 +154,9 @@ func (c *Client) BrokerSyncReports(ctx context.Context, caMade time.Time, report
 	}
 	if tailscale != nil {
 		tailscale.SetHeaders(header)
+	}
+	if request != "" {
+		header.Set(server.WorkerRequestHeader, request)
 	}
 	if err := c.doJSONHeader(ctx, http.MethodGet, "/broker/entries", header, nil, &out); err != nil {
 		return nil, err

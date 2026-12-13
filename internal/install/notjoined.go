@@ -1,14 +1,20 @@
 package install
 
 import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/secfile"
 )
 
 // notJoinedName is the non-secret file the worker's broker writes after every successful sync:
@@ -29,15 +35,20 @@ func NotJoinedPath(opts Options) string {
 type NotJoinedReport struct {
 	At       time.Time       `json:"at"`
 	Problems []fleet.Problem `json:"problems"`
+	// VMs is every VM of this Mac with whether it is a ready Nomad node, and Rejoin the control
+	// plane's answer to this Mac's request to rebuild its not-joined VMs (only on the poll that
+	// carried the answer). Both are absent from a report an older control plane produced.
+	VMs    []fleet.WorkerVM    `json:"vms,omitempty"`
+	Rejoin *fleet.RejoinAnswer `json:"rejoin,omitempty"`
 }
 
 // WriteNotJoinedReport writes the report to path atomically (temp file, rename; mode 0644). An
 // empty problems list is written too, so a recovered Mac's earlier report is cleared.
-func WriteNotJoinedReport(path string, problems []fleet.Problem, now time.Time) error {
+func WriteNotJoinedReport(path string, problems []fleet.Problem, vms []fleet.WorkerVM, rejoin *fleet.RejoinAnswer, now time.Time) error {
 	if problems == nil {
 		problems = []fleet.Problem{}
 	}
-	data, err := json.Marshal(NotJoinedReport{At: now.UTC(), Problems: problems})
+	data, err := json.Marshal(NotJoinedReport{At: now.UTC(), Problems: problems, VMs: vms, Rejoin: rejoin})
 	if err != nil {
 		return err
 	}
@@ -88,7 +99,88 @@ func checkWorkerVMsJoined(path string, now time.Time) CheckResult {
 	for _, w := range stuck {
 		lines = append(lines, w.Describe(now))
 	}
-	return CheckResult{Name: name, OK: false, Person: true, Detail: strings.Join(lines, "; "),
-		Remediation: "run `grove doctor --fix` on this Mac (it re-runs the worker install, which sets up the broker's Nomad relay); " +
-			"if that doesn't clear it within a few minutes, share this line with whoever runs the control plane"}
+	return CheckResult{Name: name, OK: false, Detail: strings.Join(lines, "; "),
+		Remediation: "run `grove doctor --fix` on this Mac (it repairs the broker's Nomad relay, then has the control plane rebuild the VMs that still never join); " +
+			"if that doesn't clear it, share this line with whoever runs the control plane"}
+}
+
+// workerRequestName is the file `grove doctor --fix` writes to ask the control plane for
+// something about this worker; only the broker reads it and sends it as the Grove-Worker-Request
+// header on its next sync. It lives with the credentials: 0600, in a 0700 directory.
+const workerRequestName = "worker-request.json"
+
+// WorkerRequestPath is where the request file is.
+func WorkerRequestPath(opts Options) string { return credentialPath(opts, workerRequestName) }
+
+// WorkerRequestMax caps the request file.
+const WorkerRequestMax = 4096
+
+// WorkerRequest is worker-request.json. ID is 32 lowercase hex. Rejoin asks the control plane to
+// rebuild this Mac's VMs that never joined Nomad. Probe is reserved for a later request kind and
+// is parsed but unused.
+type WorkerRequest struct {
+	ID     string `json:"id"`
+	Rejoin bool   `json:"rejoin,omitempty"`
+	Probe  bool   `json:"probe,omitempty"`
+}
+
+var workerRequestID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// Valid reports whether the request is one the broker may send.
+func (w WorkerRequest) Valid() bool { return workerRequestID.MatchString(w.ID) && w.Rejoin }
+
+// HeaderValue is the Grove-Worker-Request header value for w, "" when it asks for nothing.
+func (w WorkerRequest) HeaderValue() string {
+	if !w.Valid() {
+		return ""
+	}
+	return "rejoin=" + w.ID
+}
+
+// NewWorkerRequestID is a fresh random request id.
+func NewWorkerRequestID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// WriteWorkerRequest writes the request atomically (0600; symlinks and foreign files refused).
+func WriteWorkerRequest(path string, req WorkerRequest) error {
+	data, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	return secfile.WriteCredential(path, string(data))
+}
+
+// ReadWorkerRequest reads the request file. A missing file is os.ErrNotExist; a symlink, a file
+// another user owns, one over WorkerRequestMax or one that isn't strict JSON is an error.
+func ReadWorkerRequest(path string) (WorkerRequest, error) {
+	var req WorkerRequest
+	if info, err := os.Lstat(path); err == nil && info.Size() > WorkerRequestMax {
+		return req, fmt.Errorf("%s is too large", path)
+	}
+	data, err := secfile.ReadFile(path)
+	if err != nil {
+		return req, err
+	}
+	if len(data) > WorkerRequestMax {
+		return req, fmt.Errorf("%s is too large", path)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return WorkerRequest{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return req, nil
+}
+
+// RemoveWorkerRequest deletes the request file; a missing one is not an error.
+func RemoveWorkerRequest(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

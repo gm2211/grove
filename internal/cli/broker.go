@@ -155,6 +155,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	}
 
 	brokerNotJoinedPath = install.NotJoinedPath(install.Options{})
+	brokerRequestPath = install.WorkerRequestPath(install.Options{})
 	store := broker.NewStore(0)
 	unlocks := newKeychainHandoff()
 	selfUpdate := newSelfUpdateState()
@@ -224,6 +225,9 @@ func brokerSources(r broker.Runner) *broker.TartSources {
 // `grove doctor`; "" (tests) writes nothing.
 var brokerNotJoinedPath string
 
+// brokerRequestPath is the worker request file brokerFetch sends; "" (tests) sends none.
+var brokerRequestPath string
+
 // brokerFetch pulls this worker's entries from serverURL with the broker credential token
 // returns. It reads the credential on first use and keeps it once found: until `grove setup` has
 // stored one, every sync fails (and says why) but the broker keeps serving, so job VMs still get
@@ -240,6 +244,9 @@ var brokerNotJoinedPath string
 func brokerFetch(serverURL string, caMade time.Time, token func(context.Context) (string, error), unlock func(password string), selfUpdate server.SelfUpdater, tailscale server.TailscaleUpdater) func(context.Context) ([]broker.Entry, error) {
 	var mu sync.Mutex
 	var client *apiclient.Client
+	// The last answer to a worker request stays in the report, so a waiter that polls the file
+	// less often than the broker syncs still sees it.
+	var lastRejoin *fleet.RejoinAnswer
 	return func(ctx context.Context) ([]broker.Entry, error) {
 		mu.Lock()
 		if client == nil {
@@ -262,13 +269,33 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 			r := tailscale.Report()
 			tsReport = &r
 		}
-		resp, err := c.BrokerSyncReports(ctx, caMade, report, tsReport)
+		// A request `grove doctor --fix` left for the control plane (rejoin its not-joined VMs),
+		// sent on every sync until the answer comes back with its id.
+		var req install.WorkerRequest
+		if brokerRequestPath != "" {
+			var rerr error
+			if req, rerr = install.ReadWorkerRequest(brokerRequestPath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				slog.Warn("broker: ignoring an unusable worker request file", "err", rerr)
+			}
+		}
+		resp, err := c.BrokerSyncRequest(ctx, caMade, report, tsReport, req.HeaderValue())
 		if err != nil {
 			return nil, err
 		}
+		mu.Lock()
+		if resp.Rejoin != nil {
+			lastRejoin = resp.Rejoin
+		}
+		rejoin := lastRejoin
+		mu.Unlock()
 		if brokerNotJoinedPath != "" {
-			if err := install.WriteNotJoinedReport(brokerNotJoinedPath, resp.NotJoined, time.Now()); err != nil {
+			if err := install.WriteNotJoinedReport(brokerNotJoinedPath, resp.NotJoined, resp.VMs, rejoin, time.Now()); err != nil {
 				slog.Debug("broker: cannot write the not-joined report", "err", err)
+			}
+		}
+		if resp.Rejoin != nil && req.Valid() && resp.Rejoin.ID == req.ID {
+			if err := install.RemoveWorkerRequest(brokerRequestPath); err != nil {
+				slog.Warn("broker: cannot delete the answered worker request", "err", err)
 			}
 		}
 		if resp.KeychainUnlock != "" && unlock != nil {
@@ -329,23 +356,8 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// nomadRelayTarget is where the broker relays job VMs' Nomad RPC: the control plane's, the host
-// of nomad.url in this user's config when set, else of the grove server (the control-plane install
-// runs Nomad beside it), on Nomad's RPC port. The host is resolved on every call, as the control
-// plane resolves the address it gives VMs (fleet.ResolveNomadRPCAddress), so a name follows DNS.
+// nomadRelayTarget is install.NomadRelayTarget (shared with `grove doctor --fix`, which dials the
+// same address to see whether this Mac can reach the control plane's Nomad at all).
 func nomadRelayTarget(nomadURL, serverURL string, lookup func(ctx context.Context, network, host string) ([]net.IP, error)) func(context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		raw := nomadURL
-		if raw == "" {
-			raw = serverURL
-		}
-		addr, err := fleet.NomadRPCAddressFromHTTPURL(raw)
-		if err != nil {
-			return "", err
-		}
-		if addr == "" {
-			return "", errors.New("no control plane known: no nomad.url or server URL")
-		}
-		return fleet.ResolveNomadRPCAddress(ctx, addr, lookup)
-	}
+	return install.NomadRelayTarget(nomadURL, serverURL, lookup)
 }

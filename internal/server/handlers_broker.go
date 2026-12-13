@@ -40,6 +40,11 @@ type BrokerEntriesResponse struct {
 	// credential gets it, and only its own worker's (spec S5: no new route); `grove doctor` on the
 	// worker reads it from not-joined.json.
 	NotJoined []fleet.Problem `json:"notJoined,omitempty"`
+	// VMs is every VM this worker has, with whether each is a ready Nomad node (same audience as
+	// NotJoined). Rejoin answers the worker's request (WorkerRequestHeader) to rebuild its
+	// not-joined VMs. Neither carries a credential.
+	VMs    []fleet.WorkerVM    `json:"vms,omitempty"`
+	Rejoin *fleet.RejoinAnswer `json:"rejoin,omitempty"`
 }
 
 // VMImagePullLogin is the registry login a worker's Orchard worker hands Tart to pull its pools' VM
@@ -127,6 +132,8 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	resp.NotJoined = s.notJoinedFor(p.Name)
+	resp.VMs = s.fleetReconcile.WorkerVMsFor(p.Name)
+	resp.Rejoin = s.observeRejoinRequest(r, p.Name)
 	if pw, ok := s.keychainUnlocks.take(p.Name); ok {
 		resp.KeychainUnlock = pw
 		s.log.Info("keychain unlock collected by the worker's broker", "worker", p.Name)

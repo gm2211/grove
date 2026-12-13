@@ -62,12 +62,21 @@ func reconcileSetup(cmd *cobra.Command) error {
 	}
 	fmt.Fprintln(out, "\nHealth after reconciling:")
 	results, err := setupHealth(cmd.Context(), out)
+	// Waiting for this Mac's VMs to be Nomad nodes comes after the health checks, whatever they
+	// said: a stuck VM is the thing it repairs.
+	verifyErr := setupVerifyNomad(cmd.Context(), setupReconcileRunner(), out, "", "")
 	if err == nil {
+		if verifyErr != nil {
+			return verifyErr
+		}
 		fmt.Fprintln(out, "\nThis Mac matches this grove's setup and every check passes.")
 		return nil
 	}
 	if _, person := splitFailures(results); len(person) > 0 && stdinIsTerminal() {
-		return walkThrough(cmd.Context(), doctorPrompts(bufio.NewReader(cmd.InOrStdin()), out), person)
+		return errors.Join(walkThrough(cmd.Context(), doctorPrompts(bufio.NewReader(cmd.InOrStdin()), out), person), verifyErr)
 	}
-	return fmt.Errorf("%w: `grove doctor` explains each one", err)
+	return errors.Join(fmt.Errorf("%w: `grove doctor` explains each one", err), verifyErr)
 }
+
+// setupReconcileRunner is the runner the reconcile path's Nomad verification uses.
+func setupReconcileRunner() install.Runner { return doctorRunner }

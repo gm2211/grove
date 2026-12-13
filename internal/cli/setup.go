@@ -267,7 +267,7 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 			return fmt.Errorf("worker installed but not yet visible: %w. Check %s/Library/Logs/grove/orchard-worker.err.log, then run `grove setup --user %s` again", err, target.Home, target.User)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "\nGrove worker %q (running as %s) is online and discoverable.\n", host, target.User)
-		return nil
+		return setupVerifyNomad(cmd.Context(), r, cmd.OutOrStdout(), target.User, target.GroveBin)
 	}
 	opts := install.Options{
 		Role: install.RoleWorker, Controller: result.ControllerURL, ServerURL: result.ServerURL,
@@ -295,7 +295,7 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("worker installed but not yet visible: %w. Check ~/Library/Logs/grove/orchard-worker.err.log; if the root steps block above was not run, an admin must run it first. Setup will finish after rerun", err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "\nGrove worker %q is online and discoverable. This device can view and dispatch jobs. Run `grove ui` to open Map.\n", host)
-	return nil
+	return setupVerifyNomad(cmd.Context(), r, cmd.OutOrStdout(), "", "")
 }
 
 var runtimeOS = func() string { return runtime.GOOS }

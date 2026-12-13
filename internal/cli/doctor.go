@@ -261,6 +261,16 @@ func fixDoctor(ctx context.Context, in io.Reader, out io.Writer) error {
 		return r.RunAttached(ctx, "/usr/bin/sudo", exe, "doctor", "--fix")
 	}
 
+	// This account's worker (on the control plane's own Mac too): re-run its install, then see
+	// that its VMs are Nomad nodes, repairing the relay and having stuck VMs rebuilt if not.
+	err = fixWorkerInstall(ctx, in, out, r, exe, admin)
+	if rerr := repairNomadJoin(ctx, out); rerr != nil {
+		err = errors.Join(err, rerr)
+	}
+	return err
+}
+
+func fixWorkerInstall(ctx context.Context, in io.Reader, out io.Writer, r install.Runner, exe string, admin bool) error {
 	fmt.Fprintln(out, "Re-running this account's worker install.")
 	args := []string{"install", "--role", "worker"}
 	if !admin {

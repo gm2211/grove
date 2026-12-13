@@ -523,6 +523,11 @@ grove install --role worker --controller https://... --dry-run
 
 ## 3. Verify
 
+`grove setup` now waits, at the end, until this Mac's VMs are Nomad nodes (up to 20 minutes), and
+repairs them once if they never join; it fails naming the VMs if they still don't. The same check
+is `grove worker verify [--timeout 20m]`. A control-plane install waits for Nomad, grove-server and
+(with sealed pools) the sandbox host to answer before it finishes.
+
 ```bash
 grove doctor
 ```
