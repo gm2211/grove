@@ -14,6 +14,7 @@ import (
 
 	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/nomadprobe"
 )
 
 type joinHarness struct {
@@ -31,7 +32,7 @@ func newJoinHarness(t *testing.T) *joinHarness {
 
 func (h *joinHarness) report(problems []fleet.Problem, vms []fleet.WorkerVM, rejoin *fleet.RejoinAnswer) {
 	h.t.Helper()
-	if err := WriteNotJoinedReport(filepath.Join(h.dir, "not-joined.json"), problems, vms, rejoin, h.now); err != nil {
+	if err := WriteNotJoinedReport(filepath.Join(h.dir, "not-joined.json"), problems, vms, rejoin, nil, h.now); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -39,7 +40,7 @@ func (h *joinHarness) report(problems []fleet.Problem, vms []fleet.WorkerVM, rej
 func (h *joinHarness) wait(relay string) JoinWait {
 	return JoinWait{
 		ReportPath: filepath.Join(h.dir, "not-joined.json"), RequestPath: filepath.Join(h.dir, "cred", "worker-request.json"),
-		Version: "0.1.90", Now: func() time.Time { return h.now },
+		Version: "0.1.90", SkipProbe: true, Now: func() time.Time { return h.now },
 		Sleep: func(_ context.Context, d time.Duration) error {
 			h.now = h.now.Add(d)
 			if h.tick != nil {
@@ -347,5 +348,185 @@ func TestVerifyControlPlaneNomad(t *testing.T) {
 	v.NomadToken = func(context.Context) CheckResult { return CheckResult{Name: "nomad-token", Detail: "denied"} }
 	if err := v.Run(context.Background(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "nomad-token") {
 		t.Fatalf("token err = %v", err)
+	}
+}
+
+func probeResult(id string, done bool, vms ...nomadprobe.VMResult) *nomadprobe.Result {
+	return &nomadprobe.Result{ID: id, Done: done, VMs: vms}
+}
+
+func (h *joinHarness) reportProbe(vms []fleet.WorkerVM, probe *nomadprobe.Result) {
+	h.t.Helper()
+	if err := WriteNotJoinedReport(filepath.Join(h.dir, "not-joined.json"), nil, vms, nil, probe, h.now); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestRunNomadProbe(t *testing.T) {
+	vms := []fleet.WorkerVM{{Name: "linux-a-1", Status: "running", NodeReady: true}}
+	passing := []nomadprobe.VMResult{{VM: "linux-a-1", Pool: "linux", Status: "ok", Detail: "ran a test job"}}
+	t.Run("prints a line per VM", func(t *testing.T) {
+		h := newJoinHarness(t)
+		w := h.wait("")
+		var out bytes.Buffer
+		h.tick = func(time.Time) {
+			req, err := ReadWorkerRequest(w.RequestPath)
+			if err != nil {
+				return
+			}
+			if !req.Probe || req.Rejoin || req.HeaderValue() != "probe="+req.ID {
+				t.Errorf("request = %+v", req)
+			}
+			h.reportProbe(vms, probeResult(req.ID, true, append(passing, nomadprobe.VMResult{VM: "linux-a-2", Pool: "linux", Status: "ok", Detail: "running a job"})...))
+		}
+		if err := RunNomadProbe(context.Background(), Options{Home: h.dir}, &out, w); err != nil {
+			t.Fatalf("%v\n%s", err, out.String())
+		}
+		for _, want := range []string{"✓ linux-a-1 linux: ran a test job", "✓ linux-a-2 linux: running a job"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("output lacks %q:\n%s", want, out.String())
+			}
+		}
+	})
+	t.Run("waits through progress and ignores another id's answer", func(t *testing.T) {
+		h := newJoinHarness(t)
+		w := h.wait("")
+		n := 0
+		h.tick = func(time.Time) {
+			req, err := ReadWorkerRequest(w.RequestPath)
+			if err != nil {
+				return
+			}
+			n++
+			switch {
+			case n == 1:
+				h.reportProbe(vms, probeResult("ffffffffffffffffffffffffffffffff", true, nomadprobe.VMResult{VM: "stale", Status: "failed"}))
+			case n == 2:
+				h.reportProbe(vms, probeResult(req.ID, false))
+			default:
+				h.reportProbe(vms, probeResult(req.ID, true, passing...))
+			}
+		}
+		if err := RunNomadProbe(context.Background(), Options{Home: h.dir}, &bytes.Buffer{}, w); err != nil || n != 3 {
+			t.Fatalf("err=%v n=%d", err, n)
+		}
+	})
+	t.Run("a failure names the VM", func(t *testing.T) {
+		h := newJoinHarness(t)
+		w := h.wait("")
+		h.tick = func(time.Time) {
+			if req, err := ReadWorkerRequest(w.RequestPath); err == nil {
+				h.reportProbe(vms, probeResult(req.ID, true, passing[0], nomadprobe.VMResult{VM: "linux-a-2", Pool: "linux", Status: "timeout", Detail: "no result in 2m0s"}))
+			}
+		}
+		var out bytes.Buffer
+		err := RunNomadProbe(context.Background(), Options{Home: h.dir}, &out, w)
+		if err == nil || !strings.Contains(err.Error(), "linux-a-2") || strings.Contains(err.Error(), "linux-a-1") || !strings.Contains(out.String(), "✗ linux-a-2 linux: no result") {
+			t.Fatalf("err=%v\n%s", err, out.String())
+		}
+	})
+	t.Run("a refusal is an error, no VMs is a note", func(t *testing.T) {
+		h := newJoinHarness(t)
+		w := h.wait("")
+		h.tick = func(time.Time) {
+			if req, err := ReadWorkerRequest(w.RequestPath); err == nil {
+				h.reportProbe(vms, &nomadprobe.Result{ID: req.ID, Done: true, Refused: true, Note: "a test job ran for this worker less than 10m0s ago"})
+			}
+		}
+		if err := RunNomadProbe(context.Background(), Options{Home: h.dir}, &bytes.Buffer{}, w); err == nil || !strings.Contains(err.Error(), "less than 10m0s ago") {
+			t.Fatalf("refusal: %v", err)
+		}
+		h.tick = func(time.Time) {
+			if req, err := ReadWorkerRequest(w.RequestPath); err == nil {
+				h.reportProbe(vms, &nomadprobe.Result{ID: req.ID, Done: true, Note: "no running VM of this worker is in a pool that takes test jobs"})
+			}
+		}
+		var out bytes.Buffer
+		if err := RunNomadProbe(context.Background(), Options{Home: h.dir}, &out, w); err != nil || !strings.Contains(out.String(), "nothing to test") {
+			t.Fatalf("no VMs: err=%v\n%s", err, out.String())
+		}
+	})
+	t.Run("an older control plane times out and the request is withdrawn", func(t *testing.T) {
+		h := newJoinHarness(t)
+		w := h.wait("")
+		h.tick = func(time.Time) { h.reportProbe(vms, nil) }
+		err := RunNomadProbe(context.Background(), Options{Home: h.dir}, &bytes.Buffer{}, w)
+		if err == nil || !strings.Contains(err.Error(), "older") {
+			t.Fatalf("err = %v", err)
+		}
+		if _, rerr := ReadWorkerRequest(w.RequestPath); rerr == nil {
+			t.Error("the unanswered request file was left behind")
+		}
+	})
+}
+
+func TestVerifyWorkerNomad_TestJob(t *testing.T) {
+	ok := []fleet.WorkerVM{{Name: "linux-a-1", Status: "running", NodeReady: true}}
+	good := nomadprobe.VMResult{VM: "linux-a-1", Pool: "linux", Status: "ok", Detail: "ran a test job"}
+	bad := nomadprobe.VMResult{VM: "linux-a-1", Pool: "linux", Status: "failed", Detail: "driver error"}
+	run := func(t *testing.T, skip bool, results ...nomadprobe.VMResult) (error, string, int, int) {
+		h := newJoinHarness(t)
+		var marker atomic.Value
+		marker.Store(broker.NomadRelayMarker)
+		srv := relayServer(&marker)
+		defer srv.Close()
+		w := h.wait(srv.URL)
+		w.SkipProbe = skip
+		probes, repairs := 0, 0
+		h.tick = func(time.Time) {
+			req, err := ReadWorkerRequest(w.RequestPath)
+			if err != nil {
+				h.reportProbe(ok, nil)
+				return
+			}
+			_ = os.Remove(w.RequestPath)
+			if req.Probe {
+				res := results[min(probes, len(results)-1)]
+				probes++
+				h.reportProbe(ok, probeResult(req.ID, true, res))
+			} else {
+				repairs++
+				h.report(nil, ok, &fleet.RejoinAnswer{ID: req.ID})
+			}
+		}
+		var out bytes.Buffer
+		err := VerifyWorkerNomad(context.Background(), h.runner, Options{Home: h.dir}, &out, 20*time.Minute, w)
+		return err, out.String(), probes, repairs
+	}
+	t.Run("runs once the VMs are nodes", func(t *testing.T) {
+		if err, out, probes, _ := run(t, false, good); err != nil || probes != 1 || !strings.Contains(out, "✓ linux-a-1") {
+			t.Fatalf("err=%v probes=%d\n%s", err, probes, out)
+		}
+	})
+	t.Run("--no-test-job skips it", func(t *testing.T) {
+		if err, _, probes, _ := run(t, true, bad); err != nil || probes != 0 {
+			t.Fatalf("err=%v probes=%d", err, probes)
+		}
+	})
+	t.Run("a failure repairs once and probes again", func(t *testing.T) {
+		err, out, probes, _ := run(t, false, bad, good)
+		if err != nil || probes != 2 || !strings.Contains(out, "repairing once") {
+			t.Fatalf("err=%v probes=%d\n%s", err, probes, out)
+		}
+	})
+	t.Run("a failure that stays names the VM", func(t *testing.T) {
+		err, _, probes, _ := run(t, false, bad)
+		if err == nil || probes != 2 || !strings.Contains(err.Error(), "linux-a-1") || !strings.Contains(err.Error(), "driver error") {
+			t.Fatalf("err=%v probes=%d", err, probes)
+		}
+	})
+}
+
+func TestWorkerRequestHeaderValue_Probe(t *testing.T) {
+	id, _ := NewWorkerRequestID()
+	for req, want := range map[WorkerRequest]string{
+		{ID: id, Probe: true}:               "probe=" + id,
+		{ID: id, Rejoin: true, Probe: true}: "rejoin=" + id + ",probe=" + id,
+		{ID: id}:                            "",
+		{ID: "short", Probe: true}:          "",
+	} {
+		if got := req.HeaderValue(); got != want {
+			t.Errorf("%+v = %q, want %q", req, got, want)
+		}
 	}
 }

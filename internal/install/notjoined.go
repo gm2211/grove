@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/secfile"
 )
 
@@ -40,15 +41,18 @@ type NotJoinedReport struct {
 	// carried the answer). Both are absent from a report an older control plane produced.
 	VMs    []fleet.WorkerVM    `json:"vms,omitempty"`
 	Rejoin *fleet.RejoinAnswer `json:"rejoin,omitempty"`
+	// Probe is the control plane's last answer to this Mac's request for a test job on each of
+	// its VMs (progress, then the result per VM).
+	Probe *nomadprobe.Result `json:"probe,omitempty"`
 }
 
 // WriteNotJoinedReport writes the report to path atomically (temp file, rename; mode 0644). An
 // empty problems list is written too, so a recovered Mac's earlier report is cleared.
-func WriteNotJoinedReport(path string, problems []fleet.Problem, vms []fleet.WorkerVM, rejoin *fleet.RejoinAnswer, now time.Time) error {
+func WriteNotJoinedReport(path string, problems []fleet.Problem, vms []fleet.WorkerVM, rejoin *fleet.RejoinAnswer, probe *nomadprobe.Result, now time.Time) error {
 	if problems == nil {
 		problems = []fleet.Problem{}
 	}
-	data, err := json.Marshal(NotJoinedReport{At: now.UTC(), Problems: problems, VMs: vms, Rejoin: rejoin})
+	data, err := json.Marshal(NotJoinedReport{At: now.UTC(), Problems: problems, VMs: vms, Rejoin: rejoin, Probe: probe})
 	if err != nil {
 		return err
 	}
@@ -116,8 +120,8 @@ func WorkerRequestPath(opts Options) string { return credentialPath(opts, worker
 const WorkerRequestMax = 4096
 
 // WorkerRequest is worker-request.json. ID is 32 lowercase hex. Rejoin asks the control plane to
-// rebuild this Mac's VMs that never joined Nomad. Probe is reserved for a later request kind and
-// is parsed but unused.
+// rebuild this Mac's VMs that never joined Nomad. Probe asks it to run a test job on each of this
+// Mac's VMs.
 type WorkerRequest struct {
 	ID     string `json:"id"`
 	Rejoin bool   `json:"rejoin,omitempty"`
@@ -127,14 +131,23 @@ type WorkerRequest struct {
 var workerRequestID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // Valid reports whether the request is one the broker may send.
-func (w WorkerRequest) Valid() bool { return workerRequestID.MatchString(w.ID) && w.Rejoin }
+func (w WorkerRequest) Valid() bool {
+	return workerRequestID.MatchString(w.ID) && (w.Rejoin || w.Probe)
+}
 
 // HeaderValue is the Grove-Worker-Request header value for w, "" when it asks for nothing.
 func (w WorkerRequest) HeaderValue() string {
 	if !w.Valid() {
 		return ""
 	}
-	return "rejoin=" + w.ID
+	var parts []string
+	if w.Rejoin {
+		parts = append(parts, "rejoin="+w.ID)
+	}
+	if w.Probe {
+		parts = append(parts, "probe="+w.ID)
+	}
+	return strings.Join(parts, ",")
 }
 
 // NewWorkerRequestID is a fresh random request id.

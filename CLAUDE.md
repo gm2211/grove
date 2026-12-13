@@ -38,6 +38,7 @@ internal/broker/              per-worker credential broker: placeholders in, rea
 internal/cutoff/              emergency kill switch: the cutoff record and the reconciler's gate (see below)
 internal/compute/             GPU shape: what a worker advertises (labels), what a job asks (JobRequest.GPU), ranking offers (docs/GPU.md)
 internal/gpunode/             a GPU node's own side (WSL2/Linux + NVIDIA): nvidia-smi report, Nomad identity checks and files (see below)
+internal/nomadprobe/           the control plane's one-line test job on one VM's Nomad node, asked for by that VM's worker (see below)
 internal/health/              rebuilds VMs / pauses Macs that keep losing sealed-pool jobs
 internal/mcp/                 MCP server (stdio)
 internal/tui/                 terminal look (lipgloss): tables, status colors, marks; prompts (huh: Confirm/Select/Input/Secret); plain off a TTY or with NO_COLOR
@@ -48,7 +49,7 @@ images/                         Packer templates
 nomad/jobs/                     parameterized Nomad job HCL
 scripts/install.sh              curl | sh → brew tap + grove install
 docs/                            INSTALL.md, OPERATIONS.md
-spec/                            26 properties: Quint models, Lean proofs, CodeQL queries, Specify spec (spec/grove.spec); spec/check.sh (see spec/README.md)
+spec/                            27 properties: Quint models, Lean proofs, CodeQL queries, Specify spec (spec/grove.spec); spec/check.sh (see spec/README.md)
 ```
 
 **Contract packages** (`config`, `orchard`, `nomad`, `dispatch`, `fleet` *types*) define the Go
@@ -522,7 +523,8 @@ never Nomad's (`internal/dispatch/reschedule.go`, spec S23/L11, `spec/quint/resc
   worker, an image that failed there while it runs elsewhere or is a local Tart VM, and retries on
   a backoff). A VM left off its placement is kept while `JobLoad.Busy`, never deleted under its
   job. Enrol (S3) checks only the hard selector. `Spec.Warnings` flags a `host:` in
-  `workerSelector`; `preferWorkers` is ignored, with a warning. Never add a way to pin a pool.
+  `workerSelector`; `preferWorkers` is ignored, with a warning. Never add a way to pin a pool. The test job (`internal/nomadprobe`, S25) is the one job pinned to a
+  node and is not placement: the control plane picked that node for a VM it listed itself.
 
 ## One job, one watched copy — keep it that way
 
@@ -589,6 +591,32 @@ found with no record). The bit is set iff a reason is present. Keep it that way:
 - `PoolHealth.WaitReason` holds a job for a snooze that lapsed but isn't cleared, or that ended
   (`EndedAt`) after the fleet observation was listed (`Plan.ListedAt`): never fail a job as "every
   worker is paused" in that window (spec L4).
+
+## Nomad probes — keep it that way
+
+`grove worker verify`, `grove setup` and `grove doctor --fix` prove each of this Mac's VMs runs a
+job: the worker's broker sends `Grove-Worker-Request: probe=<id>` on its poll (spec S5: no new
+route), and `internal/nomadprobe` runs a test job on each VM and answers on later polls
+(`BrokerEntriesResponse.Probe`; the id is the whole request).
+
+- The job is `nomad/jobs/probe.nomad.hcl`, a control-plane-owned fixed script: `echo grove-probe-ok`
+  in the pool's runner image (Linux) or `/bin/echo` / `xcodebuild -version` as `_grovejob` on
+  `raw_exec` (macOS, the shell job's own user; never a new privilege path). No payload, no meta, no
+  env, no caller-chosen image, command, node or pool. `Render` validates every input (node UUID,
+  pool, node pool, VM name, runner image).
+- One node constraint (`${node.unique.id}`) and the pool's node pool, chosen by the control plane
+  from Orchard's running VMs of the requesting worker (the bound broker credential's name, never
+  the request), its ready, eligible node of the VM's name. Sealed, GPU and `NoBroker` pools are
+  skipped; another worker's VMs are never listed.
+- Never through `dispatch.Service`: no `jobs.json` record, no redispatch, no history. The probe job
+  is purged (`StopJob(purge=true)`) in a `defer`, whatever happened, and results live in memory for
+  an hour (an answered id is never rerun).
+- Rate limits: one run in flight and one per 10 minutes per worker (30 s after a run that found a
+  failure, so a repair can be followed by a second run); a refused id stays refused. Detail text is
+  printable ASCII, 200 bytes.
+- Only a bound worker credential (not a GPU node, not an unbound one) gets `Probe`. Keep it that
+  way: `internal/server/handlers_broker_probe_test.go`, `internal/nomadprobe/prober_test.go` and
+  `nomad/jobs/probe_test.go` assert it.
 
 ## Job environments — keep it that way
 

@@ -1599,6 +1599,18 @@ The relay covers Linux guests; a macOS guest that never joins is only rebuilt, n
 `grove worker verify [--timeout 20m]` runs the same wait (and the same repair, once) and exits
 non-zero when VMs are still not nodes at the timeout; `grove setup` runs it at the end.
 
+**A test job on each VM.** Being a Nomad node does not prove a VM runs a job, so once every VM is a
+node, `grove worker verify`, `grove setup` and `grove doctor --fix` (after its repair) ask the control
+plane, through the broker's poll (`Grove-Worker-Request: probe=<id>`), for a test job on each VM of
+that Mac. The control plane runs its own fixed job (`nomad/jobs/probe.nomad.hcl`: `echo` in the pool's
+runner image on Linux; `/bin/echo`, or `xcodebuild -version` in a `hostXcode` pool, as `_grovejob`
+on macOS) pinned to that VM's node, waits up to 2 minutes per VM, and always purges it. The request
+names nothing: the control plane picks the VMs from Orchard's running ones on that worker, skipping
+sealed and GPU pools. A VM already running a job passes without one. Each Mac gets one run at a time
+and one per 10 minutes (30 seconds after a run that failed). The probe job is never in `grove jobs`;
+the result per VM is in `~/.config/grove/not-joined.json` under `probe`. A control plane older than
+this feature never answers, and verify says so; `--no-test-job` skips the test.
+
 `grove doctor` on the worker Mac itself reports it too (`vms-joined`): the control plane hands each
 worker's broker its own not-joined VMs on the broker's poll, and the broker writes them, with the
 time of the report, to `~/.config/grove/not-joined.json` (names, times and Nomad's error, no
