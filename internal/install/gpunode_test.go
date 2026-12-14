@@ -89,3 +89,12 @@ func TestGPUNodePlan_RefusesAnotherNVIDIAKey(t *testing.T) {
 		t.Fatal("apt list written for a key that doesn't match")
 	}
 }
+
+// systemd gives a unit no $HOME, and the agent's config and credential live under root's home: a
+// unit without HOME left a joined node unable to find them (it never collected its Nomad identity).
+func TestGPUNodeAgentUnit_SetsHome(t *testing.T) {
+	unit := GPUNodeAgentUnit("/usr/local/bin/grove")
+	if !strings.Contains(unit, "\nEnvironment=HOME=/root\n") {
+		t.Fatalf("agent unit sets no HOME:\n%s", unit)
+	}
+}

@@ -113,7 +113,8 @@ func RenderNodeConfig(p Paths, id *fleet.NodeIdentity) string {
 	return b.String()
 }
 
-// RenderStaticConfig is client.hcl: a client only (no server), docker the only task driver (no
+// RenderStaticConfig is client.hcl (Apply keeps it current too, so a node installed by an older
+// grove gets a fix without reinstalling): a client only (no server), docker the only task driver (no
 // raw_exec: on a GPU node that would be root on the machine holding its key), the NVIDIA device
 // plugin, and the same docker fence as a Linux VM's (no volumes, no privileged), with only the
 // runc and nvidia runtimes.
@@ -123,6 +124,15 @@ data_dir   = %q
 plugin_dir = %q
 bind_addr  = "127.0.0.1"
 log_level  = "INFO"
+
+# Nomad refuses to start when it would default its advertise addresses to loopback, so say so
+# outright. The servers never dial a client (it holds its own RPC connection to them), so
+# loopback costs nothing; a macOS VM's client does the same (fleet macosNomadAdvertiseScript).
+advertise {
+  http = "127.0.0.1:4646"
+  rpc  = "127.0.0.1:4647"
+  serf = "127.0.0.1:4648"
+}
 
 client {
   enabled    = true
@@ -185,7 +195,7 @@ type Applied struct {
 }
 
 // Apply writes id into p: the TLS files (0600, in a 0700 directory), the introduction token when
-// there is one, and grove-node.hcl. Each file is written whole and renamed into place, and a file
+// there is one, and grove-node.hcl; and brings client.hcl up to this grove's RenderStaticConfig. Each file is written whole and renamed into place, and a file
 // that is a symlink is refused.
 func Apply(p Paths, id *fleet.NodeIdentity, now time.Time) (Applied, error) {
 	var a Applied
@@ -220,7 +230,24 @@ func Apply(p Paths, id *fleet.NodeIdentity, now time.Time) (Applied, error) {
 		return a, err
 	}
 	a.Config = changed
+	if err := os.MkdirAll(p.NomadConfigDir(), 0o755); err != nil {
+		return a, err
+	}
+	if changed, err = writeStaticFile(p.StaticConfig(), RenderStaticConfig(p)); err != nil {
+		return a, err
+	}
+	a.Config = a.Config || changed
 	return a, nil
+}
+
+// writeStaticFile is writeFile for client.hcl, which holds no secret and stays 0644 as the install
+// wrote it.
+func writeStaticFile(path, content string) (bool, error) {
+	changed, err := writeFile(path, content)
+	if err != nil {
+		return changed, err
+	}
+	return changed, os.Chmod(path, 0o644)
 }
 
 // writeFile writes content to path (0600) unless it already holds exactly that, and says whether

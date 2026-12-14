@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -244,7 +245,22 @@ func gpuNodeClient(ctx context.Context) (*apiclient.Client, error) {
 	return apiclient.New(cfg.Server.URL, tok), nil
 }
 
+// ensureHome sets $HOME to the running user's home directory when it is unset. systemd starts a
+// unit with no $HOME unless the unit sets one, and without it config.Load (os.UserConfigDir) fails,
+// so a GPU node installed with the older unit never found its own config: it logged "has not
+// joined yet" every 30 seconds, never collected its Nomad identity, and its Nomad client never
+// started. Fixing it here also repairs those nodes once they self-update.
+func ensureHome() {
+	if os.Getenv("HOME") != "" {
+		return
+	}
+	if u, err := user.Current(); err == nil && u.HomeDir != "" {
+		_ = os.Setenv("HOME", u.HomeDir)
+	}
+}
+
 func runGPUNodeAgent(cmd *cobra.Command, _ []string) error {
+	ensureHome()
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	runner := install.ExecRunner{}
