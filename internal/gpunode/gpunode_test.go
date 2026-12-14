@@ -117,8 +117,22 @@ func TestApplyWritesRootOnlyFilesAndConfig(t *testing.T) {
 	if strings.Contains(string(cfg), id.IntroToken) || strings.Contains(string(cfg), "PRIVATE KEY") {
 		t.Error("grove-node.hcl holds a secret")
 	}
+	if static, _ := os.ReadFile(p.StaticConfig()); string(static) != RenderStaticConfig(p) {
+		t.Errorf("client.hcl not written:\n%s", static)
+	}
 	if a, err := Apply(p, id, now); err != nil || a.Config || a.Cert || a.Intro {
 		t.Fatalf("same identity again: %+v %v", a, err)
+	}
+	// A client.hcl from an older grove (no advertise block: Nomad would not start) is replaced,
+	// and Nomad restarts for it.
+	if err := os.WriteFile(p.StaticConfig(), []byte("# older\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := Apply(p, id, now); err != nil || !a.Config {
+		t.Fatalf("stale client.hcl: %+v %v", a, err)
+	}
+	if fi, _ := os.Stat(p.StaticConfig()); fi.Mode().Perm() != 0o644 {
+		t.Errorf("client.hcl mode %v", fi.Mode())
 	}
 	if !CertNotAfter(p).Equal(id.NotAfter.Truncate(time.Second)) && CertNotAfter(p).Sub(id.NotAfter).Abs() > time.Second {
 		t.Errorf("CertNotAfter = %v, want %v", CertNotAfter(p), id.NotAfter)
@@ -147,7 +161,7 @@ func TestConfigsParseAndFence(t *testing.T) {
 	p := Paths{}
 	static := RenderStaticConfig(p)
 	parseHCL(t, "client.hcl", static)
-	for _, want := range []string{`"driver.allowlist" = "docker"`, "allow_privileged = false", `allow_runtimes   = ["runc", "nvidia"]`, `grove_gpu_node = "true"`, "nomad-device-nvidia", `bind_addr  = "127.0.0.1"`} {
+	for _, want := range []string{`"driver.allowlist" = "docker"`, "allow_privileged = false", `allow_runtimes   = ["runc", "nvidia"]`, `grove_gpu_node = "true"`, "nomad-device-nvidia", `bind_addr  = "127.0.0.1"`, `rpc  = "127.0.0.1:4647"`} {
 		if !strings.Contains(static, want) {
 			t.Errorf("client.hcl lacks %q", want)
 		}
