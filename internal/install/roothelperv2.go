@@ -344,7 +344,8 @@ func rootHelperApplyV2(ctx context.Context, r Runner, cfg RootHelperConfig, req 
 }
 
 // installHelperDaemon renders d's plist, installs it as root's and (re)loads the job. A daemon whose
-// installed plist is already this one and is loaded is left running: the helper's five-minute pass
+// installed plist is already this one, is loaded and whose process is not older than its program
+// (see daemonStale) is left running: the helper's five-minute pass
 // repeats the last request, and must not restart the worker each time.
 func installHelperDaemon(ctx context.Context, r Runner, cfg RootHelperConfig, d RootHelperDaemonV2) (string, error) {
 	plist, err := renderHelperDaemonPlist(cfg.User, d)
@@ -357,7 +358,8 @@ func installHelperDaemon(ctx context.Context, r Runner, cfg RootHelperConfig, d 
 	path := filepath.Join(daemonsDir(), d.Label+".plist")
 	target := "system/" + d.Label
 	if got, err := os.ReadFile(path); err == nil && string(got) == plist {
-		if _, _, err := r.Run(ctx, "/bin/launchctl", "print", target); err == nil {
+		if _, _, err := r.Run(ctx, "/bin/launchctl", "print", target); err == nil &&
+			!daemonStale(ctx, r, daemon{Label: d.Label, Program: d.Program}) {
 			return plist, nil
 		}
 	}
@@ -534,7 +536,7 @@ func helperDaemonsStep(r Runner, opts Options, cfg RootHelperConfig, ds []daemon
 		Check: func(ctx context.Context) (bool, error) {
 			for _, d := range ds {
 				same, err := daemonPlistCurrent(ctx, opts, d)
-				if err != nil || !same || !daemonLoaded(ctx, r, d) {
+				if err != nil || !same || !daemonLoaded(ctx, r, d) || daemonStale(ctx, r, d) {
 					return false, err
 				}
 			}

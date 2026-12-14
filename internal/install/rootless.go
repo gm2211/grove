@@ -216,7 +216,7 @@ func agentInstalled(ctx context.Context, r Runner, opts Options, d daemon) (bool
 	if err != nil || !same {
 		return false, err
 	}
-	return agentLoaded(ctx, r, opts, d), nil
+	return agentLoaded(ctx, r, opts, d) && !unitStale(ctx, r, agentDomain(opts)+"/"+d.Label, d.Program), nil
 }
 
 // workerAgentsStep is worker-daemons for a rootless install: render the worker and broker jobs as

@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -200,6 +202,55 @@ func daemonLoaded(ctx context.Context, r Runner, d daemon) bool {
 	return err == nil && strings.Contains(stdout, d.Program)
 }
 
+// daemonStale reports whether d's running process predates its program: the binary (or script) was
+// replaced after the process started, or the file the process was started from is gone. It is how
+// an install notices a broker that `brew upgrade` left running on the old build (the plist and the
+// job label are unchanged, so "same plist and loaded" alone says all is well). Any uncertainty (not
+// running, an unreadable pid, start time or file) is "not stale": a restart that cannot be verified
+// to help would only repeat on every run.
+func daemonStale(ctx context.Context, r Runner, d daemon) bool {
+	return unitStale(ctx, r, "system/"+d.Label, d.Program)
+}
+
+// unitStale is daemonStale for the launchd job target (system/<label> or gui/<uid>/<label>).
+func unitStale(ctx context.Context, r Runner, target, program string) bool {
+	stdout, _, err := r.Run(ctx, "launchctl", "print", target)
+	if err != nil {
+		return false
+	}
+	m := daemonPIDRE.FindStringSubmatch(stdout)
+	if m == nil {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(program)
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return false
+	}
+	lstart, _, err := r.Run(ctx, "ps", "-o", "lstart=", "-p", m[1])
+	if err != nil {
+		return false
+	}
+	started, err := time.ParseInLocation("Mon Jan _2 15:04:05 2006", strings.Join(strings.Fields(lstart), " "), time.Local)
+	if err != nil {
+		return false
+	}
+	if info.ModTime().After(started) {
+		return true
+	}
+	// The binary the process runs was deleted (brew cleanup removed the old Cellar).
+	comm, _, err := r.Run(ctx, "ps", "-o", "comm=", "-p", m[1])
+	if comm = strings.TrimSpace(comm); err == nil && filepath.IsAbs(comm) {
+		if _, statErr := os.Stat(comm); errors.Is(statErr, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
 // workerDaemonsStep installs and loads the daemons. It is privileged, so without root and --yes it
 // is run as part of the root script, like pmset and the VM firewall. Its check compares what is installed
 // with what grove renders, never with the staged copy.
@@ -220,7 +271,7 @@ func workerDaemonsStep(r Runner, opts Options, ds []daemon) Step {
 				if err != nil || !same {
 					return false, err
 				}
-				if !daemonLoaded(ctx, r, d) {
+				if !daemonLoaded(ctx, r, d) || daemonStale(ctx, r, d) {
 					return false, nil
 				}
 			}

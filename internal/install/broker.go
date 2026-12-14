@@ -170,6 +170,14 @@ func checkBroker(ctx context.Context, r Runner, opts Options) CheckResult {
 	} else if !daemonLoaded(ctx, r, d) {
 		return CheckResult{Name: name, OK: false, Detail: brokerLabel + " is not loaded in the system domain", Remediation: daemonsRemediation(opts)}
 	}
+	target := "system/" + d.Label
+	if opts.Rootless {
+		target = agentDomain(opts) + "/" + d.Label
+	}
+	if unitStale(ctx, r, target, d.Program) {
+		return CheckResult{Name: name, OK: false, Detail: brokerLabel + " is still running a build older than the grove binary on disk (an upgrade did not restart it, so it lacks what the new grove serves, e.g. the Nomad relay)",
+			Remediation: "re-run `grove install --role worker` (it restarts the broker)"}
+	}
 	gw, err := VMNetGateway(ctx, r)
 	if err != nil {
 		return CheckResult{Name: name, OK: false, Detail: err.Error()}
