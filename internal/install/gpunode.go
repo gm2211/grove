@@ -73,7 +73,8 @@ WantedBy=multi-user.target
 `, p.NodeConfig(), p.NomadConfigDir())
 }
 
-// GPUNodeAgentUnit runs `grove gpu-node run`.
+// GPUNodeAgentUnit runs `grove gpu-node run`, as root. HOME is set because systemd sets none, and
+// the agent's config and credential live under root's home (`grove gpu-node setup` wrote them there).
 func GPUNodeAgentUnit(grove string) string {
 	return fmt.Sprintf(`# Written by grove gpu-node install; do not edit.
 [Unit]
@@ -82,6 +83,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Environment=HOME=/root
 ExecStart=%s gpu-node run
 Restart=always
 RestartSec=10
