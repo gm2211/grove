@@ -505,3 +505,8 @@ export function approveJoin(code: string): void {
   const at = pendingJoins.findIndex((join) => join.code === code);
   if (at >= 0) pendingJoins.splice(at, 1);
 }
+
+// Denying drops it from the list too; the real control plane keeps it a moment so the joiner is told.
+export function denyJoin(code: string): void {
+  approveJoin(code);
+}

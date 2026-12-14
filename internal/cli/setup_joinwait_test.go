@@ -80,3 +80,16 @@ func TestWaitForJoinSaysWhenTheRequestIsGone(t *testing.T) {
 		t.Fatalf("err = %v, want it to say the control plane forgot the request", err)
 	}
 }
+
+func TestWaitForJoinStopsWhenTheOperatorDenies(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"status":"denied"}`))
+	}))
+	defer srv.Close()
+	start := &joinStart{ID: "id", Secret: "s", deadline: time.Now().Add(time.Minute)}
+	_, err := waitForJoin(context.Background(), srv.URL, start, &bytes.Buffer{})
+	if err == nil || err.Error() != "the operator denied this join on the control plane" {
+		t.Fatalf("err = %v, want the denied message", err)
+	}
+}

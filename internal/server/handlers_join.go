@@ -23,6 +23,10 @@ const maxPendingJoins = 256
 // tailnet peer can't fill the global table (or an operator's approval list) by itself.
 const maxPendingJoinsPerSource = 5
 
+// joinDeniedKeep is how long a denied request stays, so the joiner's next poll learns it was
+// denied instead of seeing it vanish.
+const joinDeniedKeep = 2 * time.Minute
+
 // maxJoinRequestBody bounds POST /join/requests, the one route that reads a body from a caller
 // with no credential: a name and an address.
 const maxJoinRequestBody = 4 << 10
@@ -33,8 +37,11 @@ type joinRequest struct {
 	ApprovedAt                        time.Time
 	Approved                          bool
 	Approving                         bool
-	BootstrapToken                    string
-	ClientToken, DeviceID             string
+	// Denied: the operator refused this request. It is kept for joinDeniedKeep so the asker's
+	// next poll says why it stopped, and never holds a credential.
+	Denied                bool
+	BootstrapToken        string
+	ClientToken, DeviceID string
 	// BrokerToken is the worker's credential-broker credential: only ScopeBroker, named after
 	// the worker, so its `grove broker` can pull the entries of jobs placed on it. It is bound to
 	// TailnetIP, the address this request came from, and to that address's Tailscale node.
@@ -66,7 +73,7 @@ func (s *Server) ActiveJoins() int {
 	defer s.joins.mu.Unlock()
 	n := 0
 	for _, jr := range s.joins.byID {
-		if now.Before(jr.ExpiresAt) {
+		if now.Before(jr.ExpiresAt) && !jr.Denied {
 			n++
 		}
 	}
@@ -133,7 +140,7 @@ func (s *Server) handleCreateJoinRequest(w http.ResponseWriter, r *http.Request)
 			delete(s.joins.byID, existingID)
 			continue
 		}
-		if existing.TailnetIP == source && !existing.Approved {
+		if existing.TailnetIP == source && !existing.Approved && !existing.Denied {
 			fromSource++
 		}
 	}
@@ -271,6 +278,10 @@ func (s *Server) handlePollJoinRequest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "join request expired", http.StatusGone)
 		return
 	}
+	if jr.Denied {
+		s.writeJSON(w, http.StatusForbidden, map[string]string{"status": "denied"})
+		return
+	}
 	if !jr.Approved {
 		s.writeJSON(w, http.StatusAccepted, map[string]string{"status": "pending"})
 		return
@@ -354,7 +365,7 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 	s.joins.mu.Lock()
 	var jr *joinRequest
 	for _, candidate := range s.joins.byID {
-		if candidate.Code == code && time.Now().Before(candidate.ExpiresAt) {
+		if candidate.Code == code && !candidate.Denied && time.Now().Before(candidate.ExpiresAt) {
 			jr = candidate
 			break
 		}
@@ -402,6 +413,11 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.joins.mu.Lock()
+	if jr.Denied {
+		s.joins.mu.Unlock()
+		http.Error(w, "join request not found or expired", http.StatusNotFound)
+		return
+	}
 	if jr.Approved {
 		name := jr.Name
 		s.joins.mu.Unlock()
@@ -481,6 +497,35 @@ func (s *Server) handleApproveJoinRequest(w http.ResponseWriter, r *http.Request
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "approved", "name": jr.Name})
 }
 
+// handleDenyJoinRequest refuses a pending join: the request stays briefly so the joiner's poll
+// answers 403 "denied", never issues a credential, and drops off the pending list. Operator scope
+// only (see requiredScope). An approved or mid-approval request is past denying (409); revoke its
+// credential instead.
+func (s *Server) handleDenyJoinRequest(w http.ResponseWriter, r *http.Request) {
+	code := strings.ToUpper(r.PathValue("code"))
+	s.joins.mu.Lock()
+	defer s.joins.mu.Unlock()
+	var jr *joinRequest
+	for _, candidate := range s.joins.byID {
+		if candidate.Code == code && !candidate.Denied && time.Now().Before(candidate.ExpiresAt) {
+			jr = candidate
+			break
+		}
+	}
+	if jr == nil {
+		http.Error(w, "join request not found or expired", http.StatusNotFound)
+		return
+	}
+	if jr.Approved || jr.Approving {
+		http.Error(w, "join request is already approved or being approved; it can no longer be denied", http.StatusConflict)
+		return
+	}
+	jr.Denied = true
+	jr.ExpiresAt = time.Now().Add(joinDeniedKeep)
+	s.log.Info("join: denied", "name", jr.Name, "ip", jr.TailnetIP, "brokerOnly", jr.BrokerOnly, "gpuNode", jr.GPUNode, "by", principalFromContext(r.Context()).ID)
+	s.writeJSON(w, http.StatusOK, map[string]string{"status": "denied", "name": jr.Name})
+}
+
 // pendingJoin is what an operator needs to recognise a Mac that is waiting to be let in, and the
 // code that lets them do it. It deliberately never carries the request's ID or secret: those two
 // are the worker's own proof of identity when it polls, and an operator never needs them.
@@ -517,7 +562,7 @@ func (s *Server) handleListPendingJoins(w http.ResponseWriter, r *http.Request) 
 			delete(s.joins.byID, id)
 			continue
 		}
-		if jr.Approved || jr.Approving {
+		if jr.Approved || jr.Approving || jr.Denied {
 			continue
 		}
 		out = append(out, pendingJoin{Code: jr.Code, Name: jr.Name, TailnetIP: jr.TailnetIP, ExpiresAt: jr.ExpiresAt.UTC(), BrokerOnly: jr.BrokerOnly, GPUNode: jr.GPUNode})

@@ -64,6 +64,7 @@ def snoozeRouteWorker (p : Str) : Option Str :=
 def operatorOnly (p : Str) : Bool :=
   p == "/access".toList || startsWith p "/access/".toList || p == "/secrets".toList ||
   startsWith p "/secrets/".toList || startsWith p "/join/approve/".toList ||
+  startsWith p "/join/deny/".toList ||
   p == "/join/pending".toList || p == "/fleet/update".toList || p == "/fleet/tailscale/update".toList ||
   startsWith p "/vms/".toList || startsWith p "/workers/".toList ||
   startsWith p "/github/".toList || startsWith p "/registry/".toList
@@ -344,6 +345,9 @@ theorem route_worker_tailscale_update (n : Str) (hn : Seg n) :
 
 theorem route_join_approve (code : Str) :
     requiredScope .POST ("/join/approve/".toList ++ code) = .operator := by route_scope
+
+theorem route_join_deny (code : Str) :
+    requiredScope .POST ("/join/deny/".toList ++ code) = .operator := by route_scope
 
 theorem route_access_devices (m : Method) : requiredScope m "/access/devices".toList = .operator := by
   cases m <;> decide
