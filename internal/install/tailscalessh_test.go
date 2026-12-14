@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -115,6 +116,9 @@ func TestTailscaleSSHStep_Apply(t *testing.T) {
 }
 
 func TestTailscaleSSHStep_AppAndNone(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("FindTailscale looks for Tailscale's macOS app only on darwin")
+	}
 	withTailscaledSocket(t, "/nonexistent/tailscaled.socket")
 	step := tailscaleSSHStep(NewFakeRunner(), tsOpts(tailscaleStandaloneBinary))
 	if step == nil || step.Privileged || !strings.Contains(step.SkipReason, "brew install tailscale") {
@@ -147,6 +151,9 @@ func TestTailscaleSSHStep_RootlessSkips(t *testing.T) {
 }
 
 func TestCheckTailscaleSSH_PrefersSocket(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("FindTailscale looks for Tailscale's macOS app only on darwin")
+	}
 	withTailscaledSocket(t, "/var/run/tailscaled.socket")
 	r := NewFakeRunner()
 	r.Script("/usr/bin/curl -sS -m 5 --unix-socket /var/run/tailscaled.socket "+tsPrefsURL, FakeResult{Stdout: `{"RunSSH": true}`})
