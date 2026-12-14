@@ -456,6 +456,8 @@ func waitForJoin(ctx context.Context, serverURL string, start *joinStart, warn i
 			return result, nil
 		case errors.As(err, &pe) && pe.Status == http.StatusNotFound:
 			return nil, errors.New("the control plane no longer has this join request: it restarted (for example to update) or the request expired. Run `grove setup` again for a new code")
+		case errors.As(err, &pe) && pe.Status == http.StatusForbidden:
+			return nil, errors.New(joinDeniedMessage)
 		case errors.As(err, &pe) && pe.Status == http.StatusGone:
 			return nil, errors.New("join approval expired; run `grove setup` again")
 		case err != nil:
@@ -481,6 +483,9 @@ func waitForJoin(ctx context.Context, serverURL string, start *joinStart, warn i
 		}
 	}
 }
+
+// joinDeniedMessage is what the joiner is told when the operator denied its request.
+const joinDeniedMessage = "the operator denied this join on the control plane"
 
 // joinPollError is a poll the control plane answered with an unexpected status.
 type joinPollError struct {

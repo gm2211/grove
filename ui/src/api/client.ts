@@ -229,6 +229,14 @@ export const api = {
     await request<void>(`/api/v1/join/approve/${encodeURIComponent(code)}`, { method: "POST" });
   },
 
+  async denyJoin(code: string): Promise<void> {
+    if (isMock) {
+      mock.denyJoin(code);
+      return delay(undefined, 400);
+    }
+    await request<void>(`/api/v1/join/deny/${encodeURIComponent(code)}`, { method: "POST" });
+  },
+
   async getHealth(): Promise<HealthResponse> {
     if (isMock) return delay({ ok: true, orchard: true, nomad: true, version: "mock" });
     return request<HealthResponse>("/api/v1/healthz");

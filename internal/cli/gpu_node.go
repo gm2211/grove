@@ -224,6 +224,8 @@ func joinPoll(ctx context.Context, target string, headers map[string]string, out
 		return resp.StatusCode, nil
 	case http.StatusOK:
 		return resp.StatusCode, json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(out)
+	case http.StatusForbidden:
+		return resp.StatusCode, errors.New(joinDeniedMessage)
 	default:
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return resp.StatusCode, fmt.Errorf("join: %s: %s", resp.Status, strings.TrimSpace(string(b)))

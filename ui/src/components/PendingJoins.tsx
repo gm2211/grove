@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
 import { Button } from "./Button";
+import { ConfirmButton } from "./ConfirmButton";
 import { formatDurationMs } from "../lib/format";
 
 /**
@@ -32,6 +33,11 @@ export function PendingJoins() {
     onSettled: () => client.invalidateQueries({ queryKey: ["join", "pending"] }),
   });
 
+  const deny = useMutation({
+    mutationFn: (code: string) => api.denyJoin(code),
+    onSettled: () => client.invalidateQueries({ queryKey: ["join", "pending"] }),
+  });
+
   if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return null;
   if (!data || data.length === 0) return null;
 
@@ -48,7 +54,9 @@ export function PendingJoins() {
               : "A Mac is waiting to join"
             : `${data.length} machines are waiting to join`}
         </h2>
-        <span className="ml-auto text-[12px] text-[#a3b0b4]">Approving mints its worker and device credentials.</span>
+        <span className="ml-auto text-[12px] text-[#a3b0b4]">
+          Approving mints its worker and device credentials. Denying tells it no and mints nothing.
+        </span>
       </div>
 
       <ul className="m-0 flex list-none flex-col p-0">
@@ -85,12 +93,20 @@ export function PendingJoins() {
                   variant="primary"
                   size="sm"
                   className="ml-auto"
-                  disabled={approve.isPending}
+                  disabled={approve.isPending || deny.isPending}
                   onClick={() => approve.mutate(join.code)}
                 >
                   {approve.isPending && approve.variables === join.code ? "Approving…" : "Approve"}
                 </Button>
               )}
+              <ConfirmButton
+                size="sm"
+                label={deny.isPending && deny.variables === join.code ? "Denying…" : "Deny"}
+                confirmLabel="Deny for sure?"
+                disabled={approve.isPending || deny.isPending}
+                title="Refuse this join; the machine is told the operator denied it"
+                onConfirm={() => deny.mutate(join.code)}
+              />
             </li>
           );
         })}
@@ -99,6 +115,11 @@ export function PendingJoins() {
       {approve.error ? (
         <p className="m-0 text-xs" style={{ color: "var(--red-text)" }}>
           Could not approve: {String(approve.error)}
+        </p>
+      ) : null}
+      {deny.error ? (
+        <p className="m-0 text-xs" style={{ color: "var(--red-text)" }}>
+          Could not deny: {String(deny.error)}
         </p>
       ) : null}
     </section>

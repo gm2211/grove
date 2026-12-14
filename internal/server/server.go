@@ -248,6 +248,7 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("GET /join/requests/{id}", s.handlePollJoinRequest)
 	api.HandleFunc("GET /join/pending", s.handleListPendingJoins)
 	api.HandleFunc("POST /join/approve/{code}", s.handleApproveJoinRequest)
+	api.HandleFunc("POST /join/deny/{code}", s.handleDenyJoinRequest)
 	api.HandleFunc("GET /access/devices", s.handleListDevices)
 	api.HandleFunc("POST /access/devices", s.handleIssueDevice)
 	api.HandleFunc("DELETE /access/devices/{id}", s.handleRevokeDevice)

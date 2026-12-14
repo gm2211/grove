@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,5 +218,115 @@ func TestPendingJoinsAreOperatorOnlyAndClearOnApproval(t *testing.T) {
 	joins = listed()
 	if len(joins) != 1 || joins[0].Name != "mac-two" {
 		t.Fatalf("after approval pending=%+v, want only mac-two", joins)
+	}
+}
+
+func TestDenyJoin(t *testing.T) {
+	access, err := NewAccessStore(t.TempDir() + "/devices.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer(&fakeOrchard{}, nil, nil, Options{Token: "operator-secret", AccessStore: access, ControllerURL: "http://100.64.0.1:6120", ServerURL: "http://100.64.0.1:6130", IssueWorkerBootstrap: func(context.Context, string) (string, error) { return "worker-bootstrap", nil }})
+	type started struct{ ID, Secret, Code string }
+	create := func(name, ip string) started {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/join/requests", bytes.NewBufferString(`{"name":"`+name+`","tailnetIp":"`+ip+`"}`))
+		req.RemoteAddr = ip + ":40000"
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %s status=%d body=%s", name, rec.Code, rec.Body.String())
+		}
+		var s started
+		_ = json.Unmarshal(rec.Body.Bytes(), &s)
+		return s
+	}
+	do := func(method, path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	poll := func(s started) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/join/requests/"+s.ID, nil)
+		req.Header.Set("X-Grove-Join-Secret", s.Secret)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+
+	victim := create("deny-me", "192.0.2.10")
+	other := create("keep-me", "192.0.2.11")
+	if n := srv.ActiveJoins(); n != 2 {
+		t.Fatalf("ActiveJoins = %d, want 2", n)
+	}
+
+	// Not the operator: refused, and the request is untouched.
+	if rec := do(http.MethodPost, "/api/v1/join/deny/"+victim.Code, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("deny without credential = %d, want 401", rec.Code)
+	}
+	readTok, _, _ := access.Issue("reader", []string{ScopeRead, ScopeDispatch})
+	if rec := do(http.MethodPost, "/api/v1/join/deny/"+victim.Code, readTok); rec.Code != http.StatusForbidden {
+		t.Fatalf("deny with read+dispatch scope = %d, want 403", rec.Code)
+	}
+	if rec := poll(victim); rec.Code != http.StatusAccepted {
+		t.Fatalf("poll after refused deny = %d, want 202", rec.Code)
+	}
+
+	if rec := do(http.MethodPost, "/api/v1/join/deny/NOSUCHCD", "operator-secret"); rec.Code != http.StatusNotFound {
+		t.Fatalf("deny unknown code = %d, want 404", rec.Code)
+	}
+	if rec := do(http.MethodPost, "/api/v1/join/deny/"+strings.ToLower(victim.Code), "operator-secret"); rec.Code != http.StatusOK {
+		t.Fatalf("deny = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Gone from the pending list, and no longer holds up a self-update.
+	pending := do(http.MethodGet, "/api/v1/join/pending", "operator-secret")
+	if strings.Contains(pending.Body.String(), victim.Code) || !strings.Contains(pending.Body.String(), other.Code) {
+		t.Fatalf("pending after deny = %s", pending.Body.String())
+	}
+	if n := srv.ActiveJoins(); n != 1 {
+		t.Fatalf("ActiveJoins after deny = %d, want 1", n)
+	}
+	// The joiner is told, and gets no credential.
+	got := poll(victim)
+	if got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), `"status":"denied"`) || strings.Contains(got.Body.String(), "Token") {
+		t.Fatalf("poll after deny = %d %s", got.Code, got.Body.String())
+	}
+	// Approving or denying a denied code finds nothing, and issues nothing.
+	if rec := do(http.MethodPost, "/api/v1/join/approve/"+victim.Code, "operator-secret"); rec.Code != http.StatusNotFound {
+		t.Fatalf("approve denied = %d, want 404", rec.Code)
+	}
+	if rec := do(http.MethodPost, "/api/v1/join/deny/"+victim.Code, "operator-secret"); rec.Code != http.StatusNotFound {
+		t.Fatalf("deny twice = %d, want 404", rec.Code)
+	}
+	if n := len(access.List()); n != 1 {
+		t.Fatalf("%d credentials exist, want only the 1 issued by this test", n)
+	}
+
+	// An approved request can no longer be denied.
+	if rec := do(http.MethodPost, "/api/v1/join/approve/"+other.Code, "operator-secret"); rec.Code != http.StatusOK {
+		t.Fatalf("approve = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodPost, "/api/v1/join/deny/"+other.Code, "operator-secret"); rec.Code != http.StatusConflict {
+		t.Fatalf("deny approved = %d, want 409", rec.Code)
+	}
+	if rec := poll(other); rec.Code != http.StatusOK {
+		t.Fatalf("approved request poll = %d, want 200", rec.Code)
+	}
+
+	// Mid-approval is refused too.
+	mid := create("mid", "192.0.2.12")
+	srv.joins.mu.Lock()
+	for _, jr := range srv.joins.byID {
+		if jr.Code == mid.Code {
+			jr.Approving = true
+		}
+	}
+	srv.joins.mu.Unlock()
+	if rec := do(http.MethodPost, "/api/v1/join/deny/"+mid.Code, "operator-secret"); rec.Code != http.StatusConflict {
+		t.Fatalf("deny approving = %d, want 409", rec.Code)
 	}
 }
