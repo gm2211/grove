@@ -35,8 +35,9 @@ const (
 	// caffeinateBin is an absolute path: launchd starts jobs with a minimal PATH.
 	caffeinateBin = "/usr/bin/caffeinate"
 
-	rootlessFirewallSkip = "needs root (pf), so it is not installed: VMs on this Mac are NOT fenced off the host's other ports and your LAN"
-	rootlessSoftnetSkip  = "needs root (setuid softnet), so it is not done: fleet.yaml pools with network: isolated can't run on this Mac"
+	rootlessFirewallSkip     = "needs root (pf), so it is not installed: VMs on this Mac are NOT fenced off the host's other ports and your LAN"
+	rootlessTailscaleSSHSkip = "needs root, so it is not done: no Tailscale SSH, so `tailscale ssh` can't reach this Mac unless an admin runs `sudo tailscale set --ssh`"
+	rootlessSoftnetSkip      = "needs root (setuid softnet), so it is not done: fleet.yaml pools with network: isolated can't run on this Mac"
 )
 
 // agentRecheckDelay is how long to wait between looks at a LaunchAgent that was just loaded: launchd
@@ -537,6 +538,12 @@ func rootlessSkipSteps(opts Options) []Step {
 	steps := []Step{{Name: "host-firewall", SkipReason: rootlessFirewallSkip}}
 	if opts.Softnet {
 		steps = append(steps, Step{Name: "softnet-root", SkipReason: rootlessSoftnetSkip})
+	}
+	if ts := tailscaleSSHStep(nil, opts); ts != nil {
+		if ts.SkipReason == "" { // a root step: it can't run here
+			ts = &Step{Name: "tailscale-ssh", SkipReason: rootlessTailscaleSSHSkip}
+		}
+		steps = append(steps, *ts)
 	}
 	return steps
 }

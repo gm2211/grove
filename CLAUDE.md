@@ -112,6 +112,13 @@ calls, returns scripted results) is for tests. This is what makes `--dry-run` ac
 - The worker runs Tart only through the grove copy (`tartheadless.go`: `Grove Tart.app`, LSUIElement,
   ad-hoc signed with only the virtualization entitlement, first on the wrapper's PATH; the wrapper
   fails closed with exit 78). Never put Homebrew's `tart` ahead of it.
+- Setup turns on Tailscale SSH (`tailscalessh.go`, step `tailscale-ssh`), so a Mac without Remote
+  Login can still be reached and repaired with `tailscale ssh`. With the open-source tailscaled's
+  socket (`/var/run/tailscaled.socket`) it is a privileged root step that PATCHes `RunSSH` through
+  tailscaled's LocalAPI with only `/usr/bin/curl`; its Check reads the same prefs without root, so
+  an already-on Mac asks nobody. Tailscale's macOS app (standalone or App Store) can't run the SSH
+  server: that step is a skip naming the switch to Homebrew's tailscaled. A rootless install skips it
+  too. It stores nothing and never needs a password; who may connect is the tailnet's SSH policy.
 - A worker's secrets (Orchard bootstrap token, broker credential, registry login) are 0600 files
   in `~/.config/grove/credentials` (`credfile.go`: atomic write, refuses symlinks and foreign
   owners), because a boot-time daemon has no unlocked login Keychain. The Keychain items of an
