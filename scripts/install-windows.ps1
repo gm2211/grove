@@ -226,7 +226,9 @@ function Install-GroveNode {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $tar = Join-Path $Home_ $RootfsFile
     Invoke-WebRequest -UseBasicParsing -Uri "$RootfsBase/$RootfsFile" -OutFile $tar
-    $sums = (Invoke-WebRequest -UseBasicParsing -Uri "$RootfsBase/SHA256SUMS").Content
+    # Windows PowerShell 5.1 returns .Content as bytes for a non-text content type (SHA256SUMS is
+    # served as application/octet-stream), which matched no line and refused every download.
+    $sums = [Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing -Uri "$RootfsBase/SHA256SUMS").RawContentStream.ToArray())
     $want = ($sums -split "`n" | Where-Object { $_ -match "\s\*?$([regex]::Escape($RootfsFile))\s*$" } | ForEach-Object { ($_ -split '\s+')[0] }) | Select-Object -First 1
     $got = (Get-FileHash -Algorithm SHA256 $tar).Hash.ToLower()
     if (-not $want -or $got -ne $want.ToLower()) { Remove-Item $tar; Die "Ubuntu image checksum mismatch (got $got, want $want)" }
