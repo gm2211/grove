@@ -460,6 +460,12 @@ controller), and install says so instead of asking for `--controller` and `--tok
 walkthrough offers to run the grove command that fixes a row (`grove setup`, `grove setup
 --rejoin` for a missing broker credential, `grove setup --user <account>`) instead of printing it.
 
+Setup also turns on Tailscale SSH (a root step, folded into the same one `sudo`), so another machine
+on the tailnet can `tailscale ssh` to a Mac that has no Remote Login and repair it; who may connect is
+your tailnet's SSH policy. That needs Homebrew's `tailscaled`: Tailscale's macOS app can't run the
+Tailscale SSH server, and setup says so and names the switch (`brew install tailscale && sudo brew
+services start tailscale && sudo tailscale up --ssh`). A rootless install skips it.
+
 ### Control plane (the always-on machine, Linux or a Mac)
 
 ```bash

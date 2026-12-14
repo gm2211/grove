@@ -232,6 +232,9 @@ func buildWorkerSteps(r Runner, opts Options, out io.Writer) []Step {
 	steps = append(steps, retireOtherUserStacksStep(r, opts, opts.hostname()))
 	steps = append(steps, workerFinishSteps(r, opts, daemons, bk, out)...)
 	steps = append(steps, hostFirewallSteps(r, opts)...)
+	if step := tailscaleSSHStep(r, opts); step != nil {
+		steps = append(steps, *step)
+	}
 	return steps
 }
 
