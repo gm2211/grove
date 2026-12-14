@@ -81,6 +81,7 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 	results = append(results, checkTailscale(ctx, opts))
 	if opts.goos() == "darwin" {
 		results = append(results, checkXcodeCLT(ctx, r, opts))
+		results = append(results, checkTailscaleSSH(ctx, r, opts))
 	}
 	if opts.goos() == "linux" && cfg != nil && cfg.Server.Listen != "" {
 		results = append(results, checkLinger(ctx, r, opts))
