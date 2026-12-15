@@ -212,6 +212,25 @@ func daemonStale(ctx context.Context, r Runner, d daemon) bool {
 	return unitStale(ctx, r, "system/"+d.Label, d.Program)
 }
 
+// WorkerDaemonsStale names the worker daemons (or, for a rootless install, agents) of this user's
+// worker whose running process predates its program: the ones `brew upgrade` or an update left on
+// the old build. Empty when none is, or when a job is not running (see daemonStale).
+func WorkerDaemonsStale(ctx context.Context, r Runner, opts Options) []string {
+	var stale []string
+	for _, d := range workerDaemons(opts) {
+		s := daemonStale(ctx, r, d)
+		if !s {
+			if _, err := os.Stat(agentPlistPath(opts, d.Label)); err == nil {
+				s = unitStale(ctx, r, agentDomain(opts)+"/"+d.Label, d.Program)
+			}
+		}
+		if s {
+			stale = append(stale, d.Name)
+		}
+	}
+	return stale
+}
+
 // unitStale is daemonStale for the launchd job target (system/<label> or gui/<uid>/<label>).
 func unitStale(ctx context.Context, r Runner, target, program string) bool {
 	stdout, _, err := r.Run(ctx, "launchctl", "print", target)
