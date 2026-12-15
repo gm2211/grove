@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,7 +26,9 @@ var selfUpdateCmd = &cobra.Command{
 	Short:   "Install the latest grove release over this binary (verified), then check this machine",
 	Long: `Downloads the latest grove release, verifies it against the release's checksums.txt, and
 replaces this binary, keeping the old one beside it as grove.<version>.bak. If a worker is
-installed for this user, its install is re-run with the new binary (no sudo).
+installed for this user, its install is re-run with the new binary (no sudo). When this grove is
+already the latest release, it still restarts the worker's broker or Orchard worker if it is
+running an older grove than the one on disk (a ` + "`brew upgrade`" + ` leaves it so).
 
 ` + "`grove serve`" + ` and the worker's broker do this by themselves, hourly, while no job is
 running, and then restart onto the new binary. Set ` + "`update: {auto: false}`" + ` in config.yaml to turn
@@ -44,24 +47,35 @@ func init() {
 func runSelfUpdate(cmd *cobra.Command, _ []string) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
-	u, err := newUpdater()
+	u, err := doctorUpdater()
 	if err != nil {
 		return err
 	}
-	latest, err := install.LatestGroveRelease(ctx, u.runner)
+	latest, err := doctorLatestRelease(ctx, u.runner)
 	if err != nil {
 		return err
 	}
 	onDisk := u.diskVersion(ctx)
 	if !install.NewerVersion(latest, onDisk) {
 		fmt.Fprintf(out, "grove %s is the latest release\n", onDisk)
-		return u.finishPending(ctx, out)
+		if err := u.finishPending(ctx, out); err != nil {
+			return err
+		}
+		if selfUpdateCheck {
+			return nil
+		}
+		return u.restartStaleDaemons(ctx, out)
 	}
 	if selfUpdateCheck {
 		fmt.Fprintf(out, "grove %s is available (this is %s)\n", strings.TrimPrefix(latest, "v"), onDisk)
 		return nil
 	}
 	if err := u.update(ctx, latest, out); err != nil {
+		if errors.Is(err, install.ErrHomebrew) {
+			// brew owns the binary, but daemons still on a build older than the one brew has
+			// installed are this command's to restart.
+			_ = u.restartStaleDaemons(ctx, out)
+		}
 		return err
 	}
 	fmt.Fprintln(out, "grove's running daemons restart onto it by themselves within minutes, once no job is running")
@@ -209,32 +223,81 @@ func (u *updater) finishPendingLocked(ctx context.Context, out io.Writer) error 
 		if lines := strings.Split(string(marker), "\n"); len(lines) > 1 && lines[1] == install.UserGroveBin(u.opts) {
 			bin = lines[1] // the copy the update went to; never any other path a file names
 		}
-		// Its own session and no tie to this process: a rootless install reloads the broker's
-		// LaunchAgent, which stops this process and its process group, and the install must
-		// live through that to load the new agent.
-		ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
-		defer cancel()
-		c := exec.CommandContext(ictx, bin, "install", "--role", "worker", "--no-sudo")
-		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		// Output to a file, not a pipe: a pipe would close under the install if this process ends.
-		logPath := filepath.Join(u.dir, "update-install.log")
-		logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-		if err != nil {
+		if err := rerunWorkerInstall(ctx, u, bin); err != nil {
 			return err
-		}
-		defer logf.Close()
-		c.Stdout, c.Stderr = logf, logf
-		home, _ := os.UserHomeDir()
-		c.Env = append(os.Environ(),
-			"PATH="+install.UnattendedPath(os.Getenv("PATH"), home),
-			install.UnattendedEnv+"=1")
-		if err := c.Run(); err != nil {
-			text, _ := os.ReadFile(logPath)
-			return fmt.Errorf("re-run the worker install with the new grove: %w\n%s", err, tail(string(text), 6000))
 		}
 		fmt.Fprintln(out, "worker install re-run with the new grove")
 	}
 	return os.Remove(u.pendingPath())
+}
+
+// rerunWorkerInstall runs bin's `install --role worker --no-sudo`. A var so tests don't start
+// processes.
+var rerunWorkerInstall = func(ctx context.Context, u *updater, bin string) error {
+	// Its own session and no tie to this process: a rootless install reloads the broker's
+	// LaunchAgent, which stops this process and its process group, and the install must
+	// live through that to load the new agent.
+	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ictx, bin, "install", "--role", "worker", "--no-sudo")
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Output to a file, not a pipe: a pipe would close under the install if this process ends.
+	logPath := filepath.Join(u.dir, "update-install.log")
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logf.Close()
+	c.Stdout, c.Stderr = logf, logf
+	home, _ := os.UserHomeDir()
+	c.Env = append(os.Environ(),
+		"PATH="+install.UnattendedPath(os.Getenv("PATH"), home),
+		install.UnattendedEnv+"=1")
+	if err := c.Run(); err != nil {
+		text, _ := os.ReadFile(logPath)
+		return fmt.Errorf("re-run the worker install with the new grove: %w\n%s", err, tail(string(text), 6000))
+	}
+	return nil
+}
+
+// staleWorkerDaemons names this user's worker daemons running an older grove than their program
+// on disk. A var so tests don't read launchd.
+var staleWorkerDaemons = install.WorkerDaemonsStale
+
+// restartStaleDaemons restarts a worker's broker or Orchard worker still running a grove older
+// than the one on disk (a `brew upgrade` swaps the binary under them), by re-running the worker
+// install, which restarts what it finds stale. Nothing to do on a Mac with no worker here.
+func (u *updater) restartStaleDaemons(ctx context.Context, out io.Writer) error {
+	if !doctorWorkerHere() {
+		return nil
+	}
+	stale := staleWorkerDaemons(ctx, u.runner, u.opts)
+	if len(stale) == 0 {
+		return nil
+	}
+	names := strings.Join(stale, " and ")
+	unlock, err := lockFile(filepath.Join(u.dir, "update.lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	bin := u.exe
+	if u.invoked != "" && u.invoked != u.exe {
+		if _, err := os.Stat(u.invoked); err == nil {
+			bin = u.invoked // Homebrew's link: the grove brew installed, not the old Cellar path
+		}
+	}
+	// Said first: a rootless install reloads the broker's LaunchAgent, which may end this process.
+	fmt.Fprintf(out, "the %s is running an older grove; restarting it on the current one\n", names)
+	if err := rerunWorkerInstall(ctx, u, bin); err != nil {
+		return err
+	}
+	if left := staleWorkerDaemons(ctx, u.runner, u.opts); len(left) > 0 {
+		fmt.Fprintf(out, "the %s is still running an older grove; restarting it needs root and no root helper did it: run `grove doctor --fix`\n", strings.Join(left, " and "))
+		return nil
+	}
+	fmt.Fprintf(out, "restarted the %s\n", names)
+	return nil
 }
 
 func tail(s string, n int) string {
