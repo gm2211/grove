@@ -660,10 +660,7 @@ func TestVMsJoinedResult(t *testing.T) {
 	api := func(context.Context) (*fleetView, error) {
 		v := &fleetView{Problems: []fleet.Problem{{Kind: fleet.ProblemNotJoined, VM: "linux-a-0", Worker: "a", Since: started,
 			Reason: "dial tcp 100.101.229.60:4647: i/o timeout", Fix: fleet.NotJoinedFix("")}}}
-		v.Workers = append(v.Workers, struct {
-			Name   string `json:"name"`
-			Online bool   `json:"online"`
-		}{"a", true})
+		v.Workers = append(v.Workers, fleetViewWorker{Name: "a", Online: true})
 		return v, nil
 	}
 	r = vmsJoinedResult(ctx, oc, joinedNomad{}, api, now)

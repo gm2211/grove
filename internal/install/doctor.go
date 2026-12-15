@@ -81,6 +81,8 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 	results = append(results, checkTailscale(ctx, opts))
 	if opts.goos() == "darwin" {
 		results = append(results, checkXcodeCLT(ctx, r, opts))
+	}
+	if opts.goos() == "darwin" && workerInstalled(opts) {
 		results = append(results, checkTailscaleSSH(ctx, r, opts))
 	}
 	if opts.goos() == "linux" && cfg != nil && cfg.Server.Listen != "" {
@@ -108,6 +110,7 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 			checkNomadToken(ctx, cfg.Nomad),
 			checkBootLoops(ctx, cfg.Orchard),
 			checkVMsJoined(ctx, cfg),
+			checkWorkersSSH(ctx, cfg),
 			checkHTTPEndpoint(ctx, "grove-server", cfg.Server.URL, "/api/v1/healthz", cfg.Server.Token),
 		)
 		if cfg.Server.Listen != "" {
@@ -258,13 +261,22 @@ func bootLoopsResult(ctx context.Context, client orchard.Client) CheckResult {
 		Person: true, Remediation: "read the VM's startup log (`grove vm ls`, then the worker's Orchard log); grove rebuilds boot-looping VMs every " + fleet.FailedVMRetry.String()}
 }
 
-// fleetView is the part of GET /fleet the vms-joined check reads.
+// fleetViewWorker is a worker's entry in GET /fleet, as far as the checks read it. SSH is the
+// control plane's latest `tailscale ssh` verdict for it (absent until a worker asked for one).
+type fleetViewWorker struct {
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+	SSH    *struct {
+		Status  string `json:"status"`
+		Account string `json:"account"`
+		Fix     string `json:"fix"`
+	} `json:"ssh"`
+}
+
+// fleetView is the part of GET /fleet the vms-joined and workers-ssh checks read.
 type fleetView struct {
-	Workers []struct {
-		Name   string `json:"name"`
-		Online bool   `json:"online"`
-	} `json:"workers"`
-	Problems []fleet.Problem `json:"problems"`
+	Workers  []fleetViewWorker `json:"workers"`
+	Problems []fleet.Problem   `json:"problems"`
 }
 
 // checkVMsJoined fails when an online worker's running VMs have had no ready Nomad node for

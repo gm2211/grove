@@ -32,7 +32,7 @@ func newJoinHarness(t *testing.T) *joinHarness {
 
 func (h *joinHarness) report(problems []fleet.Problem, vms []fleet.WorkerVM, rejoin *fleet.RejoinAnswer) {
 	h.t.Helper()
-	if err := WriteNotJoinedReport(filepath.Join(h.dir, "not-joined.json"), problems, vms, rejoin, nil, h.now); err != nil {
+	if err := WriteNotJoinedReport(filepath.Join(h.dir, "not-joined.json"), problems, vms, rejoin, nil, nil, h.now); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -357,7 +357,7 @@ func probeResult(id string, done bool, vms ...nomadprobe.VMResult) *nomadprobe.R
 
 func (h *joinHarness) reportProbe(vms []fleet.WorkerVM, probe *nomadprobe.Result) {
 	h.t.Helper()
-	if err := WriteNotJoinedReport(filepath.Join(h.dir, "not-joined.json"), nil, vms, nil, probe, h.now); err != nil {
+	if err := WriteNotJoinedReport(filepath.Join(h.dir, "not-joined.json"), nil, vms, nil, probe, nil, h.now); err != nil {
 		h.t.Fatal(err)
 	}
 }

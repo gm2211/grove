@@ -18,14 +18,14 @@ func TestCheckWorkerVMsJoined(t *testing.T) {
 		t.Fatalf("missing: %+v", r)
 	}
 
-	if err := WriteNotJoinedReport(path, nil, nil, nil, nil, now.Add(-30*time.Minute)); err != nil {
+	if err := WriteNotJoinedReport(path, nil, nil, nil, nil, nil, now.Add(-30*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if r := checkWorkerVMsJoined(path, now); !r.OK || !r.Warn || !strings.Contains(r.Detail, "30m0s old") {
 		t.Fatalf("stale: %+v", r)
 	}
 
-	if err := WriteNotJoinedReport(path, nil, nil, nil, nil, now.Add(-time.Minute)); err != nil {
+	if err := WriteNotJoinedReport(path, nil, nil, nil, nil, nil, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if r := checkWorkerVMsJoined(path, now); !r.OK || r.Warn || !strings.Contains(r.Detail, "have joined Nomad") {
@@ -37,7 +37,7 @@ func TestCheckWorkerVMsJoined(t *testing.T) {
 
 	problems := []fleet.Problem{{Kind: fleet.ProblemNotJoined, VM: "vm-a", Worker: "mac-1",
 		Since: now.Add(-12 * time.Minute), Reason: "dial tcp: connection refused", Grove: "0.1.90", Fix: "grove doctor --fix"}}
-	if err := WriteNotJoinedReport(path, problems, nil, nil, nil, now.Add(-time.Minute)); err != nil {
+	if err := WriteNotJoinedReport(path, problems, nil, nil, nil, nil, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	r := checkWorkerVMsJoined(path, now)

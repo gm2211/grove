@@ -101,3 +101,65 @@ func TestSetupReconcile_VerifiesNomadAndFailsWhenTheNodesDontJoin(t *testing.T) 
 		t.Errorf("setup claimed success:\n%s", out)
 	}
 }
+
+// The Tailscale SSH proof runs after the Nomad part whatever it found, adds its own failure to
+// the error, and never triggers a repair.
+func TestFixDoctor_TailscaleSSHRunsLastAndNeverRepairs(t *testing.T) {
+	installedWorkerHere(t, "http://100.64.0.1:6130")
+	oldRepair, oldProbe, oldSSH, oldRunner := repairNomadJoin, runNomadProbe, verifyTailscaleSSH, doctorRunner
+	t.Cleanup(func() {
+		repairNomadJoin, runNomadProbe, verifyTailscaleSSH, doctorRunner = oldRepair, oldProbe, oldSSH, oldRunner
+	})
+	fake := install.NewFakeRunner()
+	fake.Script("/usr/bin/id -Gn", install.FakeResult{Stdout: "staff admin\n"})
+	doctorRunner = fake
+	var order []string
+	repairNomadJoin = func(context.Context, io.Writer) error {
+		order = append(order, "repair")
+		return errors.New("relay down")
+	}
+	runNomadProbe = func(context.Context, io.Writer) error { order = append(order, "probe"); return nil }
+	verifyTailscaleSSH = func(_ context.Context, out io.Writer) error {
+		order = append(order, "ssh")
+		return errors.New("the control plane cannot `tailscale ssh` to this Mac")
+	}
+	var out bytes.Buffer
+	err := fixDoctor(context.Background(), strings.NewReader(""), &out)
+	if err == nil || !strings.Contains(err.Error(), "relay down") || !strings.Contains(err.Error(), "tailscale ssh") {
+		t.Fatalf("both failures must be reported: %v", err)
+	}
+	if strings.Join(order, ",") != "repair,ssh" {
+		t.Fatalf("order = %v (the SSH proof comes last, and a failed repair skips only the test job)", order)
+	}
+	// A passing proof leaves the Nomad result alone, and a failing proof alone fails the fix.
+	order = nil
+	repairNomadJoin = func(context.Context, io.Writer) error { order = append(order, "repair"); return nil }
+	verifyTailscaleSSH = func(context.Context, io.Writer) error { order = append(order, "ssh"); return nil }
+	if err := fixDoctor(context.Background(), strings.NewReader(""), &out); err != nil || strings.Join(order, ",") != "repair,probe,ssh" {
+		t.Fatalf("err=%v order=%v", err, order)
+	}
+	order = nil
+	verifyTailscaleSSH = func(context.Context, io.Writer) error { order = append(order, "ssh"); return errors.New("policy") }
+	if err := fixDoctor(context.Background(), strings.NewReader(""), &out); err == nil || err.Error() != "policy" {
+		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestWithTailscaleSSH_KeepsTheNomadResult(t *testing.T) {
+	old := verifyTailscaleSSH
+	t.Cleanup(func() { verifyTailscaleSSH = old })
+	calls := 0
+	verifyTailscaleSSH = func(context.Context, io.Writer) error { calls++; return nil }
+	nomadErr := errors.New("vm-a never joined")
+	if err := withTailscaleSSH(context.Background(), io.Discard, nomadErr); err != nomadErr || calls != 1 {
+		t.Fatalf("err=%v calls=%d", err, calls)
+	}
+	if err := withTailscaleSSH(context.Background(), io.Discard, nil); err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	verifyTailscaleSSH = func(context.Context, io.Writer) error { return errors.New("no ssh") }
+	err := withTailscaleSSH(context.Background(), io.Discard, nomadErr)
+	if !errors.Is(err, nomadErr) || !strings.Contains(err.Error(), "no ssh") {
+		t.Fatalf("both must show: %v", err)
+	}
+}

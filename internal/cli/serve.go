@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/gm2211/grove/internal/artifacts"
+	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/cutoff"
@@ -34,6 +36,7 @@ import (
 	"github.com/gm2211/grove/internal/secrets"
 	"github.com/gm2211/grove/internal/server"
 	"github.com/gm2211/grove/internal/snooze"
+	"github.com/gm2211/grove/internal/sshprobe"
 	"github.com/gm2211/grove/internal/tsauth"
 	"github.com/gm2211/grove/internal/wire"
 )
@@ -235,6 +238,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
 		serverOpts.NomadProbe = prober // never a typed nil in the interface
 	}
+	serverOpts.SSHProbe = newSSHProber()
 	serverOpts.WorkerVMImages = func(ctx context.Context, worker string) ([]string, error) {
 		spec, err := fleet.Load(cfg.Fleet)
 		if err != nil {
@@ -889,6 +893,19 @@ func gpuNodeEnroller(cfg *config.Config) server.GPUNodeEnroller {
 		Pools:      opts.NodePools,
 		Nodes:      opts.Nodes,
 		RPCAddress: opts.NomadRPCAddress,
+	}
+}
+
+// newSSHProber builds the control plane's `tailscale ssh` test (internal/sshprobe): it runs this
+// machine's own tailscale CLI, and treats a worker bound to an address this machine holds as its own.
+func newSSHProber() *sshprobe.Prober {
+	return &sshprobe.Prober{
+		Bin:    func() (string, error) { return install.FindTailscale(nil, nil) },
+		Runner: sshprobe.ExecRunner{},
+		Self: func(a netip.Addr) bool {
+			ok, _ := broker.HasLocalAddr(a)
+			return ok
+		},
 	}
 }
 

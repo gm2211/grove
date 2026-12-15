@@ -69,7 +69,7 @@ func tailscaleSSHStep(r Runner, opts Options) *Step {
 		}
 	}
 	bin, err := FindTailscale(opts.lookPath(), opts.exists())
-	if err == ErrAppStoreTailscale || (err == nil && (bin == tailscaleStandaloneBinary || strings.HasPrefix(bin, "/Applications/"))) {
+	if err == ErrAppStoreTailscale || (err == nil && isTailscaleApp(bin)) {
 		return &Step{Name: "tailscale-ssh", SkipReason: "Tailscale's macOS app can't run the Tailscale SSH server, so `tailscale ssh` can't reach this Mac; " +
 			"to allow it, switch to Homebrew's tailscaled: quit and remove the app, then `brew install tailscale && sudo brew services start tailscale && sudo tailscale up --ssh`"}
 	}
@@ -84,39 +84,60 @@ const tailscaleSSHFix = "sudo tailscale set --ssh"
 // Tailscale SSH server: run the open-source tailscaled from Homebrew instead, with SSH on.
 const tailscaleSSHAppFix = "quit and remove the Tailscale app, then `brew install tailscale && sudo brew services start tailscale && sudo tailscale up --ssh` (Tailscale's macOS app can't run the Tailscale SSH server)"
 
-// checkTailscaleSSH says whether this Mac accepts `tailscale ssh`. It never fails the doctor and
-// never turns SSH on by itself: opening a remote shell is the operator's choice. It only warns,
-// naming the one action, so a Mac with no Remote Login doesn't end up reachable by nobody.
+// tailscaleSSHOffFix is the one action for a Mac whose Tailscale SSH server is off: the doctor's
+// fix re-runs the install, whose tailscale-ssh step turns it on (one admin password, once).
+const tailscaleSSHOffFix = "sudo grove doctor --fix"
+
+// checkTailscaleSSH says whether this worker Mac accepts `tailscale ssh`, which is how a Mac with
+// no Remote Login can still be repaired remotely. It never turns SSH on by itself (that is the
+// install's tailscale-ssh step, run by `grove doctor --fix`), and it fails only for what it knows
+// for certain: Tailscale's macOS app, which can't run the SSH server at all, and an SSH server that
+// is off. No Tailscale CLI, or settings it can't read, stay a warning naming the action. Whether
+// the tailnet's policy then lets the control plane in is the control plane's to prove
+// (VerifyTailscaleSSH).
 func checkTailscaleSSH(ctx context.Context, r Runner, opts Options) CheckResult {
 	const name = "tailscale-ssh"
 	bin, err := FindTailscale(opts.lookPath(), opts.exists())
+	if err == ErrAppStoreTailscale {
+		return tailscaleAppBuildResult()
+	}
 	if err != nil {
 		return CheckResult{Name: name, OK: true, Warn: true, Detail: "no Tailscale CLI, so `tailscale ssh` can't reach this Mac. To allow it: " + tailscaleSSHAppFix}
 	}
 	if tailscaleSocketExists(opts) && bin != tailscaleStandaloneBinary {
-		return tailscaleSSHResult(bin, func() (string, error) { return readTailscaleSSHPrefs(ctx, r) })
+		return tailscaleSSHResult(opts, bin, func() (string, error) { return readTailscaleSSHPrefs(ctx, r) })
 	}
-	return tailscaleSSHResult(bin, func() (string, error) {
+	return tailscaleSSHResult(opts, bin, func() (string, error) {
 		out, _, err := r.Run(ctx, bin, "debug", "prefs")
 		return out, err
 	})
 }
 
-func tailscaleSSHResult(bin string, prefs func() (string, error)) CheckResult {
-	res := tailscaleSSHState(bin, prefs)
-	if res.Warn && res.Remediation != "" {
+func isTailscaleApp(bin string) bool {
+	return bin == tailscaleStandaloneBinary || strings.HasPrefix(bin, "/Applications/")
+}
+
+// tailscaleAppBuildResult is the failure for a Mac on Tailscale's macOS app: doctor --fix can't
+// swap the app for Homebrew's tailscaled, so a person does.
+func tailscaleAppBuildResult() CheckResult {
+	return CheckResult{Name: "tailscale-ssh", OK: false, Person: true,
+		Detail:      "this Mac runs Tailscale's macOS app, which can't accept `tailscale ssh`; with Remote Login off, nothing can reach it remotely",
+		Remediation: tailscaleSSHAppFix}
+}
+
+func tailscaleSSHResult(opts Options, bin string, prefs func() (string, error)) CheckResult {
+	res := tailscaleSSHState(opts, bin, prefs)
+	if res.OK && res.Warn && res.Remediation != "" {
 		// doctor shows Remediation only for a failure; a warning carries its action itself.
 		res.Detail += ". To allow it: " + res.Remediation
 	}
 	return res
 }
 
-func tailscaleSSHState(bin string, prefs func() (string, error)) CheckResult {
+func tailscaleSSHState(opts Options, bin string, prefs func() (string, error)) CheckResult {
 	const name = "tailscale-ssh"
-	if bin == tailscaleStandaloneBinary || strings.HasPrefix(bin, "/Applications/") {
-		return CheckResult{Name: name, OK: true, Warn: true,
-			Detail:      "this Mac runs Tailscale's macOS app, which can't accept `tailscale ssh`; with Remote Login off, nothing can reach it remotely",
-			Remediation: tailscaleSSHAppFix}
+	if isTailscaleApp(bin) {
+		return tailscaleAppBuildResult()
 	}
 	out, err := prefs()
 	if err != nil {
@@ -127,7 +148,12 @@ func tailscaleSSHState(bin string, prefs func() (string, error)) CheckResult {
 		return CheckResult{Name: name, OK: true, Warn: true, Detail: "cannot read Tailscale's settings", Remediation: tailscaleSSHFix}
 	}
 	if !p.RunSSH {
-		return CheckResult{Name: name, OK: true, Warn: true, Detail: "Tailscale SSH is off, so `tailscale ssh` can't reach this Mac", Remediation: tailscaleSSHFix}
+		res := CheckResult{Name: name, OK: false, Detail: "Tailscale SSH is off, so `tailscale ssh` can't reach this Mac", Remediation: tailscaleSSHOffFix}
+		if opts.Rootless {
+			// A rootless install does no root step, so --fix can't turn it on: an admin does.
+			res.Person, res.Remediation = true, tailscaleSSHFix
+		}
+		return res
 	}
 	return CheckResult{Name: name, OK: true, Detail: "on: other machines on the tailnet can `tailscale ssh` here (as the tailnet's SSH policy allows)"}
 }

@@ -10,38 +10,44 @@ import (
 
 // WorkerRequestHeader is the header a worker's broker sends on GET /broker/entries to ask the
 // control plane for something about its own worker: `rejoin=<32 lowercase hex id>`, rebuild my
-// VMs that never joined Nomad, and `probe=<id>`, run a test job on each of my VMs, or both
-// separated by a comma (no spaces). Anything else is ignored whole. The request names no VM, no
-// node and no version; the control plane picks them itself, from what it saw (spec S5: no new
-// route).
+// VMs that never joined Nomad, `probe=<id>`, run a test job on each of my VMs, and `ssh=<id>`,
+// try `tailscale ssh` to my Mac, or several of them separated by commas (no spaces). Anything else
+// is ignored whole. The request names no VM, no node, no address, no account and no version; the
+// control plane picks them itself, from what it saw (spec S5: no new route).
 const WorkerRequestHeader = "Grove-Worker-Request"
 
-var workerRequestRe = regexp.MustCompile(`^(rejoin|probe)=([0-9a-f]{32})(?:,(rejoin|probe)=([0-9a-f]{32}))?$`)
+var workerRequestRe = regexp.MustCompile(`^(rejoin|probe|ssh)=([0-9a-f]{32})(?:,(rejoin|probe|ssh)=([0-9a-f]{32}))?(?:,(rejoin|probe|ssh)=([0-9a-f]{32}))?$`)
 
-// parseWorkerRequest reads WorkerRequestHeader's value: the rejoin and probe ids ("" for a kind it
-// doesn't ask for). A malformed value, or one naming a kind twice, asks for nothing.
-func parseWorkerRequest(v string) (rejoin, probe string) {
+// workerRequest is the ids WorkerRequestHeader carries ("" for a kind it doesn't ask for).
+type workerRequest struct{ rejoin, probe, ssh string }
+
+// parseWorkerRequest reads WorkerRequestHeader's value. A malformed value, or one naming a kind
+// twice, asks for nothing.
+func parseWorkerRequest(v string) workerRequest {
 	m := workerRequestRe.FindStringSubmatch(v)
 	if m == nil {
-		return "", ""
+		return workerRequest{}
 	}
-	set := func(kind, id string) bool {
-		switch {
-		case kind == "":
-			return true
-		case kind == "rejoin" && rejoin == "":
-			rejoin = id
-		case kind == "probe" && probe == "":
-			probe = id
-		default:
-			return false
+	var req workerRequest
+	for i := 1; i < len(m); i += 2 {
+		kind, id := m[i], m[i+1]
+		var slot *string
+		switch kind {
+		case "":
+			continue
+		case "rejoin":
+			slot = &req.rejoin
+		case "probe":
+			slot = &req.probe
+		case "ssh":
+			slot = &req.ssh
 		}
-		return true
+		if *slot != "" {
+			return workerRequest{}
+		}
+		*slot = id
 	}
-	if !set(m[1], m[2]) || !set(m[3], m[4]) {
-		return "", ""
-	}
-	return rejoin, probe
+	return req
 }
 
 // rejoinAnswerKeep is how many answered ids are kept per worker.

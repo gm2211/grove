@@ -8,6 +8,7 @@ import (
 	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomadprobe"
+	"github.com/gm2211/grove/internal/sshprobe"
 )
 
 // BrokerEntriesResponse is GET /broker/entries: every live entry for the calling worker's broker.
@@ -50,6 +51,10 @@ type BrokerEntriesResponse struct {
 	// its VMs: not done while it runs, then the result per VM. Only a bound worker credential
 	// gets it, only about its own worker's VMs.
 	Probe *nomadprobe.Result `json:"probe,omitempty"`
+	// SSH answers the worker's request (WorkerRequestHeader `ssh=`) to prove that the control
+	// plane can `tailscale ssh` to it: not done while it runs, then the verdict. Same audience as
+	// Probe; it never carries a link.
+	SSH *sshprobe.Result `json:"ssh,omitempty"`
 }
 
 // VMImagePullLogin is the registry login a worker's Orchard worker hands Tart to pull its pools' VM
@@ -138,9 +143,10 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	resp.NotJoined = s.notJoinedFor(p.Name)
 	resp.VMs = s.fleetReconcile.WorkerVMsFor(p.Name)
-	rejoinID, probeID := parseWorkerRequest(r.Header.Get(WorkerRequestHeader))
-	resp.Rejoin = s.observeRejoinRequest(rejoinID, p.Name)
-	resp.Probe = s.observeProbeRequest(probeID, p.Name)
+	req := parseWorkerRequest(r.Header.Get(WorkerRequestHeader))
+	resp.Rejoin = s.observeRejoinRequest(req.rejoin, p.Name)
+	resp.Probe = s.observeProbeRequest(req.probe, p.Name)
+	resp.SSH = s.observeSSHRequest(req.ssh, p)
 	if pw, ok := s.keychainUnlocks.take(p.Name); ok {
 		resp.KeychainUnlock = pw
 		s.log.Info("keychain unlock collected by the worker's broker", "worker", p.Name)

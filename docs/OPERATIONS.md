@@ -1611,6 +1611,24 @@ and one per 10 minutes (30 seconds after a run that failed). The probe job is ne
 the result per VM is in `~/.config/grove/not-joined.json` under `probe`. A control plane older than
 this feature never answers, and verify says so; `--no-test-job` skips the test.
 
+**Can the control plane `tailscale ssh` to this Mac?** `grove worker verify`, `grove setup` and
+`grove doctor --fix` also ask the control plane (`Grove-Worker-Request: ssh=<id>`, the same poll, no
+new route) to run `tailscale ssh <account>@<this Mac's tailnet address> -o BatchMode=yes -o
+ForwardAgent=no -o ClearAllForwardings=yes true`, after the Nomad part and whatever it found. The
+address is the one this Mac's broker credential was bound to when you approved its join, and the
+account is the one its broker reports (letters, digits, `_ . -`, never `root`); neither comes from the
+request. The control plane waits 15 seconds, runs one at a time and one per minute per Mac (15
+seconds after a failed one) and keeps the result in memory for an hour; the Mac that runs the control
+plane is skipped (`self`). Results: `ok`; `check` (the tailnet's SSH rule is in check mode, so SSH works
+once a person approves; grove never logs or shows the approval link); `policy` (add the account to
+`users` in the `ssh` rule that lets the control plane reach this Mac; grove never edits the policy);
+`no-account`; `off` (`sudo grove doctor --fix` turns the SSH server on); `failed`. A failure makes
+the command exit non-zero but doesn't change or repair anything about Nomad. The answer is in
+`~/.config/grove/not-joined.json` under `ssh`; a control plane older than this never answers and the
+Mac only warns after 45 seconds. On the control plane, `grove doctor` shows `workers-ssh`, the latest
+result per online worker (also the `ssh` line of each worker in `GET /api/v1/fleet`); "not checked
+yet" is fine. On a worker Mac the `tailscale-ssh` row fails for Tailscale's macOS app and for SSH off.
+
 `grove doctor` on the worker Mac itself reports it too (`vms-joined`): the control plane hands each
 worker's broker its own not-joined VMs on the broker's poll, and the broker writes them, with the
 time of the report, to `~/.config/grove/not-joined.json` (names, times and Nomad's error, no

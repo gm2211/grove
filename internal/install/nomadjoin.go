@@ -28,13 +28,15 @@ type JoinWait struct {
 	// Version is this grove's version, for the error that names an old broker.
 	Version string
 
-	ReportTimeout time.Duration // a report newer than the start (default 3m; the broker syncs every 30s)
-	RelayTimeout  time.Duration // the broker's relay marker after a restart (default 30s)
-	AnswerTimeout time.Duration // the control plane's answer to the rebuild request (default 2m)
-	JoinTimeout   time.Duration // every VM a ready Nomad node after the rebuild (default 10m)
-	ProbeTimeout  time.Duration // the control plane's test job on every VM (default 5m)
-	Poll          time.Duration // how often a file or URL is looked at (default 3s)
-	Progress      time.Duration // how often progress is printed (default 30s)
+	ReportTimeout    time.Duration // a report newer than the start (default 3m; the broker syncs every 30s)
+	RelayTimeout     time.Duration // the broker's relay marker after a restart (default 30s)
+	AnswerTimeout    time.Duration // the control plane's answer to the rebuild request (default 2m)
+	JoinTimeout      time.Duration // every VM a ready Nomad node after the rebuild (default 10m)
+	ProbeTimeout     time.Duration // the control plane's test job on every VM (default 5m)
+	SSHAnswerTimeout time.Duration // the control plane's first sign of life on a `tailscale ssh` test (default 45s)
+	SSHTimeout       time.Duration // the whole test once it has started (default 3m)
+	Poll             time.Duration // how often a file or URL is looked at (default 3s)
+	Progress         time.Duration // how often progress is printed (default 30s)
 
 	// SkipProbe leaves out the test job on each VM (`grove worker verify --no-test-job`).
 	SkipProbe bool
@@ -67,6 +69,8 @@ func (w JoinWait) withDefaults(opts Options) JoinWait {
 	def(&w.AnswerTimeout, 2*time.Minute)
 	def(&w.JoinTimeout, 10*time.Minute)
 	def(&w.ProbeTimeout, 5*time.Minute)
+	def(&w.SSHAnswerTimeout, 45*time.Second)
+	def(&w.SSHTimeout, 3*time.Minute)
 	def(&w.Poll, 3*time.Second)
 	def(&w.Progress, 30*time.Second)
 	if w.Now == nil {

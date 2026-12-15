@@ -47,7 +47,10 @@ type FleetEntry struct {
 	// Tailscale is set on worker entries: the Tailscale its Mac runs, the latest release, and any
 	// update an operator asked of it (handlers_tailscale.go).
 	Tailscale *WorkerTailscale `json:"tailscale,omitempty"`
-	Raw       any              `json:"raw"`
+	// SSH is set on worker entries the control plane has tried `tailscale ssh` to: the latest
+	// verdict (handlers_broker_ssh.go). Absent until a worker has asked for the test.
+	SSH *WorkerSSH `json:"ssh,omitempty"`
+	Raw any        `json:"raw"`
 }
 
 // FleetResponse is the body of GET /fleet.
@@ -152,6 +155,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		if entry.Tailscale != nil && !operator {
 			entry.Tailscale.UpdateError, entry.Tailscale.UpdateBlocked = "", ""
 		}
+		entry.SSH = s.workerSSH(wrk.Name, operator)
 		if entry.SnoozedUntil != nil {
 			resp.Totals.WorkersSnoozed++
 			snoozed[wrk.Name] = true
