@@ -168,6 +168,8 @@ type guestDirs struct {
 	// stubs is shell run before the enrolment script, to stand in for the guest's ip, curl and
 	// iptables; empty means a broker that doesn't relay (curl fails).
 	stubs string
+	// rpc is the control plane's Nomad RPC address the script is made for; "" for none.
+	rpc string
 }
 
 func newGuestDirs(t *testing.T) guestDirs {
@@ -181,6 +183,7 @@ func (g guestDirs) rewrite(script string) string {
 		"/etc/nomad.d", g.nomad,
 		"/etc/grove/registry", g.registry,
 		"/opt/nomad/data", g.state,
+		"/Library/LaunchDaemons", filepath.Dir(g.nomad),
 	).Replace(script)
 }
 
@@ -191,7 +194,7 @@ func (g guestDirs) runEnrol(t *testing.T, stdin string) (int, string) {
 	if stubs == "" {
 		stubs = "curl() { return 7; }\n"
 	}
-	script := stubs + "pkill() { echo \"$*\" >>" + shQuote(filepath.Join(g.nomad, "hups")) + "; }\n" + g.rewrite(enrolGuestScript)
+	script := stubs + "pkill() { echo \"$*\" >>" + shQuote(filepath.Join(g.nomad, "hups")) + "; }\n" + g.rewrite(enrolScriptFor(g.rpc))
 	cmd := guestCmd(t, "", "-c", script)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()

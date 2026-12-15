@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -301,7 +302,7 @@ func (r *Reconciler) enrolVM(ctx context.Context, state *EnrolState, vm orchard.
 	ctx, cancel := context.WithTimeout(ctx, enrolExecTimeout)
 	defer cancel()
 	payload := enrolPayload(nonce, token, registryConfig, cert)
-	session, err := r.Client.Exec(ctx, vm.Name, []string{"sudo", "-n", "/bin/sh", "-c", shQuote(enrolGuestScript)},
+	session, err := r.Client.Exec(ctx, vm.Name, []string{"sudo", "-n", "/bin/sh", "-c", shQuote(enrolScriptFor(r.Options.NomadRPCAddress))},
 		orchard.ExecOptions{Stdin: strings.NewReader(payload), Wait: enrolExecTimeout / 2})
 	if err != nil {
 		return time.Time{}, "", err
@@ -461,6 +462,7 @@ if [ -n "$grove_registry" ]; then
   mv -f "$grove_registry_dir/.config.json.new" "$grove_registry_dir/config.json"
 fi
 ` + nomadRelayGuestScript + `
+` + nomadRelayMacGuestScript + `
 mv -f "$grove_nomad_tls/.node-key.pem" "$grove_nomad_tls/node-key.pem"
 mv -f "$grove_nomad_tls/.node.pem" "$grove_nomad_tls/node.pem"
 if [ -f "$grove_nomad_tls/enrolled" ]; then
@@ -495,6 +497,75 @@ var nomadRelayGuestScript = strings.NewReplacer(
     if ! iptables -w -t nat -C OUTPUT -p tcp ! -d 127.0.0.0/8 --dport @RPC@ -j DNAT --to-destination "$grove_gateway:@PORT@" 2>/dev/null; then
       iptables -w -t nat -I OUTPUT 1 -p tcp ! -d 127.0.0.0/8 --dport @RPC@ -j DNAT --to-destination "$grove_gateway:@PORT@" ||
         echo "grove: could not route Nomad RPC through the worker's broker" >&2
+    fi
+  fi
+fi`)
+
+// nomadRPCPlaceholder is where enrolGuestScript takes the control plane's Nomad RPC IP.
+const nomadRPCPlaceholder = "@GROVE_NOMAD_RPC_IP@"
+
+// enrolScriptFor is enrolGuestScript for a control plane whose Nomad RPC listener is rpc
+// (ip:4647). Only an IPv4 address on the one port the broker relays goes into the script; with
+// anything else a macOS guest keeps dialing directly.
+func enrolScriptFor(rpc string) string {
+	ip := ""
+	if ap, err := netip.ParseAddrPort(rpc); err == nil && ap.Addr().Is4() && int(ap.Port()) == broker.NomadRPCPort &&
+		!ap.Addr().IsLoopback() && !ap.Addr().IsUnspecified() {
+		ip = ap.Addr().String()
+	}
+	return strings.ReplaceAll(enrolGuestScript, nomadRPCPlaceholder, ip)
+}
+
+// nomadRelayMacGuestScript is nomadRelayGuestScript for a macOS guest, whose pf can't send the
+// guest's own connections to another host. The guest takes the control plane's Nomad address on
+// its own loopback, where launchd listens on 4647 and hands each connection to one
+// `nc <gateway> <broker port>`, run as nobody: the broker relays it, still under the client's
+// mutual TLS. Only Apple's own binaries run. It is set up only when the broker answers the relay
+// marker and a direct connection fails, so a Mac that carries its VMs' traffic is left alone, and
+// once: a rerun finds the plist. Jobs gain nothing: the pf fence blocks the job users from tailnet
+// and private addresses on every interface, loopback included. The alias doesn't outlive a reboot,
+// and neither does the VM: Orchard restarts one onto a fresh clone, which is enrolled again.
+var nomadRelayMacGuestScript = strings.NewReplacer(
+	"@PORT@", strconv.Itoa(broker.Port),
+	"@MARKER@", broker.NomadRelayMarker,
+	"@RPC@", strconv.Itoa(broker.NomadRPCPort),
+	"@IP@", nomadRPCPlaceholder,
+).Replace(`if [ "$(uname -s)" = "Darwin" ]; then
+  grove_rpc_ip="@IP@"
+  grove_relay_plist=/Library/LaunchDaemons/com.grove.nomad-relay.plist
+  grove_gateway=$(route -n get default 2>/dev/null | awk '$1 == "gateway:" { print $2; exit }') || grove_gateway=""
+  case "$grove_gateway" in
+    "" | *[!0-9.]*) grove_gateway="" ;;
+  esac
+  if [ -n "$grove_rpc_ip" ] && [ -n "$grove_gateway" ] && [ ! -f "$grove_relay_plist" ] &&
+    [ "$(curl -fsS --noproxy '*' --max-time 5 --max-filesize 64 "http://$grove_gateway:@PORT@/nomad-relay" 2>/dev/null)" = "@MARKER@" ] &&
+    ! nc -z -G 5 "$grove_rpc_ip" @RPC@ >/dev/null 2>&1; then
+    cat >"$grove_relay_plist.new" <<GROVE_RELAY_PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.grove.nomad-relay</string>
+  <key>UserName</key><string>nobody</string>
+  <key>ProgramArguments</key><array><string>/usr/bin/nc</string><string>$grove_gateway</string><string>@PORT@</string></array>
+  <key>inetdCompatibility</key><dict><key>Wait</key><false/></dict>
+  <key>Sockets</key><dict><key>Listeners</key><dict>
+    <key>SockNodeName</key><string>$grove_rpc_ip</string>
+    <key>SockServiceName</key><string>@RPC@</string>
+    <key>SockType</key><string>stream</string>
+  </dict></dict>
+</dict>
+</plist>
+GROVE_RELAY_PLIST
+    chmod 0644 "$grove_relay_plist.new"
+    if ifconfig lo0 alias "$grove_rpc_ip/32" && mv -f "$grove_relay_plist.new" "$grove_relay_plist" &&
+      launchctl bootstrap system "$grove_relay_plist"; then
+      :
+    else
+      # Undone whole, so the next enrolment tries again and the guest meanwhile dials directly.
+      rm -f "$grove_relay_plist.new" "$grove_relay_plist"
+      ifconfig lo0 -alias "$grove_rpc_ip" 2>/dev/null || true
+      echo "grove: could not route Nomad RPC through the worker's broker" >&2
     fi
   fi
 fi`)

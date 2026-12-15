@@ -382,6 +382,10 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
   sending port 4647 to the gateway's broker port (the Nomad client swaps its configured servers for
   the advertised ones, so the address alone can't point it at the relay). It reaches nothing a VM
   can't reach directly through the host firewall's Nomad pass; keep it that narrow.
+  A macOS guest (pf can't NAT its own output) gets the same relay only when its direct connection
+  fails: Enrol (`nomadRelayMacGuestScript`) aliases the control plane's Nomad IPv4 onto the guest's
+  `lo0` and launchd hands port 4647 there to `/usr/bin/nc <gateway> 3128`, as `nobody`. The pf fence
+  must keep blocking the job users from that address on loopback too.
 
 - The broker poll's answer also carries this worker's own not-joined VMs (`BrokerEntriesResponse.NotJoined`: names, times, the last Nomad error, never a credential; only to a bound credential, only that worker's), which the broker writes to `not-joined.json` beside `registry-source` for `grove doctor`'s `vms-joined` check (spec S5: no new route).
 

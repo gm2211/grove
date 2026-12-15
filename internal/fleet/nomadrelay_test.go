@@ -108,3 +108,84 @@ func TestNotJoinedReasons(t *testing.T) {
 		}
 	}
 }
+
+// enrolMac runs enrolment as a macOS guest whose gateway is 192.168.64.1. direct is whether the
+// guest reaches the control plane itself. It returns the ifconfig and launchctl calls and the
+// relay's plist ("" when there is none).
+func enrolMac(t *testing.T, g guestDirs, marker string, direct bool, launchctl string) (calls, plist string) {
+	t.Helper()
+	log := filepath.Join(t.TempDir(), "calls")
+	nc := "nc() { return 1; }\n"
+	if direct {
+		nc = "nc() { return 0; }\n"
+	}
+	g.stubs = "uname() { echo Darwin; }\n" +
+		"route() { printf '   route to: default\\n    gateway: 192.168.64.1\\n'; }\n" +
+		"curl() { echo " + shQuote(marker) + "; }\n" + nc +
+		"ifconfig() { echo \"ifconfig $*\" >>" + shQuote(log) + "; }\n" +
+		"launchctl() { echo \"launchctl $*\" >>" + shQuote(log) + "; " + launchctl + "; }\n"
+	cert, _ := (&fakeNodeCerts{}).IssueNode("macos-mac1-0", time.Now(), time.Hour)
+	code, out := g.runEnrol(t, enrolPayload("0123abcd", "", "", cert))
+	if code != 0 || !confirmsEnrolment(out, "0123abcd") {
+		t.Fatalf("enrolment exited %d:\n%s", code, out)
+	}
+	c, _ := os.ReadFile(log)
+	p, _ := os.ReadFile(filepath.Join(filepath.Dir(g.nomad), "com.grove.nomad-relay.plist"))
+	return string(c), string(p)
+}
+
+const testRPC = "100.101.229.60:4647"
+
+func TestEnrolRelaysAMacGuestThatCannotReachNomad(t *testing.T) {
+	g := newGuestDirs(t)
+	g.rpc = testRPC
+	calls, plist := enrolMac(t, g, "grove-nomad-relay/1", false, "true")
+	for _, want := range []string{"ifconfig lo0 alias 100.101.229.60/32", "launchctl bootstrap system "} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("calls lack %q:\n%s", want, calls)
+		}
+	}
+	for _, want := range []string{
+		"<key>UserName</key><string>nobody</string>",
+		"<array><string>/usr/bin/nc</string><string>192.168.64.1</string><string>3128</string></array>",
+		"<key>SockNodeName</key><string>100.101.229.60</string>",
+		"<key>SockServiceName</key><string>4647</string>",
+	} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("plist lacks %q:\n%s", want, plist)
+		}
+	}
+	// A renewal enrols again and changes nothing.
+	if calls, _ := enrolMac(t, g, "grove-nomad-relay/1", false, "true"); calls != "" {
+		t.Errorf("second enrolment set the relay up again:\n%s", calls)
+	}
+}
+
+func TestEnrolLeavesAMacGuestDirect(t *testing.T) {
+	for name, c := range map[string]struct {
+		rpc, marker string
+		direct      bool
+	}{
+		"reaches Nomad itself":  {testRPC, "grove-nomad-relay/1", true},
+		"broker does not relay": {testRPC, "", false},
+		"no address":            {"", "grove-nomad-relay/1", false},
+		"a name":                {"studio:4647", "grove-nomad-relay/1", false},
+		"another port":          {"100.101.229.60:22", "grove-nomad-relay/1", false},
+		"IPv6":                  {"[2001:db8::60]:4647", "grove-nomad-relay/1", false},
+	} {
+		g := newGuestDirs(t)
+		g.rpc = c.rpc
+		if calls, plist := enrolMac(t, g, c.marker, c.direct, "true"); calls != "" || plist != "" {
+			t.Errorf("%s: calls %q, plist %q; want neither", name, calls, plist)
+		}
+	}
+}
+
+func TestEnrolUndoesAMacRelayThatDidNotLoad(t *testing.T) {
+	g := newGuestDirs(t)
+	g.rpc = testRPC
+	calls, plist := enrolMac(t, g, "grove-nomad-relay/1", false, "return 5")
+	if plist != "" || !strings.Contains(calls, "ifconfig lo0 -alias 100.101.229.60") {
+		t.Fatalf("left behind: plist %q, calls\n%s", plist, calls)
+	}
+}

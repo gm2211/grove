@@ -167,7 +167,7 @@ func DescribeWaiting(rep NotJoinedReport) string {
 	return strings.Join(parts, ", ")
 }
 
-const macOSRelayNote = "the Nomad relay covers Linux guests only; a macOS VM that never joins is only rebuilt, not relayed"
+const macOSRelayNote = "a macOS VM is relayed through this Mac's broker only when the control plane runs a grove that does it, so update the control plane too"
 
 // RepairNomadJoin makes this Mac's VMs join Nomad when they don't: the broker is up, answers as
 // a Nomad relay, and this Mac can reach the control plane's Nomad at all; then, if VMs are still
