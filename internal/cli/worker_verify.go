@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -27,7 +28,11 @@ not nodes after --timeout. A Mac that has no VMs after 5 minutes only gets a war
 
 Once every VM is a node, the control plane runs a one-line test job on each VM (a probe job pinned
 to that VM's node, then removed) to prove it takes jobs; if one fails it repairs once and tries
-again. --no-test-job skips that.`,
+again. --no-test-job skips that.
+
+After that, whatever it found, the control plane proves it can ` + "`tailscale ssh`" + ` to this Mac (how a
+Mac with no Remote Login is repaired remotely): one line, and a non-zero exit with the one action
+when it can't. An older control plane that doesn't answer only gets a warning.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return verifyWorkerNomad(cmd.Context(), cmd.OutOrStdout(), workerVerifyTimeout, workerVerifyNoTestJob)
@@ -42,7 +47,24 @@ func init() {
 
 // verifyWorkerNomad is a seam for tests.
 var verifyWorkerNomad = func(ctx context.Context, out io.Writer, timeout time.Duration, noTestJob bool) error {
-	return install.VerifyWorkerNomad(ctx, doctorRunner, install.Options{}, out, timeout, install.JoinWait{Version: Version, SkipProbe: noTestJob})
+	err := install.VerifyWorkerNomad(ctx, doctorRunner, install.Options{}, out, timeout, install.JoinWait{Version: Version, SkipProbe: noTestJob})
+	return withTailscaleSSH(ctx, out, err)
+}
+
+// withTailscaleSSH runs the Tailscale SSH proof after the Nomad part, whatever that found: its
+// result (nomadErr) stays, and a Tailscale SSH failure adds to it without triggering any repair
+// (never RepairNomadJoin: Nomad has nothing to do with it).
+func withTailscaleSSH(ctx context.Context, out io.Writer, nomadErr error) error {
+	if serr := verifyTailscaleSSH(ctx, out); serr != nil {
+		return errors.Join(nomadErr, serr)
+	}
+	return nomadErr
+}
+
+// verifyTailscaleSSH proves the control plane can `tailscale ssh` to this Mac (see
+// install.VerifyTailscaleSSH). A seam for tests.
+var verifyTailscaleSSH = func(ctx context.Context, out io.Writer) error {
+	return install.VerifyTailscaleSSH(ctx, install.Options{}, out, install.JoinWait{Version: Version})
 }
 
 // runNomadProbe is what `grove doctor --fix` calls once the repair succeeded: the control plane's

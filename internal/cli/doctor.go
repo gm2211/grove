@@ -270,7 +270,9 @@ func fixDoctor(ctx context.Context, in io.Reader, out io.Writer) error {
 		// Joined, but a test job on a VM failed: say which.
 		err = errors.Join(err, perr)
 	}
-	return err
+	// Last, and whatever the Nomad part found: the control plane's `tailscale ssh` to this Mac. A
+	// failure adds to the error; it never repairs or hides anything above.
+	return withTailscaleSSH(ctx, out, err)
 }
 
 func fixWorkerInstall(ctx context.Context, in io.Reader, out io.Writer, r install.Runner, exe string, admin bool) error {

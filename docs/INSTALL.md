@@ -466,6 +466,17 @@ your tailnet's SSH policy. That needs Homebrew's `tailscaled`: Tailscale's macOS
 Tailscale SSH server, and setup says so and names the switch (`brew install tailscale && sudo brew
 services start tailscale && sudo tailscale up --ssh`). A rootless install skips it.
 
+At the end, `grove setup`, `grove worker verify` and `grove doctor --fix` prove it: the control plane
+tries `tailscale ssh <account>@<this Mac>` (a fixed `true` command, to the address this Mac joined
+from) and one line says what happened: `✓` it works, `!` it works once a person approves each
+connection (your tailnet's SSH rule is in `check` mode), or `✗` with the one action. If the tailnet
+policy doesn't let the control plane SSH as the worker's account, add that account to `users` in
+the `ssh` rule in the [Tailscale admin console](https://login.tailscale.com/admin/acls); grove never
+edits your policy. A Mac on Tailscale's macOS app fails with the switch to Homebrew's `tailscaled`,
+and `grove doctor` fails its `tailscale-ssh` row for it (or for SSH switched off, which
+`grove doctor --fix` turns back on). A control plane older than this check never answers and only
+gets a warning. The Mac that runs the control plane itself has nothing to prove.
+
 ### Control plane (the always-on machine, Linux or a Mac)
 
 ```bash

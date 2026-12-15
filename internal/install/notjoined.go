@@ -16,6 +16,7 @@ import (
 	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/secfile"
+	"github.com/gm2211/grove/internal/sshprobe"
 )
 
 // notJoinedName is the non-secret file the worker's broker writes after every successful sync:
@@ -44,15 +45,18 @@ type NotJoinedReport struct {
 	// Probe is the control plane's last answer to this Mac's request for a test job on each of
 	// its VMs (progress, then the result per VM).
 	Probe *nomadprobe.Result `json:"probe,omitempty"`
+	// SSH is the control plane's last answer to this Mac's request to prove it can `tailscale ssh`
+	// here (progress, then the verdict). It never holds a link.
+	SSH *sshprobe.Result `json:"ssh,omitempty"`
 }
 
 // WriteNotJoinedReport writes the report to path atomically (temp file, rename; mode 0644). An
 // empty problems list is written too, so a recovered Mac's earlier report is cleared.
-func WriteNotJoinedReport(path string, problems []fleet.Problem, vms []fleet.WorkerVM, rejoin *fleet.RejoinAnswer, probe *nomadprobe.Result, now time.Time) error {
+func WriteNotJoinedReport(path string, problems []fleet.Problem, vms []fleet.WorkerVM, rejoin *fleet.RejoinAnswer, probe *nomadprobe.Result, ssh *sshprobe.Result, now time.Time) error {
 	if problems == nil {
 		problems = []fleet.Problem{}
 	}
-	data, err := json.Marshal(NotJoinedReport{At: now.UTC(), Problems: problems, VMs: vms, Rejoin: rejoin, Probe: probe})
+	data, err := json.Marshal(NotJoinedReport{At: now.UTC(), Problems: problems, VMs: vms, Rejoin: rejoin, Probe: probe, SSH: ssh})
 	if err != nil {
 		return err
 	}
@@ -121,18 +125,20 @@ const WorkerRequestMax = 4096
 
 // WorkerRequest is worker-request.json. ID is 32 lowercase hex. Rejoin asks the control plane to
 // rebuild this Mac's VMs that never joined Nomad. Probe asks it to run a test job on each of this
-// Mac's VMs.
+// Mac's VMs. SSH asks it to try `tailscale ssh` to this Mac (an additive field: an older broker
+// ignoring it is why the request file is strict only about its own version's fields).
 type WorkerRequest struct {
 	ID     string `json:"id"`
 	Rejoin bool   `json:"rejoin,omitempty"`
 	Probe  bool   `json:"probe,omitempty"`
+	SSH    bool   `json:"ssh,omitempty"`
 }
 
 var workerRequestID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // Valid reports whether the request is one the broker may send.
 func (w WorkerRequest) Valid() bool {
-	return workerRequestID.MatchString(w.ID) && (w.Rejoin || w.Probe)
+	return workerRequestID.MatchString(w.ID) && (w.Rejoin || w.Probe || w.SSH)
 }
 
 // HeaderValue is the Grove-Worker-Request header value for w, "" when it asks for nothing.
@@ -146,6 +152,9 @@ func (w WorkerRequest) HeaderValue() string {
 	}
 	if w.Probe {
 		parts = append(parts, "probe="+w.ID)
+	}
+	if w.SSH {
+		parts = append(parts, "ssh="+w.ID)
 	}
 	return strings.Join(parts, ",")
 }

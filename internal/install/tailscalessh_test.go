@@ -3,6 +3,8 @@ package install
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -13,27 +15,92 @@ func TestTailscaleSSHResult(t *testing.T) {
 	for _, tc := range []struct {
 		name, bin, prefs string
 		err              error
-		warn             bool
-		want             string
+		rootless         bool
+		ok, warn, person bool
+		want, fix        string
 	}{
-		{"app build", tailscaleStandaloneBinary, "", nil, true, "brew install tailscale"},
-		{"homebrew off", "/opt/homebrew/bin/tailscale", `{"RunSSH": false}`, nil, true, tailscaleSSHFix},
-		{"homebrew on", "/opt/homebrew/bin/tailscale", `{"RunSSH": true, "WantRunning": true}`, nil, false, "on:"},
-		{"unreadable", "/opt/homebrew/bin/tailscale", "", errors.New("boom"), true, tailscaleSSHFix},
+		{"app build fails, and a person fixes it", tailscaleStandaloneBinary, "", nil, false, false, false, true, "macOS app", tailscaleSSHAppFix},
+		{"homebrew off fails, fixable by doctor --fix", "/opt/homebrew/bin/tailscale", `{"RunSSH": false}`, nil, false, false, false, false, "Tailscale SSH is off", "sudo grove doctor --fix"},
+		{"rootless off needs an admin", "/opt/homebrew/bin/tailscale", `{"RunSSH": false}`, nil, true, false, false, true, "Tailscale SSH is off", tailscaleSSHFix},
+		{"homebrew on", "/opt/homebrew/bin/tailscale", `{"RunSSH": true, "WantRunning": true}`, nil, false, true, false, false, "on:", ""},
+		{"unreadable stays a warning", "/opt/homebrew/bin/tailscale", "", errors.New("boom"), false, true, true, false, "cannot read", tailscaleSSHFix},
+		{"garbage stays a warning", "/opt/homebrew/bin/tailscale", "not json", nil, false, true, true, false, "cannot read", tailscaleSSHFix},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prefs := func() (string, error) { return tc.prefs, tc.err }
 			if tc.bin == tailscaleStandaloneBinary {
 				prefs = never
 			}
-			res := tailscaleSSHResult(tc.bin, prefs)
-			if !res.OK {
-				t.Fatalf("the check must never fail the doctor: %+v", res)
+			res := tailscaleSSHResult(Options{Rootless: tc.rootless}, tc.bin, prefs)
+			if res.OK != tc.ok || res.Warn != tc.warn || res.Person != tc.person || res.Remediation != tc.fix || !strings.Contains(res.Detail, tc.want) {
+				t.Fatalf("got %+v, want ok=%v warn=%v person=%v fix=%q detail~%q", res, tc.ok, tc.warn, tc.person, tc.fix, tc.want)
 			}
-			if res.Warn != tc.warn || !strings.Contains(res.Detail, tc.want) {
-				t.Fatalf("got %+v, want warn=%v and %q in the detail", res, tc.warn, tc.want)
+			if tc.warn && tc.fix != "" && !strings.Contains(res.Detail, tc.fix) {
+				t.Fatalf("a warning carries its action in the detail: %+v", res)
 			}
 		})
+	}
+}
+
+// checkTailscaleSSH with an injected CLI path: the app build fails and no Tailscale CLI warns,
+// whatever the OS the test runs on.
+func TestCheckTailscaleSSH_AppBuildFailsAndNoCLIWarns(t *testing.T) {
+	withTailscaledSocket(t, "/nonexistent/tailscaled.socket")
+	o := Options{GOOS: "darwin", Exists: func(string) bool { return false },
+		LookPath: func(string) (string, error) { return tailscaleStandaloneBinary, nil }}
+	res := checkTailscaleSSH(context.Background(), NewFakeRunner(), o)
+	if res.OK || !res.Person || res.Remediation != tailscaleSSHAppFix {
+		t.Fatalf("app build: %+v", res)
+	}
+	o.LookPath = func(string) (string, error) { return "", errors.New("not found") }
+	res = checkTailscaleSSH(context.Background(), NewFakeRunner(), o)
+	if !res.OK || !res.Warn || !strings.Contains(res.Detail, "no Tailscale CLI") {
+		t.Fatalf("no CLI: %+v", res)
+	}
+}
+
+func TestCheckTailscaleSSH_OffFailsWithTheDoctorFix(t *testing.T) {
+	withTailscaledSocket(t, "/var/run/tailscaled.socket")
+	r := NewFakeRunner()
+	r.Script("/usr/bin/curl -sS -m 5 --unix-socket /var/run/tailscaled.socket "+tsPrefsURL, FakeResult{Stdout: `{"RunSSH": false}`})
+	o := Options{GOOS: "darwin",
+		Exists:   func(p string) bool { return p == "/var/run/tailscaled.socket" },
+		LookPath: func(string) (string, error) { return "/opt/homebrew/bin/tailscale", nil }}
+	res := checkTailscaleSSH(context.Background(), r, o)
+	if res.OK || res.Person || res.Remediation != "sudo grove doctor --fix" {
+		t.Fatalf("off: %+v", res)
+	}
+}
+
+// Only a Mac with a worker gets the row: a client-only Mac or a Linux box has none.
+func TestRunDoctor_TailscaleSSHRowOnlyForWorkerMacs(t *testing.T) {
+	has := func(rs []CheckResult) bool {
+		for _, r := range rs {
+			if r.Name == "tailscale-ssh" {
+				return true
+			}
+		}
+		return false
+	}
+	home := t.TempDir()
+	o := Options{GOOS: "darwin", Home: home, LaunchDaemons: t.TempDir(), User: "argos", Exists: func(string) bool { return false },
+		LookPath: func(string) (string, error) { return "/opt/homebrew/bin/tailscale", nil }}
+	if has(RunDoctor(context.Background(), NewFakeRunner(), o, nil)) {
+		t.Fatal("a Mac with no worker got the row")
+	}
+	wrapper := workerWrapperPath(o)
+	if err := os.MkdirAll(filepath.Dir(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !has(RunDoctor(context.Background(), NewFakeRunner(), o, nil)) {
+		t.Fatal("a worker Mac got no row")
+	}
+	o.GOOS = "linux"
+	if has(RunDoctor(context.Background(), NewFakeRunner(), o, nil)) {
+		t.Fatal("a Linux box got the row")
 	}
 }
 

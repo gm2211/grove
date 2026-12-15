@@ -39,6 +39,7 @@ internal/cutoff/              emergency kill switch: the cutoff record and the r
 internal/compute/             GPU shape: what a worker advertises (labels), what a job asks (JobRequest.GPU), ranking offers (docs/GPU.md)
 internal/gpunode/             a GPU node's own side (WSL2/Linux + NVIDIA): nvidia-smi report, Nomad identity checks and files (see below)
 internal/nomadprobe/           the control plane's one-line test job on one VM's Nomad node, asked for by that VM's worker (see below)
+internal/sshprobe/             the control plane's `tailscale ssh <account>@<worker Mac> true`, asked for by that worker (see below)
 internal/health/              rebuilds VMs / pauses Macs that keep losing sealed-pool jobs
 internal/mcp/                 MCP server (stdio)
 internal/tui/                 terminal look (lipgloss): tables, status colors, marks; prompts (huh: Confirm/Select/Input/Secret); plain off a TTY or with NO_COLOR
@@ -598,6 +599,35 @@ found with no record). The bit is set iff a reason is present. Keep it that way:
 - `PoolHealth.WaitReason` holds a job for a snooze that lapsed but isn't cleared, or that ended
   (`EndedAt`) after the fleet observation was listed (`Plan.ListedAt`): never fail a job as "every
   worker is paused" in that window (spec L4).
+
+## Tailscale SSH proof — keep it that way
+
+`grove worker verify`, `grove setup` and `grove doctor --fix` prove the control plane can `tailscale
+ssh <worker account>@<that Mac>` (`install.VerifyTailscaleSSH`, after the Nomad part, whatever that
+found): the worker's broker sends `Grove-Worker-Request: ssh=<id>` on its poll (spec S5: no new
+route) and `internal/sshprobe` runs `tailscale ssh <account>@<address> -o BatchMode=yes -o
+ForwardAgent=no -o ClearAllForwardings=yes true` and answers on later polls (`BrokerEntriesResponse.SSH`).
+
+- Nothing about the command comes from the request. The address is the worker's broker credential
+  `Binding.IP` (checked to be a tailnet address), never the request's peer address; the account is the
+  worker's reported `GroveReport.Account`, accepted only as `^[a-z_][a-z0-9_.-]{0,31}$` and never
+  `root`; the command is always `true`. A worker on the control plane's own machine is `self`.
+- Only a bound worker credential gets an answer (not a GPU node, not an unbound one). One run in
+  flight and one per minute per worker (15 s after a failed one), an answered id never runs again,
+  results live in memory for an hour (`Latest`, the `ssh` line of GET /fleet's worker entries).
+- A Tailscale "check" link is never logged, stored, returned or shown: output is classified, not
+  relayed (`Classify`: policy, no-account, off, check = works after a person approves, failed with
+  the first printable ASCII line, 200 bytes, links stripped). The action text is worked out from the
+  status (`FixFor`), by the worker too, never taken from the control plane's words. Never edit the
+  tailnet's policy.
+- A failure exits non-zero but never hides the Nomad/test-job results and never triggers
+  `RepairNomadJoin`. A Mac on Tailscale's macOS app fails without asking (`tailscaleSSHAppFix`); a
+  control plane that never answers (older grove) only warns after 45 s. `checkTailscaleSSH` (worker
+  Macs only) fails for an app build or SSH off, and warns for no CLI or unreadable prefs; the control
+  plane's `workers-ssh` doctor row summarises the latest result per online worker ("not checked yet"
+  when none).
+- `internal/sshprobe/prober_test.go`, `internal/server/handlers_broker_ssh_test.go`,
+  `internal/install/tailscalesshverify_test.go` and `internal/install/workersssh_test.go` assert it.
 
 ## Nomad probes — keep it that way
 

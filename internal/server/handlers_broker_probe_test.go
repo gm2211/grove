@@ -49,8 +49,8 @@ func TestParseWorkerRequest(t *testing.T) {
 		{"probe = " + rejoinID1, "", ""},
 	}
 	for _, c := range cases {
-		if r, p := parseWorkerRequest(c.in); r != c.rejoin || p != c.probe {
-			t.Errorf("%q = (%q, %q), want (%q, %q)", c.in, r, p, c.rejoin, c.probe)
+		if got := parseWorkerRequest(c.in); got.rejoin != c.rejoin || got.probe != c.probe || got.ssh != "" {
+			t.Errorf("%q = %+v, want (%q, %q)", c.in, got, c.rejoin, c.probe)
 		}
 	}
 }
