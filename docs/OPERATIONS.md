@@ -111,8 +111,11 @@ there never joins: its client logs `dial tcp <control plane>:4647: i/o timeout`.
 credential broker also relays Nomad RPC on its port (3128 on the vmnet gateway): enrolment adds one
 NAT rule inside each Linux VM that sends its port-4647 connections to the broker, which carries
 them, still under the client's own mutual TLS, to the control plane's Nomad, the one destination
-it knows from the worker's config. A worker whose broker is older keeps the direct path. macOS VMs
-still use the direct path. The Map's "never joined" card says why a VM is out of Nomad: grove
+it knows from the worker's config. A worker whose broker is older keeps the direct path. A macOS VM
+is relayed only when it can't open that connection itself: enrolment puts the control plane's
+address on the guest's loopback, and launchd there (`com.grove.nomad-relay`) hands each port-4647
+connection to `/usr/bin/nc` to the broker, run as `nobody`. Job users stay fenced off from it by
+pf, like any tailnet address. The Map's "never joined" card says why a VM is out of Nomad: grove
 refused to enrol it, enrolment failed, or the last error its Nomad client logged.
 
 Enrolment state lives in `grove serve`'s memory: after a restart it simply enrols every VM again,
@@ -1595,7 +1598,7 @@ doesn't), that this Mac can itself open a TCP connection to the control plane's 
 plane. If VMs are still outside Nomad it asks the control plane, through the broker's next poll,
 to rebuild them: once each, only while idle, at most one request per Mac per 10 minutes. It then
 waits up to 10 minutes for every VM to be a ready Nomad node and fails naming the VMs otherwise.
-The relay covers Linux guests; a macOS guest that never joins is only rebuilt, not relayed.
+The relay covers Linux and macOS guests; the control plane sets it up inside the VM, at enrolment.
 `grove worker verify [--timeout 20m]` runs the same wait (and the same repair, once) and exits
 non-zero when VMs are still not nodes at the timeout; `grove setup` runs it at the end.
 
