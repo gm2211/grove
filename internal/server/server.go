@@ -138,6 +138,7 @@ type Server struct {
 	// workerGroves holds each worker's reported grove version and pending update request
 	// (handlers_update.go). Memory only.
 	workerGroves *workerGroves
+	ownerOrders  ownerOrders
 	// workerTailscales holds each worker's reported Tailscale and pending update request
 	// (handlers_tailscale.go). Memory only.
 	workerTailscales *workerTailscales
@@ -285,6 +286,7 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("POST /workers/{name}/unlock-keychain", s.handleQueueKeychainUnlock)
 	api.HandleFunc("GET /workers/{name}/unlock-keychain", s.handleKeychainUnlockStatus)
 	api.HandleFunc("POST /workers/{name}/update", s.handleWorkerUpdate)
+	api.HandleFunc("POST /workers/{name}/owner-order", s.handleOwnerOrder)
 	api.HandleFunc("POST /fleet/update", s.handleFleetUpdate)
 	api.HandleFunc("POST /workers/{name}/tailscale/update", s.handleWorkerTailscaleUpdate)
 	api.HandleFunc("POST /fleet/tailscale/update", s.handleFleetTailscaleUpdate)

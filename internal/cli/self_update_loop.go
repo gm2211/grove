@@ -13,6 +13,7 @@ import (
 
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/install"
+	"github.com/gm2211/grove/internal/ownerkey"
 	"github.com/gm2211/grove/internal/server"
 )
 
@@ -42,6 +43,8 @@ type selfUpdateState struct {
 	strict  bool
 	// jobCheck is the control plane's last word on whether jobs run here on this version.
 	jobCheck string
+	// ownerOrder is an order passed on as the fleet owner's, not checked yet.
+	ownerOrder *ownerkey.Signed
 }
 
 func newSelfUpdateState() *selfUpdateState {

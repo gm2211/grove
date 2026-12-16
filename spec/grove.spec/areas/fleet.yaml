@@ -79,3 +79,13 @@ behaviors:
       workers (install.GoBack) and the control plane's guard (serverguard.sh), pinned by
       TestGoingBack_StopsAtTheOldestSafeVersion.
     tags: [security]
+  - id: owner-signs-unusual-rollbacks
+    description: >-
+      A worker goes below the oldest safe version, or back on request, only on an order signed by a key its
+      own user trusted on that worker, made with someone present at the key, naming that worker, within its
+      life of at most 24 hours, and not followed there before. No control plane can make or change one, and
+      the release it names must still carry grove's build provenance.
+    details: >-
+      internal/ownerkey and updater.obeyOwner, pinned by TestVerify_OnlyTheOwnersOwnWords and
+      TestObeyOwner_OnceAndOnlyTheOwner. The private key is never grove's to hold (Secure Enclave).
+    tags: [security]
