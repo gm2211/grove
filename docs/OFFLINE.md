@@ -3,7 +3,8 @@
 Every build, agent and shell command requires a fresh, isolated Linux or macOS VM.
 Assume any dependency can read the checkout and environment, control the result, and
 write arbitrary logs and artifacts. Keep signing, publishing, deployment, and release
-credentials in a separate trusted process. Jobs cannot submit logs or artifacts for retrieval. Grove also
+credentials in a separate trusted process. Jobs cannot submit logs or artifacts
+for retrieval. Grove also
 withholds historical output and free-form diagnostics. Old data remains subject to
 retention and direct administrative access. Exit code, timing and resource use
 remain observable, so never send secrets to a job.
@@ -98,7 +99,9 @@ locally cached Grove Linux worker image. Run the following from the repo root.
     go test -timeout 12m -count=1 -v ./internal/sandbox -run '^TestTartOfflineRuntime$'
 
 The harness creates two new VM clones. Each NIC terminates on its own disconnected
-datagram socket. It uses the guest agent to launch one static Docker fixture per
+datagram socket. The harness applies Grove's generated Linux startup script inside
+each guest and checks the live firewall and services both before and after a
+Docker restart. It uses the guest agent to launch one static Docker fixture per
 VM with the same flags Grove uses for jobs. Each job and the Mac bind the same
 loopback port concurrently. Each must receive only its own marker. The fixtures
 check kernel route selection for synthetic host, private, peer and tailnet addresses

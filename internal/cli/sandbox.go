@@ -136,8 +136,7 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 		WorkDir:     os.Getenv("NOMAD_TASK_DIR"),
 	}
 	if f.kind == sandbox.KindAgent {
-		// The sandbox template gives an agent a 10m kill_timeout; leave time to collect its
-		// output and remove its container.
+		// The sandbox template gives an agent a 10m kill_timeout. Reserve time for cleanup.
 		runner.StopGrace = 8 * time.Minute
 	}
 

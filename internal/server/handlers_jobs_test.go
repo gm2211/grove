@@ -322,72 +322,6 @@ func TestCancelJob_NotFound(t *testing.T) {
 	}
 }
 
-func TestJobLogs_ChunkedByDefault_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-func TestJobLogs_SSEWhenRequested_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-func TestJobLogs_NotFound_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestJobLogs_NoAllocationYet_NonFollow_Returns200Pending_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestJobLogs_Follow_BoundsContextWithWaitDeadline_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestJobLogs_NoFollow_ContextHasNoDeadline_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-func linesChanOf(lines ...dispatch.LogLine) <-chan dispatch.LogLine {
-	ch := make(chan dispatch.LogLine, len(lines))
-	for _, ln := range lines {
-		ch <- ln
-	}
-	close(ch)
-	return ch
-}
-
-func TestJobLogs_NDJSON_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-func TestJobLogs_NDJSON_SinceOffsetSkipsEarlierLines_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-func TestGetArtifact_StreamsFromArtifactStore_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestGetArtifact_FromFSStore_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-func TestGetArtifact_NotFound_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
-func TestGetArtifact_NilClientYields404_Denied(t *testing.T) {
-	assertOutputDenied(t)
-}
-
 // jobReadFixture is a server with an access store, one job submitted by "owner" (carrying env
 // values) and one by another device, plus an artifact under each. Tokens: operator, owner, other.
 func jobReadFixture(t *testing.T) (srv *Server, ownerToken, otherToken string) {
@@ -449,7 +383,7 @@ func TestJobReads_EnvValuesAreRedactedEvenForOperatorAndOwner(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got.Request.Env["API_KEY"] != redactedEnvValue {
+		if got.Request.Env["API_KEY"] != dispatch.RedactedEnvValue {
 			t.Errorf("env = %v, want API_KEY kept with a redacted value", got.Request.Env)
 		}
 		list := getAs(srv, token, "/api/v1/jobs")
@@ -492,8 +426,18 @@ func TestJobReads_NonOperatorSeesOnlyOwnJobs(t *testing.T) {
 	}
 }
 
-func TestGetArtifact_RejectsTraversalAndSetsDownloadHeaders_Denied(t *testing.T) {
-	assertOutputDenied(t)
+// Populated stores, owner, other device, operator, valid files and traversal
+// attempts must all have the same refusal as a server without a backend.
+func TestJobOutputDeniedForEveryPrincipal(t *testing.T) {
+	srv, owner, other := jobReadFixture(t)
+	for _, principal := range []string{owner, other, "operator"} {
+		for _, suffix := range []string{"/logs", "/logs?follow=1&wait=30s", "/artifacts/out.html", "/artifacts/%252e%252e/other", "/artifacts/missing"} {
+			rec := getAs(srv, principal, "/api/v1/jobs/job-1"+suffix)
+			if rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != joboutput.ErrDisabled.Error() || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s was not denied uniformly (HTTP %d)", suffix, rec.Code)
+			}
+		}
+	}
 }
 
 func TestSafeArtifactPath(t *testing.T) {
@@ -547,11 +491,10 @@ func TestDispatchScopeCannotRunShellWithoutShellScope(t *testing.T) {
 	}
 }
 
-func assertOutputDenied(t *testing.T) {
-	t.Helper()
+func TestJobOutputDeniedBeforeBackendLookup(t *testing.T) {
 	// Nil backends panic if denial ever reaches dispatch or the artifact store.
 	srv := newTestServer(nil, nil, nil, Options{InsecureNoAuth: true})
-	for _, path := range []string{"/api/v1/jobs/old/logs", "/api/v1/jobs/old/logs?follow=true", "/api/v1/jobs/missing/logs?format=ndjson&sinceOffset=10", "/api/v1/jobs/old/artifacts/secret.txt", "/api/v1/jobs/old/artifacts/%2e%2e/secret"} {
+	for _, path := range []string{"/api/v1/jobs/old/logs", "/api/v1/jobs/old/logs?follow=true", "/api/v1/jobs/old/logs?follow=false", "/api/v1/jobs/old/logs?follow=1&wait=1ms&sinceOffset=250", "/api/v1/jobs/missing/logs?format=ndjson&sinceOffset=10", "/api/v1/jobs/old/artifacts/secret.txt", "/api/v1/jobs/old/artifacts/%2e%2e/secret"} {
 		for _, accept := range []string{"text/plain", "text/event-stream", "application/x-ndjson"} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			req.Header.Set("Accept", accept)

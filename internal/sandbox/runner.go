@@ -67,7 +67,7 @@ type Runner struct {
 	// Uploader receives a build job's artifacts. Nil skips collecting them.
 	Uploader artifacts.Uploader
 	Slots    Slots
-	// Stdout and Stderr receive the job's own output; grove's messages ("grove: …") go to Stderr.
+	// Only Grove's control messages go to Stderr. Job output is disabled.
 	Stdout io.Writer
 	Stderr io.Writer
 	// WorkDir is where checkouts are made before being pushed in; "" uses the system default.
@@ -570,7 +570,7 @@ func (j *job) run(ctx context.Context, checkout string) int {
 	}
 	j.started = true
 	code = j.supervise(ctx)
-	if code != ExitLost && ctx.Err() == nil && j.req.Kind == KindBuild {
+	if joboutput.Allowed() && code != ExitLost && ctx.Err() == nil && j.req.Kind == KindBuild {
 		j.collectArtifacts()
 	}
 	return code
@@ -634,19 +634,20 @@ func (j *job) start(ctx context.Context) int {
 	return 0
 }
 
-// supervise follows the running job's logs, polls it until it exits, and enforces its timeout and
-// cancellation. It returns the job's exit code.
+// supervise polls the job until it exits and enforces timeout and cancellation.
+// Output is disabled. No log follower or stream is started under this policy.
 func (j *job) supervise(ctx context.Context) int {
-	j.logs = j.b.newLogs(j)
-
-	poke := make(chan struct{}, 1)
-	followCtx, stopFollow := context.WithCancel(context.Background())
-	followDone := make(chan struct{})
-	go j.follow(followCtx, poke, followDone)
-	finish := func() {
-		stopFollow()
-		<-followDone
-		j.catchUp()
+	var poke chan struct{}
+	finish := func() {}
+	stopFollow := func() {}
+	if joboutput.Allowed() {
+		j.logs = j.b.newLogs(j)
+		poke = make(chan struct{}, 1)
+		followCtx, cancel := context.WithCancel(context.Background())
+		followDone := make(chan struct{})
+		go j.follow(followCtx, poke, followDone)
+		stopFollow = func() { cancel(); <-followDone }
+		finish = func() { stopFollow(); j.catchUp() }
 	}
 
 	ticker := time.NewTicker(j.r.PollInterval)
@@ -686,7 +687,6 @@ func (j *job) supervise(ctx context.Context) int {
 			missed++
 			if missed >= j.r.MissedPolls {
 				stopFollow()
-				<-followDone
 				j.r.say("lost the job: %s stopped answering (%v)", j.vm, err)
 				return ExitLost
 			}

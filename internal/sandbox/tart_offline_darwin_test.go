@@ -8,10 +8,13 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/gm2211/grove/internal/fleet"
 )
 
 // TestTartOfflineRuntime exercises the Linux job boundary on fresh Tart VMs,
@@ -52,9 +55,38 @@ func TestTartOfflineRuntime(t *testing.T) {
 		if !ready {
 			t.Fatal("guest agent or Docker unavailable in disposable VM")
 		}
-		t.Logf("disconnected Linux VM %d ready", i+1)
+		verifyGuestStartup(t, name)
+		t.Logf("disconnected Linux VM %d passed guest readiness before and after Docker restart", i+1)
 	}
 	checkOfflineJobs(t, guests)
+}
+
+// This runs only in a disposable, disconnected Linux clone. Use Grove's actual
+// rendered startup script and readiness parser. No rule is installed on the Mac.
+func verifyGuestStartup(t *testing.T, name string) {
+	t.Helper()
+	run := func(phase, script string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "tart", "exec", "-i", name, "sudo", "-n", "/usr/bin/env", "-i", "/bin/bash", "--noprofile", "--norc", "-s")
+		cmd.Stdin = strings.NewReader(script)
+		output := guestReply{limit: 256 << 10}
+		cmd.Stdout = &output
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("Linux fixture %s: %v", phase, err)
+		}
+		return output.String()
+	}
+	run("startup", fleet.BuildStartupScript(fleet.Pool{Name: "linux", Network: fleet.NetworkIsolated}, "fixture", name, ""))
+	for _, phase := range []string{"initial policy", "restart policy"} {
+		if phase == "restart policy" {
+			run("Docker restart", "/usr/bin/systemctl restart docker.service\n")
+		}
+		if !readyOutput(OSLinux, run(phase, linuxReadinessScript)) {
+			t.Fatalf("guest refused by %s", phase)
+		}
+	}
 }
 
 func bootOfflineFixture(t *testing.T, image string) string {

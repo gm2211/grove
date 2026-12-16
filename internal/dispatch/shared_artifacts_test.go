@@ -63,7 +63,7 @@ func finishJob(nc *fakeNomad, code int) {
 // A shared pool's VM can't write to the artifact store, so the control plane pulls an agent
 // job's ./artifacts/** out of its allocation once it ends: regular files only, symlinks and odd
 // names skipped, and the job's artifacts list says what came back.
-func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
+func TestSharedPoolAgentJobArtifactsAreNeverCollected(t *testing.T) {
 	const dir = sharedArtifactsDir
 	nc := &fsNomad{
 		fakeNomad: &fakeNomad{},
@@ -98,7 +98,7 @@ func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
 		t.Fatal("artifact stored")
 	}
 
-	// Collected once: a terminal job's record is never walked again.
+	// Repeated terminal reads must not touch the allocation.
 	lists := nc.lists
 	if _, err := svc.Get(context.Background(), job.ID); err != nil {
 		t.Fatalf("Get: %v", err)
@@ -131,9 +131,7 @@ func TestSharedPoolArtifactCutShortIsNotStored(t *testing.T) {
 	}
 }
 
-// No ./artifacts is no artifacts; a shell job and a sealed pool's job are never walked (the
-// sandbox runner collects a sealed job's itself).
-func TestSharedPoolArtifactsOnlyForSharedAgentJobs(t *testing.T) {
+func TestNoSharedOrSealedArtifactReads(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		req  JobRequest

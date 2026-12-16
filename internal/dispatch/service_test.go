@@ -561,19 +561,7 @@ func TestStore_PersistsAcrossRestart(t *testing.T) {
 	}
 }
 
-func TestLogs_MergesStdoutAndStderr_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-func TestLogs_NoAllocationYet_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-func TestLogLines_TagsStreamPerLine_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-func TestGet_PopulatesArtifactsOnTerminalStatus(t *testing.T) {
+func TestGet_NeverEnumeratesArtifactsOnTerminalStatus(t *testing.T) {
 	nc := &fakeNomad{}
 	fa := &fakeArtifacts{
 		objectsByPrefix: map[string][]artifacts.Object{},
@@ -611,21 +599,17 @@ func TestGet_PopulatesArtifactsOnTerminalStatus(t *testing.T) {
 		t.Fatal("artifact metadata was accessed")
 	}
 
-	// A second Get shouldn't re-list — Artifacts are already populated.
+	// Repeated reads must also leave the artifact store untouched.
 	if _, err := getInternalJob(t, svc, job.ID); err != nil {
 		t.Fatalf("Get (second): %v", err)
 	}
 	if len(fa.listCalls) != 0 {
-		t.Errorf("listCalls after second Get = %d, want still 1 (terminal job, no re-list)", len(fa.listCalls))
+		t.Errorf("listCalls after second Get = %d, want 0", len(fa.listCalls))
 	}
 }
 
-func TestLogLines_NoAllocationYet_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
 // newTestServiceWithOpts is like newTestService but lets the caller tweak Options (e.g.
-// AllocationPollInterval, Pools) before New is called.
+// Pools) before New is called.
 func newTestServiceWithOpts(t *testing.T, nc *fakeNomad, opts Options) Service {
 	t.Helper()
 	opts.StorePath = filepath.Join(t.TempDir(), "jobs.json")
@@ -640,48 +624,6 @@ func newTestServiceWithOpts(t *testing.T, nc *fakeNomad, opts Options) Service {
 		t.Fatalf("New: %v", err)
 	}
 	return svc
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestLogs_FollowWaitsForAllocation_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestLogs_FollowGivesUpAtContextDeadline_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestLogs_FollowOnAlreadyTerminalJobDoesNotHang_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestLogLines_FollowAndNoFollowAgreeOnTerminalJob_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-func slicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestLogs_FollowEndsPromptlyWhenJobBecomesTerminal_Denied(t *testing.T) {
-	assertLogsDenied(t)
-}
-
-// Prior stream/lookup behavior is superseded by unconditional output quarantine.
-func TestLogLines_FollowEndsPromptlyWhenJobBecomesTerminal_Denied(t *testing.T) {
-	assertLogsDenied(t)
 }
 
 func TestSubmit_RejectsResourceHintExceedingPoolDefaults(t *testing.T) {
@@ -1031,8 +973,7 @@ func TestGet_SealedPoolExit125IsLost(t *testing.T) {
 	}
 }
 
-func assertLogsDenied(t *testing.T) {
-	t.Helper()
+func TestAllLogReadersRefuseBeforeAnyLookup(t *testing.T) {
 	svc := &service{} // No Nomad client or store: neither may be accessed.
 	for _, id := range []string{"", "missing", "historical"} {
 		for _, follow := range []bool{false, true} {
