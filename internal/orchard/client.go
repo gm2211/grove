@@ -210,8 +210,8 @@ func (c *client) CreateVM(ctx context.Context, spec VMSpec) (*VM, error) {
 	return c.GetVM(ctx, spec.Name)
 }
 
-func (c *client) DeleteVM(ctx context.Context, name, expectedUID string) error {
-	return c.raw.VMs().DeleteWithUID(ctx, name, expectedUID)
+func (c *client) DeleteVM(ctx context.Context, name string) error {
+	return c.raw.VMs().Delete(ctx, name)
 }
 
 func vmFromV1(vm v1.VM) VM {
@@ -236,12 +236,6 @@ func vmFromV1(vm v1.VM) VM {
 		ShutdownScript:  scriptContent(vm.ShutdownScript),
 		ShutdownTimeout: time.Duration(vm.ShutdownScriptTimeoutSeconds) * time.Second,
 		HostDirs:        hostDirsFromV1(vm.HostDirs),
-		Headless:        vm.Headless,
-		NoClipboard:     vm.NoClipboard,
-		NoAudio:         vm.NoAudio,
-		Nested:          vm.Nested,
-		Bridged:         vm.NetBridged,
-		SoftnetAllow:    slices.Clone(vm.NetSoftnetAllow),
 		Softnet:         vm.SoftnetEnabled(),
 		SoftnetBlock:    slices.Clone(vm.NetSoftnetBlock),
 	}
@@ -293,10 +287,6 @@ func vmToV1(spec VMSpec) *v1.VM {
 		Memory:        spec.Memory,
 		DiskSize:      spec.DiskSize,
 		Headless:      spec.Headless,
-		NoClipboard:   spec.NoClipboard,
-		NoAudio:       spec.NoAudio,
-		Nested:        spec.Nested,
-		NetBridged:    spec.Bridged,
 		Username:      spec.Username,
 		Password:      spec.Password,
 		RestartPolicy: v1.RestartPolicy(spec.RestartPolicy),
@@ -305,7 +295,6 @@ func vmToV1(spec VMSpec) *v1.VM {
 		HostDirs:      hostDirsToV1(spec.HostDirs),
 	}
 	vm.NetSoftnet = spec.Softnet
-	vm.NetSoftnetAllow = slices.Clone(spec.SoftnetAllow)
 	vm.NetSoftnetBlock = slices.Clone(spec.SoftnetBlock)
 
 	if spec.StartupScript != "" {
@@ -341,16 +330,12 @@ func hostDirsToV1(hostDirs []HostDir) []v1.HostDir {
 // Exec.
 
 func (c *client) Exec(ctx context.Context, vm string, command []string, opts ExecOptions) (ExecSession, error) {
-	if opts.ExpectedUID == "" {
-		return nil, errors.New("expected VM UID is required for exec")
-	}
 	waitSeconds := uint16(opts.Wait / time.Second)
 	if opts.Wait > 0 && waitSeconds == 0 {
 		waitSeconds = 1
 	}
 
 	conn, err := c.raw.VMs().ExecSession(ctx, vm, orchardclient.ExecSessionOptions{
-		ExpectedUID: opts.ExpectedUID,
 		Command:     strings.Join(command, " "),
 		Interactive: opts.Stdin != nil,
 		TTY:         opts.TTY,

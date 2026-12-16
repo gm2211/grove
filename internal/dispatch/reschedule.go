@@ -217,12 +217,6 @@ func (s *service) handleLosses(ctx context.Context, rec *record, updated *Job, a
 		return nil, false, nil
 	}
 	v := decideLost(updated.Attempts, rec.Request.retryLost(), s.poisoned(rec.ID, rec.Request, now))
-	candidate := rec.Request
-	candidate.Pool = runPool(rec)
-	if err := s.validateBuildPolicy(candidate); err != nil {
-		v.Rerun = false
-		v.Reason = err.Error()
-	}
 	if v.Rerun && latest.ClientStatus != "lost" && latest.ClientStatus != "unknown" {
 		// Nomad already placed a replacement for the lost allocation: that is the rerun.
 		slog.Info("dispatch: lost job continues in Nomad's replacement allocation", "id", rec.ID, "alloc", latest.ID, "attempts", countedAttempts(updated.Attempts))

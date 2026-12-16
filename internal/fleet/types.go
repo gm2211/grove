@@ -48,8 +48,13 @@ type Pool struct {
 	// AllowDockerSocket is no longer supported and only kept so Load can refuse it by name: the
 	// socket gave every job root on the guest, past the fence that keeps jobs off home networks.
 	AllowDockerSocket bool `yaml:"allowDockerSocket,omitempty" json:"allowDockerSocket,omitempty"`
-	// Network defaults to isolated in fleet.yaml. Legacy shared pools use
-	// host NAT and are ineligible for dispatch. Sealed VMs run one offline job.
+	// Network chooses what this pool's VMs can reach. Empty or "shared" keeps Tart's default
+	// shared NAT, where a guest reaches everything its host Mac reaches (though its jobs never do:
+	// see homeFenceScript): the LAN, the host's own
+	// services, and the whole tailnet through the host. "isolated" runs each VM on Softnet with
+	// the host blocked, so the guest reaches only public addresses, and gives it its own tagged
+	// tailnet login for the one control-plane port it needs (see isolation.go and
+	// docs/OPERATIONS.md "Isolating a pool's network").
 	Network string `yaml:"network,omitempty" json:"network,omitempty"`
 	// RunnerImage selects the fixed outer container used by every Linux Nomad job in this pool.
 	// It is independent of the VM image above and opt-in per-dispatch nested Docker overrides.

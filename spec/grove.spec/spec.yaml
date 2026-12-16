@@ -1,8 +1,8 @@
 version: '2'
 name: grove
 description: >-
-  Selected Grove progress and security properties, including offline job isolation.
-  Each behavior carries its property ID from spec/README.md. Linked formal references are
+  What grove promises about progress (liveness, L1-L10) and about who can do what (security,
+  S1-S10). Each behavior carries its property ID from spec/README.md. Linked formal references are
   the parts Specify can run: Quint invariants (seeded simulation) and Lean theorems. spec/check.sh
   runs the full set, including exhaustive TLC checks, temporal properties and CodeQL queries.
 target:
@@ -29,4 +29,3 @@ areas:
   - areas/artifacts.yaml
   - areas/broker.yaml
   - areas/secrets.yaml
-  - areas/offline.yaml

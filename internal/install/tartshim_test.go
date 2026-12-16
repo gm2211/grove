@@ -8,7 +8,7 @@ import (
 )
 
 // The shim clears only a leftover of the exact VM Orchard is about to clone, and passes everything
-// else except offline-policy checks through untouched.
+// else through untouched.
 func TestGroveTartShim_ClearsALeftoverClone(t *testing.T) {
 	home := t.TempDir()
 	opts := testWorkerOptions(home)
@@ -26,7 +26,7 @@ func TestGroveTartShim_ClearsALeftoverClone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{vm, "mine", "orchard-mine"} {
+	for _, dir := range []string{vm, "mine"} {
 		if err := os.MkdirAll(filepath.Join(home, ".tart", "vms", dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -40,8 +40,7 @@ func TestGroveTartShim_ClearsALeftoverClone(t *testing.T) {
 		{"no leftover", []string{"clone", "img", "orchard-new-0"}, "clone img orchard-new-0\n"},
 		{"someone's own VM", []string{"clone", "img", "mine"}, "clone img mine\n"},
 		{"a path", []string{"clone", "img", "orchard-/../mine"}, "clone img orchard-/../mine\n"},
-		{"similar name without UID", []string{"clone", "img", "orchard-mine"}, "clone img orchard-mine\n"},
-		{"not a clone", []string{"get", vm}, "get " + vm + "\n"},
+		{"not a clone", []string{"run", "--no-graphics", vm}, "run --no-graphics " + vm + "\n"},
 	} {
 		_ = os.Remove(log)
 		cmd := exec.Command("/bin/sh", append([]string{shim}, tc.args...)...)

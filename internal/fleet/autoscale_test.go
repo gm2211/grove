@@ -13,8 +13,8 @@ func intp(n int) *int { return &n }
 
 func elasticSpec() *Spec {
 	return &Spec{Pools: []Pool{
-		{Network: NetworkShared, Name: "linux", Image: "l", CPU: 4, Memory: 8192, MinPerWorker: intp(0), MaxPerWorker: intp(2)},
-		{Network: NetworkShared, Name: "macos", Image: "m", CPU: 4, Memory: 8192, MinPerWorker: intp(0), MaxPerWorker: intp(2)},
+		{Name: "linux", Image: "l", CPU: 4, Memory: 8192, MinPerWorker: intp(0), MaxPerWorker: intp(2)},
+		{Name: "macos", Image: "m", CPU: 4, Memory: 8192, MinPerWorker: intp(0), MaxPerWorker: intp(2)},
 	}}
 }
 
@@ -158,8 +158,8 @@ func TestScale_MacOSLimitPerHost(t *testing.T) {
 func TestScale_LinuxPoolAtZeroComesBackForAWaitingJob(t *testing.T) {
 	now := time.Date(2026, 11, 21, 14, 0, 0, 0, time.UTC)
 	spec := &Spec{Pools: []Pool{
-		{Network: NetworkShared, Name: "linux", Image: "ghcr.io/gm2211/grove-linux-worker:latest", CPU: 4, Memory: 8192, MinPerWorker: intp(0), MaxPerWorker: intp(2)},
-		{Network: NetworkShared, Name: "macos", Image: "m", CPU: 4, Memory: 8192, PerWorker: 1},
+		{Name: "linux", Image: "ghcr.io/gm2211/grove-linux-worker:latest", CPU: 4, Memory: 8192, MinPerWorker: intp(0), MaxPerWorker: intp(2)},
+		{Name: "macos", Image: "m", CPU: 4, Memory: 8192, PerWorker: 1},
 	}}
 	r := &Reconciler{Spec: spec, Options: Options{Now: func() time.Time { return now }}}
 	macVM := runningVM(r, spec.Pools[1], "studio", 0, now.Add(-7*time.Hour))

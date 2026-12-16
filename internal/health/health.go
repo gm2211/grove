@@ -114,7 +114,7 @@ func (m *Monitor) Tick(ctx context.Context) {
 			continue
 		}
 		m.Log.Warn("health: rebuilding a VM that keeps losing jobs", "vm", losses.vmName, "jobs", sortedKeys(losses.jobs))
-		if err := m.Orchard.DeleteVM(ctx, losses.vmName, current.UID); err != nil {
+		if err := m.Orchard.DeleteVM(ctx, losses.vmName); err != nil {
 			m.Log.Warn("health: could not delete the VM; it will be retried next time", "vm", losses.vmName, "err", err)
 			delete(m.rebuilt, vm)
 		}

@@ -47,9 +47,6 @@ jobs:
           echo "GROVE_PF_TEST=1" >> "$GITHUB_ENV"
           GROVE_PF_TEST=1 go test -v -count=1 -run '^TestHostFirewallLoader_RealPF$' ./internal/install
 
-      - name: Verify isolated Linux containers in distinct network namespaces
-        if: runner.os == 'Linux'
-        run: GROVE_OFFLINE_DOCKER_TEST=1 go test -v -count=1 -run '^TestDockerOfflineRuntime$' ./internal/sandbox
       - run: go test ./...
 
   # spec/: the 20 properties of spec/README.md, model-checked (Quint + TLC), proved (Lean) and

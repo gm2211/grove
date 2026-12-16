@@ -1,30 +1,6 @@
 # Operating grove
 
-## Offline-only production jobs
-
-Start with [OFFLINE.md](OFFLINE.md) when upgrading a fleet. Production `grove serve` requires isolation for `build`, `agent` and `shell`: only isolated non-GPU pools can accept jobs.
-An explicit shared pool is legacy fleet configuration, not permission to run jobs there.
-Missing/unsupported pools fail closed; there is no shared fallback or retry path.
-
-Each Linux or macOS VM has one slot, runs one job attempt and is deleted. Guests cannot reach
-the internet, their host, LAN, tailnet or control-plane services. Source and scripts enter through Orchard; only status and exit codes return. Job logs and
-artifacts are disabled, including for historical jobs. Linux containers use `--network none` and
-`--pull never`; preload the runner image, tools and dependencies in the VM image.
-
-Broker credentials, named job secrets, GPU requests, custom job environments/toolchains and
-host Xcode sharing are unavailable. Broker entries and credential updates are disabled for jobs
-on the strict server. Repository sourcing is limited to canonical GitHub URLs, fetched on the
-control plane using a validated public destination pinned for the connection and no redirects.
-Authorized private-source tokens remain on the control plane and never enter the guest.
-
-The policy and offline tests are not a live deployment audit. Existing VMs, worker labels and
-images must meet the rollout requirements before jobs can run. Sections marked **legacy** are
-retained to explain older installations, not as a way to opt out of offline admission.
-
 ## Recycling / hygiene
-
-Current job VMs are deleted after every attempt on both OSes, not just at TTL expiry. The
-Nomad-node draining details below describe legacy shared VMs; isolated guests run no Nomad client.
 
 Nothing long-lived is cleaned in place — it's replaced. See ARCHITECTURE.md's "Recycling /
 hygiene" section for the full mechanism; the short version:
@@ -44,9 +20,6 @@ via Nomad, then deletes; the reconciler recreates it). `orchard delete <name>` d
 drain; the roll call (below) then drains the node within a tick, since its VM is gone.
 
 ## Nomad ACLs and node tokens
-
-**Legacy reference.** These guest/job capabilities are unavailable to current offline
-submissions. See [OFFLINE.md](OFFLINE.md); do not use this section to enable networked jobs.
 
 `grove install --role control-plane` runs Nomad with ACLs on. It bootstraps them once and keeps
 the management token in `config.yaml` (`nomad.token`, file mode 0600); `grove serve` and the CLI
@@ -240,7 +213,7 @@ also closes the ways a job user could use it (`macosLockdownScript`, `internal/f
   root still su's) and `/etc/pam.d/login`. `sudo`, which Orchard and grove use as admin, has its
   own PAM file and is untouched.
 - **SSH**: the job users' pf anchor (`com.apple/grove-jobs`) refuses their TCP connections to port
-  22 anywhere, the VM itself included. Sealed guests also block job TCP and UDP on loopback and all outbound traffic off the VM.
+  22 anywhere, the VM itself included. A sealed guest gets an anchor with just that rule.
 - **Privilege prompts**: the `system.privilege.admin` authorization right (`osascript ... with
   administrator privileges`, `AuthorizationExecuteWithPrivileges`) is set to `deny`.
 
@@ -378,11 +351,16 @@ image to fall back to: its VM shows as `image-unavailable` and is retried every 
 
 ## Where pools run: every Mac that is up and can get the image
 
-Offline pools run a fixed number of single-use VMs on each eligible Mac. The updated
-starter uses one Linux VM and one macOS VM per eligible worker. Earlier unedited starter
-files are migrated automatically. For custom files, replace elastic bounds with
-`perWorker` and follow [the offline rollout guide](OFFLINE.md). The legacy autoscaler
-depends on in-guest Nomad clients, which offline VMs do not run.
+A pool names what a job asks for (`linux`, `macos`), never a Mac. `grove serve` runs each pool on
+every Mac that is online, unpaused and able to get the pool's image, and that set changes by
+itself as Macs sleep, reboot, leave and come back. A Linux pool is a Linux VM on a Mac: any Mac
+runs one, so with `minPerWorker: 0` (the starter fleet, for both `linux` and `macos`) VMs exist
+only on the Macs that have that pool's jobs waiting, and go after 15 idle minutes. A VM that never
+joined Nomad, or whose node went away with no job on it, counts as idle from 10 minutes after it
+was made, so it can't hold a pool above zero. The first job after a quiet spell waits for a VM to
+boot. An older grove's starter fleet kept one macOS VM up on every Mac (`perWorker: 1`); `grove
+serve` moves an unedited one to `minPerWorker: 0` / `maxPerWorker: 1` when it starts (and so after
+its self-update), and an edited one is yours to change the same way.
 
 **grove learns which Macs have a pool's image.** When a Mac fails to get it ("failed to clone",
 "failed to pull") while another Mac runs it, or while it is a local Tart VM (a name with no `/`,
@@ -450,12 +428,15 @@ Jobs do not fail because of a snooze, and the queue belongs to the pool, never t
   first; a snoozed worker holds nothing.
 - A job waits for the snooze to end only when no other worker could ever run it (a macOS job,
   and the snoozed Mac is the only Mac). It is accepted and stays `pending` with
-  a `queuedUntil` time; free-form pending reasons are withheld. The job is never refused at submit.
-- If other workers exist but are busy, the job is not tied to the snoozed one. Its 30 minute pending
+  `pendingReason: "queued: workers for pool macos snoozed (<host> snoozed until HH:MM)"` and a
+  `queuedUntil` time; it is never refused at submit.
+- If other workers exist but are busy, the job is not tied to the snoozed one. Its reason reads
+  `waiting for a free macos worker (<host> snoozed until HH:MM)`, and its 30 minute pending
   timeout counts from the end of the latest snooze among the pool's workers, so a snooze can
   never get a queued job marked lost.
-- Sealed pools behave alike: a job waiting for a VM while every machine is snoozed stays pending,
-  and its no-VM timeout starts when the snooze ends.
+- Sealed pools behave alike: a job waiting for a VM while every machine is snoozed logs
+  `pool X: all machines snoozed until HH:MM; waiting`, and its no-VM timeout starts when the
+  snooze ends.
 
 By default running jobs finish first (the nodes drain). With `--now`: build and shell jobs on the
 worker (the ones `retryLost` allows, true by default for them) are redispatched to the same pool,
@@ -522,7 +503,7 @@ HTTP: `POST /api/v1/emergency/cutoff` with `{"confirm": "CUT OFF"}`. In one go, 
 2. drops every join request, approved or not, and every keychain password waiting for a broker;
 3. revokes every node's credentials: each worker's broker and client credentials, every client
    Mac's `grove setup` credential, and older credentials named after a worker. Requests they hold
-   open (a status request, a broker poll) are ended there and then. A node that tries again gets a 401
+   open (a log stream, a broker poll) are ended there and then. A node that tries again gets a 401
    that says it was cut off and how to come back;
 4. cancels every pending and running job, so no broker is ever handed a job's tokens again;
 5. revokes every VM's Nomad token and drains every VM's Nomad node (not the control plane's own);
@@ -707,9 +688,6 @@ If workers log in to `ghcr.io` (rather than the packages being made public — s
 
 ## Pulling private images on the Linux pools (arming, rotating, turning it off)
 
-**Legacy reference.** These guest/job capabilities are unavailable to current offline
-submissions. See [OFFLINE.md](OFFLINE.md); do not use this section to enable networked jobs.
-
 A Linux job runs in a container the VM's docker pulls: the pool's `runnerImage` and, for a job with
 an `environment`, its image. A private image (`ghcr.io/gm2211/argos-ci`) fails with an
 authorization error unless the VM has a login. Arm one through the control plane; there is no
@@ -762,8 +740,7 @@ grove registry pull disable     # wipes it from the control plane and, next tick
   reaches a worker at its next Orchard worker restart (`sudo launchctl kickstart -k
   system/com.grove.orchard-worker`, or a reboot), not before. `grove doctor` on the Mac reports the
   source of its login (control plane, legacy file, none).
-- Historical limitation: internet-enabled sealed pools pulled inside their VM. Current offline
-  pools never pull inside the guest; preload their runner image. Older sealed pools
+- Not covered: sealed (`network: isolated`) pools pull inside their own VM (`internal/sandbox`) and
   take no registry login yet.
 - Troubleshooting: `pull access denied` or `unauthorized` in a job's failure reason means the VM
   has no login for that image (check `grove registry pull status` repos against the pool's
@@ -788,15 +765,13 @@ A server with no operator token, device store or Tailscale auth configured answe
 
 The listener (and the local socket) drops a connection that hasn't sent its request headers
 within 30 seconds and closes keep-alive connections idle for 2 minutes. There is deliberately no
-overall read or write deadline. Job log streaming is disabled; clients poll job status. Request bodies are capped per route instead: 1 MiB for `POST /jobs` (far above
+overall read or write deadline: following a job's logs is one response that stays open as long
+as the job runs. Request bodies are capped per route instead: 1 MiB for `POST /jobs` (far above
 the 16 KiB Nomad allows a dispatch payload, so a real job never meets it), 64 KiB for
 `PUT /jobs/{id}/credentials`, 16 KiB or less for everything else (4 KiB for a join request). A
 larger body gets a 400.
 
 ## The credential broker
-
-**Legacy reference.** These guest/job capabilities are unavailable to current offline
-submissions. See [OFFLINE.md](OFFLINE.md); do not use this section to enable networked jobs.
 
 A job never holds a real credential. It gets a placeholder (`gph1_…`), and each worker Mac runs
 `grove broker`, the proxy its job VMs send traffic through (port 3128 on the VM bridge address,
@@ -980,7 +955,7 @@ grove access list                       # shows the new device id and its scopes
 grove access revoke DEVICE_ID           # when it's no longer needed
 ```
 
-Scopes: `read` (fleet and status for the jobs this credential submitted),
+Scopes: `read` (fleet, and the jobs this credential submitted — status, logs, artifacts),
 `dispatch` (build + agent jobs), `dispatch:build`, `dispatch:agent`, `dispatch:shell` (raw `shell`
 jobs; never implied by `dispatch`), `worker:snooze:<worker>` (snooze and wake that one worker and
 nothing else; see "Snoozing your own Mac"), `emergency:cutoff` (pull the kill switch and read its
@@ -1070,9 +1045,6 @@ sending the token, then `grove access revoke` its device credential.
 
 ## Named secrets for jobs
 
-**Legacy reference.** These guest/job capabilities are unavailable to current offline
-submissions. See [OFFLINE.md](OFFLINE.md); do not use this section to enable networked jobs.
-
 A job that needs a credential (a Claude or Codex sign-in, an API key) names it instead of carrying
 it: `"secrets": ["CLAUDE_CODE_OAUTH_TOKEN"]`. The value lives on the control plane
 (`secrets.json` next to `config.yaml`, mode 0600) and is exported into the job under that name at
@@ -1113,9 +1085,6 @@ are refused. Values may be multi-line (up to 64 KiB). The same operations are
 
 ## Native toolchains on macOS
 
-**Legacy reference.** These guest/job capabilities are unavailable to current offline
-submissions. See [OFFLINE.md](OFFLINE.md); do not use this section to enable networked jobs.
-
 A job's environment may name a rust, node or python toolchain (exact versions; the control plane
 sets the dispatch meta `toolchain_json` and `toolchain_hash`, see nomad/jobs/README.md). A macOS
 worker VM installs it natively, once, and every job with the same spec reuses it.
@@ -1146,9 +1115,10 @@ worker VM installs it natively, once, and every job with the same spec reuses it
   and roll the image as above. The `_grovetool` user, cache directory and installer come from the
   fleet startup script, so they appear on any VM created or restarted by a new grove, with no new
   image; the installer needs the image's mise, and a job whose environment names a toolchain on an
-  older image fails with exit 70.
-- **Diagnostics.** Job and installer output is withheld. Current offline submissions reject
-  custom toolchains; required tools must be present in the VM image.
+  older image fails with exit 70 and "mise: not found" in its log.
+- **Debugging.** The installer's output (mise, rustup) is in the job's log, since `run.sh` replays
+  the source step's. On the VM: `ls -la /private/var/grove-toolchains`, and a failed entry is
+  deleted, so rerun the job.
 
 ## Letting jobs clone private repos (and turning it back off)
 
@@ -1208,7 +1178,44 @@ while a job runs — is in [docs/JOBS.md](JOBS.md#private-repositories).
 
 ## Isolating a pool's network
 
-`network` defaults to `isolated`; name it explicitly when reviewing fleet configuration:
+No worker VM joins the tailnet. A shared VM's Nomad client dials the control plane's RPC
+address (port 4647 on the host of `nomad.url`, which the control plane resolves to an IP, since
+guests resolve names through public resolvers only) through its host Mac's NAT, and the host's
+own Tailscale carries it the rest of the way. So the tailnet's ACLs must let each worker Mac reach
+the control plane on 4647; nothing needs to allow VMs as tailnet devices any more, and
+`tailscale.authKey` is no longer used (`grove config set` refuses it). The startup script turns
+the image's Tailscale daemon off. To get a shell in a VM, use `orchard ssh vm <name>` from the
+control plane rather than tailnet SSH.
+
+A worker VM shares its host Mac's network through Tart's NAT. Left to that alone, the VM could
+reach whatever that Mac reaches: your LAN, services the Mac itself runs, and every device on your
+tailnet, through the Mac's own Tailscale login. The worker Mac's own firewall (below) stops the
+VM itself from doing so. Its jobs are held back twice: a firewall in the guest
+(`grove-egress-fence` in DOCKER-USER for Linux containers, the `com.apple/grove-jobs` pf anchor
+for the macOS job user) refuses every private, tailnet and link-local address, with exactly one
+exception, TCP to the default gateway the guest got from DHCP on port 3128: the host Mac's
+credential broker, which listens only on that address. The gateway is read each time the fence
+loads; a guest with no IPv4 default route gets no exception.
+
+At boot a shared VM fetches the broker's CA from `http://<gateway>:3128/ca.pem` and keeps it only
+if it is a single CA certificate (pathlen 0) whose critical name constraints permit only the
+broker's hosts (github.com, api.github.com, api.anthropic.com, api.openai.com, chatgpt.com,
+ghcr.io, app.terraform.io, api.render.com, api.cloudflare.com, aicode.googleapis.com,
+cloudcode-pa.googleapis.com, daily-cloudcode-pa.googleapis.com, or
+some of them) and exclude every IP address; even a forged CA that passes can vouch for no other
+site. A macOS guest also trusts that CA system-wide, for SSL only, because Go and Swift tools there
+(such as `agy`) verify with the system trust store and ignore `SSL_CERT_FILE`; the trust-settings
+right is opened for that one call and put back. The VM then
+advertises the broker as Nomad node meta (`grove_broker`, `grove_broker_ca`, in
+`grove-broker.hcl`), and each build/agent/shell job's `run.sh` sets `HTTPS_PROXY`/`HTTP_PROXY` to
+it and `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `REQUESTS_CA_BUNDLE` and
+`NODE_EXTRA_CA_CERTS` to the system roots plus that CA. Tools that trust only the macOS keychain
+won't accept the broker's certificates. With no broker (none answering within two minutes of
+boot, or a CA that fails the check, reported in the startup script's output) jobs run without
+one, and a job whose environment holds `gph1_` placeholders says so in its log. After installing
+the broker on a worker, recycle its VMs so they pick it up.
+
+`network: isolated` seals a pool's VMs instead:
 
 ```yaml
 pools:
@@ -1218,34 +1225,74 @@ pools:
     network: isolated
 ```
 
-Offline VM admission requires Softnet with exactly the block rules `out @host` and
-`out 0.0.0.0/0`, and no allow rules. Merely blocking `@host` is the old internet-enabled policy
-and is insufficient. Admission also checks the worker's offline capability and the VM's
-host-integration settings; a mismatched or incomplete VM is refused rather than trusted by name.
-No guest Nomad client, Tailscale, credential broker exception, host directory sharing, clipboard,
-audio or nested virtualization is part of this job path.
+A sealed VM reaches the public internet and nothing at home: not your LAN, not your tailnet, not
+its host Mac, and not grove's control plane (Nomad, Orchard, the artifact store, the API). Every
+exchange between home and a running job is opened from home.
 
-`grove-sealed-v1-<kind>-<pool>` Nomad jobs run `grove sandbox run` on the control plane's
-sandbox-host client. This namespace cannot reuse a stale shared template. The runner:
+What changes for that pool's VMs:
 
-1. Fetches canonical GitHub source on the control plane, pins a validated public destination,
-   refuses redirects and performs no checkout there. Any authorized clone token stays outside
-   the guest bundle.
-2. Claims one unused VM with the exact offline policy and a single slot.
-3. Transfers the bundle through Orchard. Linux uses the preloaded runner image with Docker
-   `--network none --pull never`; macOS runs as the unprivileged job user. All dependencies must
-   already be available offline.
-4. Reads status and exit code through Orchard. Stdout/stderr are discarded at source and
-   artifacts are never collected.
-5. Deletes the VM after the attempt. A previously claimed or abandoned VM is discarded; the
-   fleet reconciler recreates capacity from the image.
+- **Softnet, host blocked.** Each VM runs on Softnet instead of Tart's NAT, with
+  `--net-softnet-block "out @host"`. The guest reaches public internet addresses only. The host
+  can still open connections into the guest, which is how Orchard runs the startup script and how
+  grove drives each job. Softnet's rules match addresses, not ports, so there is no hole for the
+  host's credential broker: a sealed job gets no broker credentials.
+- **No Nomad, no Tailscale, no credentials.** The startup script turns off the image's Nomad client
+  and Tailscale (on macOS it disables and boots out their launchd jobs, `com.grove.nomad` and
+  `homebrew.mxcl.tailscale`). The VM holds no tailnet key, no Nomad token, no artifact store key
+  and no clone token.
+- **Public DNS.** The guest resolves through 1.1.1.1 and 8.8.8.8 (Linux: `/etc/resolv.conf`;
+  macOS: `networksetup -setdnsservers` on every network service), because the resolver DHCP hands
+  out is the blocked host.
+- **A fence for job containers** (Linux). `/usr/local/sbin/grove-egress-fence`, run before every
+  Docker start and once by the startup script, keeps job containers off private, CGNAT and
+  link-local addresses and off the guest itself.
 
-Timeout, cancellation and lost-VM reporting still apply. Retries recheck the policy and never
-select a shared pool or shared template. A job cannot call an orchestrator, hosted AI API or
-package registry while it runs. The only supported results are status, exit code and typed lifecycle metadata.
+How a sealed pool's job runs. Its Nomad job (`nomad/jobs/sandbox.nomad.hcl`) isn't placed in a VM
+but on the control plane, whose sandbox-host Nomad client runs exactly these jobs (node meta
+`grove_sandbox_host`; see "Nomad mutual TLS and client introduction"). There `grove sandbox run`:
 
-Use [OFFLINE.md](OFFLINE.md) for the staged upgrade and worker verification procedure. Configuration
-and synthetic tests do not by themselves prove the host's installed Softnet behavior.
+1. fetches the repository on the control plane, with the armed clone token if there is one, but
+   checks out no file there: the checkout happens inside the job's container;
+2. takes a free slot in one of the pool's sealed VMs (a Linux VM runs as many jobs at once as fit
+   its CPU and memory at the pool's `jobCPU`/`jobMemory`; a macOS VM runs one), skipping VMs that
+   are shutting down;
+3. through Orchard, creates a fresh container in that VM from the pool's runner image and copies
+   in the checkout, the script and the job's environment (minus `GH_TOKEN`/`GIT_TOKEN`, which only
+   served the clone);
+4. starts it, streams its output into the job's log, and polls it every 15 seconds;
+5. when it exits, copies a build's `./artifacts/**` out into the artifact store (a directory on
+   the control plane, see "Artifacts" below), then removes the container.
+
+A job whose VM stops answering for a minute is reported **lost**, and its timeout (124) and
+cancellation work as for any other job. The job's log names the VM it ran in.
+
+Before you switch a pool over:
+
+1. **Softnet on every worker Mac that runs the pool**, able to become root by itself, because
+   Orchard starts it with no terminal to ask for a password. `grove install --role worker
+   --softnet` installs it and prints the one-time `softnet-root` command for an admin to run;
+   `grove doctor` shows a `softnet` row. Redo that command after any `brew upgrade softnet`,
+   which drops the SUID bit (isolated VMs on that Mac fail to start until you do).
+2. **The control plane runs sealed jobs.** Re-run `grove install --role control-plane` on the
+   control plane after upgrading grove: it sets up and registers the sandbox-host Nomad client
+   that runs sealed pools' jobs. `grove doctor` shows a `sandbox-host` row once a pool is
+   sealed.
+
+Then set `network: isolated` and let the reconciler recreate the pool's VMs (`grove fleet plan`
+shows the change first). Re-running `grove serve` (the control-plane install reloads it)
+registers the pool's jobs from the sealed template.
+
+Recycling a sealed VM (`POST /api/v1/vms/{name}/recycle`, TTL, or drift) runs its shutdown
+script, which marks the VM so no new job lands in it and waits for the running ones to finish.
+
+Limits:
+
+- The per-job `image` override is ignored (as on every pool).
+- A job still reaches anything on the public internet, your home's public IP included.
+- (Linux) Job images must already be in the VM image or come from a public registry (the default runner
+  image is on ghcr.io): the guest can't pull from a registry on your LAN or tailnet.
+- A job can't call home while it runs (the grove API, your orchestrator, anything on your tailnet). Whatever
+  it needs goes in with it; whatever it produces comes out as its log, exit code and artifacts.
 
 ### The root helper
 
@@ -1273,10 +1320,6 @@ LaunchAgent plist once the daemon is loaded (`retire-launchagents`). `grove doct
 version 2, and as the one-time `sudo grove doctor --fix` when it is missing or version 1.
 
 ### The worker Mac's own firewall
-
-**Legacy shared-network reference.** The host fence below is not sufficient evidence of
-offline isolation. Current jobs require the exact Softnet policy and admission checks above;
-they have no internet, Nomad RPC or credential-broker exception.
 
 The guest fences run inside the VM, so a job that gets root in its VM could take them down. The
 `com.apple/grove-vm` pf anchor on each worker Mac holds the same line from outside, for every VM
@@ -1360,8 +1403,8 @@ renders and its last run loaded the anchor. To look at the live rules:
 
 ### Sealed macOS pools
 
-A macOS guest has no container runtime, so step 3 uses native processes. Like Linux, its VM
-is deleted after the attempt:
+A macOS guest has no container runtime, so a sealed macOS pool's jobs run differently in step 3
+and after step 5:
 
 - **The job runs as the unprivileged `_grovejob` user** (the same account a shared macOS pool's
   jobs use), in a fresh run directory under `/private/var/grove-job/runs/`, in its own process
@@ -1384,10 +1427,10 @@ is deleted after the attempt:
 - **Timeouts** are kept by the job's own `run.sh` in the VM (macOS has no `timeout(1)`), with the
   control plane as a backstop: a job past its timeout is stopped (TERM, then KILL after 10
   seconds) and reports 124 as usual.
-- `hostXcode` is refused. Install any required offline toolchain in the VM image; do not mount
-  a host directory.
-- The exact offline Softnet policy blocks guest-originated network access. The old host-only
-  block is insufficient. Linux now uses the same one-job disposable VM lifecycle.
+- `hostXcode` works as on a shared macOS pool, per Mac: a VM on a Mac that reports an Xcode gets
+  it shared and checked at boot (Nomad stays off); one on a Mac without gets a plain sealed VM.
+- There is no in-guest packet fence like Linux's `grove-egress-fence`: Softnet's host block is
+  what keeps the guest (and so the job) off home addresses.
 
 ## Log locations
 
@@ -1398,10 +1441,8 @@ is deleted after the attempt:
 | Nomad server | `~/Library/Logs/grove/nomad.log` | `journalctl --user -u grove-nomad` |
 | grove server | `~/Library/Logs/grove/server.log` | `journalctl --user -u grove-server` |
 
-The locations above contain infrastructure diagnostics, not job output. Job stdout/stderr and
-artifacts are disabled for build, agent and shell jobs. `grove dispatch --follow` waits for status
-only; `grove jobs get <id>` reads status later. Log/artifact API routes return 403 for historical
-and new jobs, and `grove logs` reports the policy refusal.
+Job logs themselves (build/agent/shell) come from Nomad — `grove dispatch`'s status/logs
+subcommands, or `GET /api/v1/jobs/{id}/logs?follow=1`.
 
 ## Upgrading
 
@@ -1442,21 +1483,25 @@ and new jobs, and `grove logs` reports the policy refusal.
   `launchctl print system/com.grove.<name>` shows (KeepAlive starts it again); Linux —
   `systemctl --user restart grove-<name>`.
 
-## Historical artifact retention
+## Artifacts
 
-No new artifacts are copied from jobs, enumerated, listed in job responses or downloaded.
-This applies to every caller, including operators, and cannot be changed through job fields,
-environment variables or configuration.
+Build artifacts live in a plain directory on the control plane: `artifacts.dir` in `config.yaml`,
+`~/.local/state/grove/artifacts` unless you changed it, laid out as `jobs/<job id>/<path>`
+(directories 0700, files 0600). Nothing else serves or holds them: `grove serve` lists them,
+streams them through `GET /api/v1/jobs/{id}/artifacts/{path}` and deletes them once their
+retention runs out (docs/JOBS.md "Artifact retention"); `grove sandbox run` writes the ones it
+copies out of sealed VMs. Only sealed pools' builds produce artifacts today.
 
-Files left by older releases may remain in `artifacts.dir` (default
-`~/.local/state/grove/artifacts`) under `jobs/<job id>/<path>`, with directories 0700 and files
-0600. They remain inaccessible through Grove while retention removes them: by default 15
-minutes after success and 1 hour after other terminal outcomes, measured from the later of
-finish or last upload. Unowned files expire after an hour. See [JOBS.md](JOBS.md#artifact-retention)
-for retention settings. Enabling quarantine does not immediately delete historical files.
-
-`artifacts.dir` and retention settings manage this legacy data only; they cannot re-enable
-collection or serving. Old MinIO data is not migrated by the installer.
+- **Disk use**: at most 2 GiB per job, gone 15 min / 1 h after the job ends. `du -sh
+  ~/.local/state/grove/artifacts` shows what's there now.
+- **Moving it**: stop `grove serve`, move the directory, `grove config set artifacts.dir <new>`,
+  start `grove serve` again. Jobs running at that moment lose their artifacts.
+- **Upgrading from MinIO**: re-run `grove install --role control-plane`. It stops and removes the
+  old `com.grove.minio` / `grove-minio` service and drops the S3 keys from `config.yaml`. Then
+  delete what MinIO left behind yourself: `rm -rf ~/.config/grove/minio` (its data, root
+  credential and policy file), plus `~/.local/bin/minio` and `~/.local/bin/grove-mc` on Linux, or
+  `brew uninstall minio/stable/minio && brew untap minio/stable` on macOS. Artifacts stored in
+  MinIO are not migrated; they were due to expire within the hour anyway.
 
 ## Re-checking health
 

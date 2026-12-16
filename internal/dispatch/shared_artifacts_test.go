@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func sharedArtifactsService(t *testing.T, nc nomad.Client, pools []PoolConfig) (
 	if err != nil {
 		t.Fatalf("NewFS: %v", err)
 	}
-	svc, err := New(nc, Options{allowLegacyShared: true,
+	svc, err := New(nc, Options{
 		StorePath: filepath.Join(t.TempDir(), "jobs.json"), StatusTTL: time.Millisecond,
 		Artifacts: store, Pools: pools,
 	})
@@ -63,7 +64,7 @@ func finishJob(nc *fakeNomad, code int) {
 // A shared pool's VM can't write to the artifact store, so the control plane pulls an agent
 // job's ./artifacts/** out of its allocation once it ends: regular files only, symlinks and odd
 // names skipped, and the job's artifacts list says what came back.
-func TestSharedPoolAgentJobArtifactsAreNeverCollected(t *testing.T) {
+func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
 	const dir = sharedArtifactsDir
 	nc := &fsNomad{
 		fakeNomad: &fakeNomad{},
@@ -81,7 +82,7 @@ func TestSharedPoolAgentJobArtifactsAreNeverCollected(t *testing.T) {
 		files: map[string]string{dir + "/work.bundle.b64": "YnVuZA", dir + "/sub/log.txt": "ok"},
 	}
 	svc, store := sharedArtifactsService(t, nc, nil)
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "macos", Repo: "https://github.com/example/repo.git", Script: "true"})
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "macos", Repo: "https://example.com/r.git", Script: "true"})
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -91,14 +92,30 @@ func TestSharedPoolAgentJobArtifactsAreNeverCollected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if len(got.Artifacts) != 0 || nc.lists != 0 || len(nc.reads) != 0 {
-		t.Fatal("artifact output was accessed")
+	var paths []string
+	for _, a := range got.Artifacts {
+		paths = append(paths, a.Path)
 	}
-	if _, _, err := store.Get(context.Background(), artifactPrefix(job.ID)+"work.bundle.b64"); err == nil {
-		t.Fatal("artifact stored")
+	sort.Strings(paths)
+	if want := []string{"sub/log.txt", "work.bundle.b64", "work.none"}; strings.Join(paths, ",") != strings.Join(want, ",") {
+		t.Fatalf("artifacts = %v, want %v", paths, want)
+	}
+	rc, _, err := store.Get(context.Background(), artifactPrefix(job.ID)+"work.bundle.b64")
+	if err != nil {
+		t.Fatalf("store.Get: %v", err)
+	}
+	b, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(b) != "YnVuZA" {
+		t.Fatalf("stored bundle = %q", b)
+	}
+	for _, r := range nc.reads {
+		if strings.HasSuffix(r, "/escape") || strings.HasSuffix(r, "/fifo") || strings.Contains(r, "..") {
+			t.Fatalf("read %s, which is not a regular file under artifacts", r)
+		}
 	}
 
-	// Repeated terminal reads must not touch the allocation.
+	// Collected once: a terminal job's record is never walked again.
 	lists := nc.lists
 	if _, err := svc.Get(context.Background(), job.ID); err != nil {
 		t.Fatalf("Get: %v", err)
@@ -117,7 +134,7 @@ func TestSharedPoolArtifactCutShortIsNotStored(t *testing.T) {
 		files:     map[string]string{dir + "/work.bundle.b64": "short"},
 	}
 	svc, _ := sharedArtifactsService(t, nc, nil)
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "linux", Repo: "https://github.com/example/repo.git", Script: "true"})
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "linux", Repo: "https://example.com/r.git", Script: "true"})
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -131,13 +148,15 @@ func TestSharedPoolArtifactCutShortIsNotStored(t *testing.T) {
 	}
 }
 
-func TestNoSharedOrSealedArtifactReads(t *testing.T) {
+// No ./artifacts is no artifacts; a shell job and a sealed pool's job are never walked (the
+// sandbox runner collects a sealed job's itself).
+func TestSharedPoolArtifactsOnlyForSharedBuildAndAgentJobs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		req  JobRequest
 	}{
 		{"shell", JobRequest{Kind: KindShell, Pool: "linux", Script: "true"}},
-		{"sealed", JobRequest{Kind: KindAgent, Pool: "sealed", Repo: "https://github.com/example/repo.git", Script: "true"}},
+		{"sealed", JobRequest{Kind: KindBuild, Pool: "sealed", Repo: "https://example.com/r.git", Script: "true"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nc := &fsNomad{fakeNomad: &fakeNomad{}, dirs: map[string][]nomad.AllocFile{
@@ -160,7 +179,7 @@ func TestNoSharedOrSealedArtifactReads(t *testing.T) {
 
 	nc := &fsNomad{fakeNomad: &fakeNomad{}}
 	svc, _ := sharedArtifactsService(t, nc, nil)
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "linux", Repo: "https://github.com/example/repo.git", Script: "true"})
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "linux", Repo: "https://example.com/r.git", Script: "true"})
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}

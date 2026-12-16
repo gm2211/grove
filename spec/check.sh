@@ -96,18 +96,17 @@ check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires          
 check L9  enrol.qnt    joinFixed                temporal  joins                        holds
 check L9  enrol.qnt    joinBefore               temporal  joins                        fails
 
-# Lean checks the model. Specify below audits the linked theorems' transitive axioms.
+# S5-S9 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof (a `sorry` would be an error here).
 if grep -rn 'sorry' "$spec/lean/Grove" >/dev/null; then
 	echo "spec/lean contains sorry" >&2
 	fail=1
 fi
 (cd "$spec/lean" && lake build) || fail=1
-row Lean lean "S5-S9 and S26-S31" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
+row S5-9 lean "Grove.Auth/ArtifactPath/Broker" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
 
 # The Lean transcriptions against the Go code, and L6, L4, S1, L2 against the real packages.
-export GROVE_SPEC_BIN="$spec/lean/.lake/build/bin/grove-spec"
-(cd "$spec/.." && go test -count=1 -run 'TestSpec_|TestL6_|TestClaimAtomicAndPersistent|TestSlotsClaimSurvivesReleaseAndRestart' \
-	./internal/server ./internal/fleet ./internal/dispatch ./internal/sandbox) || fail=1
+(cd "$spec/.." && GROVE_SPEC_BIN="$spec/lean/.lake/build/bin/grove-spec" go test -count=1 \
+	-run 'TestSpec_|TestL6_' ./internal/server ./internal/fleet) || fail=1
 # Model-based conformance: sample traces of the fixed snooze model and replay each against the real
 # code (TestSnoozeConformsToModel); then put each old bug back and require that the tests catch it.
 traces=$(mktemp -d)
@@ -124,7 +123,7 @@ mut=$(python3 -B "$spec/mutants.py" "$spec/.." "$traces") || fail=1
 echo "$mut"
 killed=$(grep -c '^killed' <<<"$mut" || true)
 total=$(python3 -B -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("m",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(len(m.MUTANTS))' "$spec/mutants.py")
-row Go mutants "regressions caught by conformance" "$total/$total" "$killed/$total"
+row S1 mutants "old bugs caught by conformance" "$total/$total" "$killed/$total"
 [ "$killed" = "$total" ] || fail=1
 
 # grove.spec: the properties as Specify behaviors. Its formal links (Quint invariants by seeded
@@ -133,8 +132,8 @@ if [ -n "${SPECIFY:-}" ]; then
 	out=$(cd "$spec/.." && LEAN_PATH="$spec/lean/.lake/build/lib/lean" "$SPECIFY" formal check \
 		--spec spec/grove.spec --timeout-ms 300000 2>/dev/null) || true
 	got=$(python3 -c 'import json,sys; r=json.load(sys.stdin); n=len(r["results"]); p=sum(x["outcome"]["status"]=="passed" for x in r["results"]); print(f"{p}/{n}" if r["valid"] else f"FAILED {p}/{n}")' <<<"$out" 2>/dev/null || echo error)
-	row Spec specify "grove.spec formal check" 36/36 "$got"
-	[ "$got" = 36/36 ] || fail=1
+	row S1-9 specify "grove.spec formal check" 19/19 "$got"
+	[ "$got" = 19/19 ] || fail=1
 fi
 
 # S10: CodeQL taint queries. Each leak query must find nothing; the coverage query must find each
