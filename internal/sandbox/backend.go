@@ -212,7 +212,13 @@ func readyOutput(guestOS, output string) bool {
 			enabled = true
 		}
 	}
-	if !enabled || !slices.Equal(sections["PFROOT"], []string{`anchor "com.apple/*" all`}) {
+	// Stock macOS can print a normalization hook before the mandatory filter
+	// hook. Accept only that exact prefix. Neither hook can replace the other.
+	root := sections["PFROOT"]
+	if len(root) > 0 && root[0] == `scrub-anchor "com.apple/*" all fragment reassemble` {
+		root = root[1:]
+	}
+	if !enabled || !slices.Equal(root, []string{`anchor "com.apple/*" all`}) {
 		return false
 	}
 	seen := map[string]bool{}

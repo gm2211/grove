@@ -47,7 +47,7 @@ func TestSpec_OfflineFirewall(t *testing.T) {
 						listing = strings.Replace(listing, "Status: Enabled", "Status: Disabled", 1)
 					}
 					if !second {
-						listing = strings.Replace(listing, `anchor "com.apple/*" all`, "", 1)
+						listing = strings.Replace(listing, "\nanchor \"com.apple/*\" all\n", "\n", 1)
 					}
 				} else {
 					prefix, _, _ := strings.Cut(fakeLinuxReady, "\nEGRESS\n")
