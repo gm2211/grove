@@ -17,7 +17,7 @@ func LeanBinary(t *testing.T) Lean {
 	t.Helper()
 	path := os.Getenv("GROVE_SPEC_BIN")
 	if path == "" {
-		t.Skip("set GROVE_SPEC_BIN to the absolute path of spec/lean/.lake/build/bin/grove-spec")
+		t.Skip("set GROVE_SPEC_BIN to the absolute path of .lake/build/bin/grove-spec (lake build at the repository root)")
 	}
 	return Lean(path)
 }

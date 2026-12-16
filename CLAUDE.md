@@ -55,6 +55,7 @@ spec/                            27 properties: Quint models, Lean proofs, CodeQ
 openspec/specs/                  the properties as OpenSpec requirements, linked to their models, theorems, Go tests and files
 .ael/                            components and forbidden imports (AEL), with a negative control
 formal/                          Specify: pinned launcher, policy, drift lock, baseline (see the last section)
+lakefile.toml, lean-toolchain    the Lake project of spec/lean, at the root where Specify's gate and CI workflow expect it
 ```
 
 **Contract packages** (`config`, `orchard`, `nomad`, `dispatch`, `fleet` *types*) define the Go
@@ -765,7 +766,8 @@ go test ./...
 make build        # binary to bin/grove, version via -ldflags
 make test         # go vet + go test
 make ui           # cd ui && npm ci && npm run build (only needed once ui/ has content)
-spec/check.sh     # every model check, proof and query; needs quint, TLA2TOOLS_JAR, java, lake, go (CODEQL optional; SPECIFY=formal/specify with ael on PATH adds the gate)
+spec/check.sh     # every model check, proof and query; needs quint, TLA2TOOLS_JAR, java, lake, go (CODEQL optional); writes reports/junit.xml
+lake env formal/specify gate --base origin/main --no-cache   # Specify's gate over openspec/specs, .ael and that report (needs ael)
 ```
 
 A change to snooze, dispatch reconcile, attempts, fleet TTL/health, Enrol/RollCall, route scopes,

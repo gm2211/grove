@@ -16,7 +16,7 @@
 /orchard-assets/
 
 # spec/: Lean build output, Quint/TLC scratch
-spec/lean/.lake/
+/.lake/
 spec/quint/_apalache-out/
 spec/quint/tmp/
 spec/quint/*.tla

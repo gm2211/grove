@@ -97,7 +97,6 @@
     "internal/config/credentials.go": "717649a2a6b1a8e06529bccfebce24253dfa175d23ef31f0f5175a9e7e3b4752",
     "internal/config/secret.go": "fe47d0484751351be043254a23b020d764b09af58d03810a7eabcc2f043409d2",
     "internal/conformance/doc.go": "f0e2f8868f553fed335eadfcfd86370f3b8e140dc0cdba81c426c4b1ef908be7",
-    "internal/conformance/lean.go": "59c4ae9f815b89fcabdc6bdd24293dc73bdf83a03ebf2eac8d90de3bab92080d",
     "internal/cutoff/cutoff.go": "01d4e6794fa52840a1d706dde0dfcc9118d645937e45be7428730dbd83fd4df1",
     "internal/cutoff/gate.go": "4135d2be9d4b42627ad294a66f0c2121f93488ccc411213f931e0b993d7a5452",
     "internal/dispatch/dispatch.go": "a552fedf51921bf03a659063956457c4feb4881fe4e0cac3e517d57e6ae9a47a",

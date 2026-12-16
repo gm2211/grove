@@ -5,9 +5,9 @@
 # the model no longer finds the bug it was written for).
 #
 # Needs: quint (npm @informalsystems/quint), TLA2TOOLS_JAR (tla2tools.jar), Java, lake (Lean
-# 4.35.0) and go. CODEQL, when set, also runs the S10 CodeQL queries; SPECIFY, when set (the
-# gm2211/specify CLI: formal/specify, the pinned launcher; it needs ael on PATH), runs the gate
-# over openspec/specs.
+# 4.35.0) and go. CODEQL, when set, also runs the S10 CodeQL queries. It writes reports/junit.xml,
+# the Go test results Specify's gate reads (CI's formal job; locally
+# `lake env formal/specify gate --base origin/main`).
 set -euo pipefail
 cd "$(dirname "$0")"
 spec=$PWD
@@ -97,18 +97,16 @@ check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires          
 check L9  enrol.qnt    joinFixed                temporal  joins                        holds
 check L9  enrol.qnt    joinBefore               temporal  joins                        fails
 
-# Lean checks the model. Specify below audits the linked theorems' transitive axioms.
+# Lean checks the model. Specify's gate audits the linked theorems' transitive axioms.
 if grep -rn 'sorry' "$spec/lean/Grove" >/dev/null; then
 	echo "spec/lean contains sorry" >&2
 	fail=1
 fi
-(cd "$spec/lean" && lake build) || fail=1
+(cd "$spec/.." && lake build) || fail=1
 row Lean lean "S5-S9 and S26-S31" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
 
-# The Lean transcriptions against the Go code, and L6, L4, S1, L2 against the real packages.
-export GROVE_SPEC_BIN="$spec/lean/.lake/build/bin/grove-spec"
-(cd "$spec/.." && go test -count=1 -run 'TestSpec_|TestL6_|TestClaimAtomicAndPersistent|TestSlotsClaimSurvivesReleaseAndRestart' \
-	./internal/server ./internal/fleet ./internal/dispatch ./internal/sandbox) || fail=1
+# The Lean decisions run as this binary; the Go tests below compare the real packages with it.
+export GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"
 # Model-based conformance: sample traces of the fixed snooze model and replay each against the real
 # code (TestSnoozeConformsToModel); then put each old bug back and require that the tests catch it.
 traces=$(mktemp -d)
@@ -128,27 +126,17 @@ total=$(python3 -B -c 'import importlib.util,sys; s=importlib.util.spec_from_fil
 row Go mutants "regressions caught by conformance" "$total/$total" "$killed/$total"
 [ "$killed" = "$total" ] || fail=1
 
-# openspec/specs: the properties as OpenSpec requirements, each linked to its models, theorems and
-# Go tests. Specify's gate reruns the linked Quint checks (TLC) and Lean theorems, reads the Go
-# tests' results from reports/junit.xml (written here, with the Lean binary and the sampled traces
-# the conformance tests skip without), checks .ael's forbidden imports and compares the links with
-# formal/specify.lock. SPECIFY_BASE names the ref the lock is compared with (CI: the PR's base);
-# SPECIFY_CACHE, when set, lets the gate reuse passing results for unchanged models.
-if [ -n "${SPECIFY:-}" ]; then
-	mkdir -p "$spec/../reports"
-	(cd "$spec/.." && GROVE_SNOOZE_TRACES="$traces" go test -count=1 -json \
-		./internal/conformance ./internal/dispatch ./internal/sandbox ./internal/fleet ./internal/server \
-		./internal/broker ./internal/nomadprobe ./nomad/jobs |
-		python3 -B "$spec/gotest-junit.py" >reports/junit.xml) || fail=1
-	gate=0
-	cache=--no-cache
-	[ -z "${SPECIFY_CACHE:-}" ] || cache=
-	out=$(cd "$spec/.." && LEAN_PATH="$spec/lean/.lake/build/lib/lean" "$SPECIFY" gate $cache \
-		--base "${SPECIFY_BASE:-HEAD}" --timeout-ms 600000 --format text 2>&1) || gate=$?
-	[ "$gate" = 0 ] || echo "$out" >&2
-	row Spec specify "gate (links, tests, AEL, lock)" open "$([ "$gate" = 0 ] && echo open || echo closed)"
-	[ "$gate" = 0 ] || fail=1
-fi
+# The Lean transcriptions against the Go code (TestSpec_), L6, L4, S1, L2 and every other test an
+# OpenSpec requirement names (openspec/specs, `Verify: test`), run with the Lean binary and the
+# sampled traces they skip without. The results go to reports/junit.xml for Specify's gate, which
+# reads test results and never runs tests; a failure is printed here too.
+mkdir -p "$spec/../reports"
+(cd "$spec/.." && GROVE_SNOOZE_TRACES="$traces" go test -count=1 -json \
+	./internal/conformance ./internal/dispatch ./internal/sandbox ./internal/fleet ./internal/server \
+	./internal/broker ./internal/nomadprobe ./nomad/jobs |
+	python3 -B "$spec/gotest-junit.py" >reports/junit.xml) && linked=passed || linked=FAILED
+row Go tests "linked packages, reports/junit.xml" passed "$linked"
+[ "$linked" = passed ] || fail=1
 
 # S10: CodeQL taint queries. Each leak query must find nothing; the coverage query must find each
 # of the five secrets at its one allowed destination (else the leak queries would be vacuous).

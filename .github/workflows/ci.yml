@@ -53,15 +53,12 @@ jobs:
       - run: go test ./...
 
   # spec/: the properties of spec/README.md, model-checked (Quint + TLC), proved (Lean) and
-  # queried (CodeQL), pinned to the Go code, and gated by Specify (openspec/specs, .ael). Every
-  # tool is pinned by version and checksum.
+  # queried (CodeQL), and pinned to the Go code. Every tool is pinned by version and checksum. It
+  # hands the Go test results to the formal job below.
   spec:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          # Specify's gate compares formal/specify.lock with the pull request's base.
-          fetch-depth: 0
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
@@ -76,7 +73,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Quint, TLC, Lean, CodeQL and Specify
+      - name: Install Quint, TLC, Lean and CodeQL
         run: |
           npm install --global @informalsystems/quint@0.33.1
           curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
@@ -90,29 +87,35 @@ jobs:
           echo "64518dc413c8e7b5733fee2489e830a899bb1e3f28c8873b5869d5cc90164c5c  $RUNNER_TEMP/codeql.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/codeql.tar.gz" -C "$RUNNER_TEMP"
           echo "CODEQL=$RUNNER_TEMP/codeql/codeql" >> "$GITHUB_ENV"
-          curl -fsSL -o "$RUNNER_TEMP/ael.tar.gz" https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-unknown-linux-gnu.tar.gz
-          echo "77fb50379f891f3ae3923cd16dbd9d64b5da8dfcbc3b19fc58583ac9240c4b4c  $RUNNER_TEMP/ael.tar.gz" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/ael" && tar -xzf "$RUNNER_TEMP/ael.tar.gz" -C "$RUNNER_TEMP/ael"
-          echo "$RUNNER_TEMP/ael" >> "$GITHUB_PATH"
-          # formal/specify is the pinned launcher: it downloads its release and checks it against
-          # the release's SHA256SUMS before running it.
-          echo "SPECIFY=$GITHUB_WORKSPACE/formal/specify" >> "$GITHUB_ENV"
 
-      # Passing Quint and Lean results, keyed by the check, every model file and the tool version.
-      # A changed model reruns everything; an unchanged one is not model-checked twice per run.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - run: spec/check.sh
+
+      # The Go test results the requirements' `Verify: test` lines name, for the gate.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
         with:
-          path: .specify/cache/gate
-          key: specify-gate-${{ hashFiles('formal/specify', 'spec/quint/**/*.qnt', 'spec/lean/**/*.lean', 'spec/lean/lean-toolchain') }}
+          name: test-reports
+          path: reports/junit.xml
 
-      - name: spec/check.sh
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          SPECIFY_CACHE: '1'
-        run: |
-          # A pull request's checkout is the proposed merge; its first parent is the base.
-          if [ -n "$PR_BASE" ]; then export SPECIFY_BASE='HEAD^1'; fi
-          spec/check.sh
+  # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
+  # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock
+  # against the pull request's base. Pinned to the commit that is Specify 0.13.11; keep both refs
+  # and formal/specify's version equal.
+  formal:
+    needs: spec
+    uses: gm2211/specify/.github/workflows/formal.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    with:
+      specify-ref: 5405778a866cfce4fd5c63237da64e01e9d06313
+      test-reports-artifact: test-reports
+
+  # One pull request comment with the requirement preview and the gate's table. It runs no code
+  # from the pull request, and only this job may write to it.
+  formal-comment:
+    needs: formal
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write
+    uses: gm2211/specify/.github/workflows/gate-comment.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
 
   ui:
     runs-on: ubuntu-latest

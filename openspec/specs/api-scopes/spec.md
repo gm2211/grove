@@ -65,6 +65,7 @@ approval SHALL be operator-only.
 - Verify: test TestSpec_NoSpellingOfAnOperatorRouteGetsPastAuth
 - Implementation: internal/server/auth.go
 - Implementation: internal/server/server.go
+- Implementation: internal/conformance/lean.go
 - Test-source: internal/server/spec_conformance_test.go
 
 #### Scenario: A hostile spelling of an operator route

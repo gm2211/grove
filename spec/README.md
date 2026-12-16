@@ -80,8 +80,8 @@ To build these proofs and run the focused checks from the repository root, use
 the pinned Lean toolchain and Go.
 
 ```sh
-(cd spec/lean && lake build)
-GROVE_SPEC_BIN="$PWD/spec/lean/.lake/build/bin/grove-spec" go test -count=1 -v \
+lake build
+GROVE_SPEC_BIN="$PWD/.lake/build/bin/grove-spec" go test -count=1 -v \
   -run 'TestSpec_Offline|TestSpec_UIDAction|TestSpec_JobOutput|TestClaimAtomicAndPersistent|TestSlotsClaimSurvivesReleaseAndRestart' \
   ./internal/dispatch ./internal/fleet ./internal/sandbox ./internal/server
 ```
@@ -175,20 +175,25 @@ snooze, lapsed or not, as grove's own pause.
 ## Running it
 
 ```
-spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CODEQL for S10; SPECIFY (and ael) for the gate
+spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CODEQL for S10
+lake env formal/specify gate --base origin/main --no-cache     # Specify's gate; needs ael too
 ```
+
+The Lake project (`../lakefile.toml`, `../lean-toolchain`) sits at the repository root with its
+sources here in `lean/`, which is where Specify and its CI workflow look for it.
 
 `../openspec/specs/` holds the properties as [OpenSpec](https://github.com/Fission-AI/OpenSpec)
 requirements, one file per area, each with its property ID. Under a requirement, `Formal:` lines
 name its Quint properties (checked by TLC, temporal ones included, each with the "before" model
 that must fail where one exists) and Lean theorems, `Verify: test` lines name the Go tests that tie
 it to the code, and `Implementation:` lines name the production files.
-[Specify](https://github.com/gm2211/specify)'s gate (`SPECIFY=formal/specify spec/check.sh`, or
-`formal/specify gate --base origin/main` after the tests wrote `reports/junit.xml`) reruns those
-links, reads the test results, runs AEL on `../.ael/` (grove's components and the imports that
-must never appear, with one injected forbidden import that has to be caught) and compares
-everything with `../formal/specify.lock`: removing a link, flipping an expectation or editing a
-linked property needs an OpenSpec change that names the requirement.
+[Specify](https://github.com/gm2211/specify)'s gate reruns those links, reads the test results
+`spec/check.sh` wrote to `reports/junit.xml`, runs AEL on `../.ael/` (grove's components and the
+imports that must never appear, with one injected forbidden import that has to be caught) and
+compares everything with `../formal/specify.lock`: removing a link, flipping an expectation or
+editing a linked property needs an OpenSpec change that names the requirement. In CI the `spec`
+job runs `spec/check.sh` and uploads the report, and the `formal` job runs the gate through
+Specify's reusable workflow and posts its table on the pull request.
 
 The policy is `incremental` (`../formal/specify.json`). `../formal/specify.baseline.json` records
 what was not covered when the requirements moved here, so it stays visible and can only shrink:

@@ -674,6 +674,7 @@
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/conformance/lean.go",
         "Implementation internal/server/auth.go",
         "Implementation internal/server/server.go",
         "Test-source internal/server/spec_conformance_test.go"

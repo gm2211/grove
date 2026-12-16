@@ -2,7 +2,8 @@
 """Turns `go test -json` on stdin into JUnit XML on stdout, for Specify's `Verify: test` links.
 
 The gate (formal/specify gate) reads test results, it never runs tests: spec/check.sh pipes the
-linked packages' run through this and writes reports/junit.xml. A test with no terminal event
+linked packages' run through this and writes reports/junit.xml, and a failed test's output goes
+to stderr so the run's log still shows it. A test with no terminal event
 (the binary crashed or timed out) is reported as failed, never left out.
 """
 import json
@@ -39,5 +40,8 @@ for (pkg, test), (status, seconds, output) in sorted(results.items()):
     tail = escape(clean("".join(output)[-4000:]))
     tag = "skipped" if status == "skip" else "failure"
     out.append("%s>\n    <%s message=%s>%s</%s>\n  </testcase>" % (head, tag, quoteattr(status), tail, tag))
+    if status == "fail":
+        sys.stderr.write("--- FAIL: %s %s\n%s\n" % (pkg, test, "".join(output)[-4000:]))
 out.append("</testsuite>")
 print("\n".join(out))
+sys.exit(1 if failures else 0)
