@@ -175,6 +175,9 @@ func TestConfigsParseAndFence(t *testing.T) {
 	if GPUNodeMetaKey != server.GPUNodeMeta {
 		t.Fatalf("GPUNodeMetaKey %q != server.GPUNodeMeta %q", GPUNodeMetaKey, server.GPUNodeMeta)
 	}
+	if CloudNodeMetaKey != server.CloudNodeMeta {
+		t.Fatalf("CloudNodeMetaKey %q != server.CloudNodeMeta %q", CloudNodeMetaKey, server.CloudNodeMeta)
+	}
 }
 
 type fakePoller struct {
@@ -226,5 +229,19 @@ func TestAgentEnrolsThenOnlyRenews(t *testing.T) {
 	a.Tick(context.Background())
 	if !poll.asked[3] {
 		t.Fatalf("renewal not asked: %v", poll.asked)
+	}
+}
+
+func TestRenderCloudStaticConfig(t *testing.T) {
+	c := RenderCloudStaticConfig(Paths{})
+	for _, bad := range []string{"nvidia", GPUNodeMetaKey, `node_class = "gpu"`, "gpu-node install"} {
+		if strings.Contains(c, bad) {
+			t.Errorf("cloud config still has %q:\n%s", bad, c)
+		}
+	}
+	for _, want := range []string{CloudNodeMetaKey + ` = "true"`, `allow_runtimes   = ["runc"]`, `"driver.allowlist" = "docker"`, "allow_privileged = false", "enabled = false", `node_class = "cloud"`} {
+		if !strings.Contains(c, want) {
+			t.Errorf("cloud config lacks %q:\n%s", want, c)
+		}
 	}
 }
