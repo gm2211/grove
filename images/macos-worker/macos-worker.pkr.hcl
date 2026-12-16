@@ -306,6 +306,16 @@ build {
     }
   }
 
+  # Set the job account boundary during trusted image creation. A headless
+  # guest agent must never wait for approval to change PAM during startup.
+  provisioner "shell" {
+    inline = [
+      "set -eu",
+      "grove_priv() { sudo -n \"$@\"; }",
+      file("../../internal/fleet/macos_pam.sh"),
+    ]
+  }
+
   # Never publish an image whose Nomad agent only appears loaded but cannot schedule work.
   provisioner "shell" {
     script = "scripts/verify-nomad.sh"

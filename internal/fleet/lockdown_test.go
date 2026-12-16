@@ -143,3 +143,31 @@ func TestBuildStartupScript_MacOSLocksDownBeforeJobs(t *testing.T) {
 		t.Error("Linux guests get no macOS lockdown")
 	}
 }
+
+// A sealed boot must never repair missing PAM protections on the fly.
+func TestMacOSPAMReadiness(t *testing.T) {
+	fakeBin := newFakeBin(t)
+	script, dir, _ := fakeMacOSLockdown(t, fakeBin, "set -eu\n"+MacOSPAMCheck, true)
+	run := func() error { return guestCmd(t, fakeBin, "-c", script).Run() }
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "su")
+	for _, body := range []string{macosPAMSu, macosPAMSu + macosPAMGate} {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if run() == nil {
+			t.Fatal("missing or late gate accepted")
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != body {
+			t.Fatal("readiness mutated guest PAM policy")
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if run() == nil {
+		t.Fatal("missing PAM file accepted")
+	}
+}

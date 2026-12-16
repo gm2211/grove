@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gm2211/grove/internal/fleet"
 )
 
 // backend runs one job's steps inside its VM. Runner's job does everything that is the same for
@@ -133,7 +135,15 @@ printf 'EGRESS\n'
 /usr/sbin/iptables -w -S GROVE-EGRESS
 `
 
-const macReadinessScript = readinessPrelude + `printf 'JOBUID\n'
+// Require a complete account policy independently of PF, even on an image
+// with firewall rules left over from a previous boot.
+const macReadinessScript = readinessPrelude + fleet.MacOSPAMCheck + `/usr/bin/security authorizationdb read system.privilege.admin 2>/dev/null | /usr/bin/tr -d '[:space:]' | /usr/bin/grep -qF '<key>class</key><string>deny</string>'
+for grove_process in nomad tailscaled; do
+  if /usr/bin/pgrep -x "$grove_process" >/dev/null; then exit 1; else [ "$?" -eq 1 ] || exit 1; fi
+done
+` + macPFListing
+
+const macPFListing = `printf 'JOBUID\n'
 /usr/bin/id -u _grovejob
 printf 'PFINFO\n'
 /sbin/pfctl -s info 2>/dev/null
