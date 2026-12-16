@@ -55,7 +55,7 @@ func ptrTime(t time.Time) *time.Time { return &t }
 
 func newTestService(t *testing.T, nc *fakeNomad) Service {
 	t.Helper()
-	svc, err := New(nc, Options{StorePath: filepath.Join(t.TempDir(), "jobs.json"), StatusTTL: time.Millisecond})
+	svc, err := New(nc, Options{allowLegacyShared: true, StorePath: filepath.Join(t.TempDir(), "jobs.json"), StatusTTL: time.Millisecond})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestSubmit_Success(t *testing.T) {
 	svc := newTestService(t, nc)
 
 	req := JobRequest{
-		Kind:      KindBuild,
+		Kind:      KindAgent,
 		Pool:      "linux",
 		Repo:      "https://example.com/repo.git",
 		Ref:       "main",
@@ -151,8 +151,8 @@ func TestSubmit_Success(t *testing.T) {
 		t.Fatalf("expected 1 Dispatch call, got %d", len(nc.dispatchCalls))
 	}
 	call := nc.dispatchCalls[0]
-	if call.jobName != "grove-build-linux" {
-		t.Errorf("job name = %q, want grove-build-linux", call.jobName)
+	if call.jobName != "grove-agent-linux" {
+		t.Errorf("job name = %q, want grove-agent-linux", call.jobName)
 	}
 	if want := "grove-payload/1\n\nmake test"; string(call.payload) != want {
 		t.Errorf("payload = %q, want %q", call.payload, want)
@@ -172,7 +172,7 @@ func TestSubmit_Success(t *testing.T) {
 	if _, ok := call.meta["image"]; ok {
 		t.Errorf("a caller's Meta[image] must not reach Nomad meta, got %q", call.meta["image"])
 	}
-	if call.meta["task_image"] != DefaultRunnerImage {
+	if call.meta["task_image"] != "" {
 		t.Errorf("meta[task_image] = %q, want the pool's runner image", call.meta["task_image"])
 	}
 	if !strings.HasPrefix(call.meta["artifact_prefix"], "jobs/") || !strings.HasSuffix(call.meta["artifact_prefix"], "/") {
@@ -540,7 +540,7 @@ func TestCancel_NotFound(t *testing.T) {
 func TestStore_PersistsAcrossRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "jobs.json")
 	nc := &fakeNomad{}
-	svc1, err := New(nc, Options{StorePath: path})
+	svc1, err := New(nc, Options{allowLegacyShared: true, StorePath: path})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -549,7 +549,7 @@ func TestStore_PersistsAcrossRestart(t *testing.T) {
 		t.Fatalf("Submit: %v", err)
 	}
 
-	svc2, err := New(nc, Options{StorePath: path})
+	svc2, err := New(nc, Options{allowLegacyShared: true, StorePath: path})
 	if err != nil {
 		t.Fatalf("New (restart): %v", err)
 	}
@@ -662,7 +662,7 @@ func TestGet_PopulatesArtifactsOnTerminalStatus(t *testing.T) {
 	fa := &fakeArtifacts{
 		objectsByPrefix: map[string][]artifacts.Object{},
 	}
-	svc, err := New(nc, Options{
+	svc, err := New(nc, Options{allowLegacyShared: true,
 		StorePath: filepath.Join(t.TempDir(), "jobs.json"),
 		StatusTTL: time.Millisecond,
 		Artifacts: fa,
@@ -671,7 +671,7 @@ func TestGet_PopulatesArtifactsOnTerminalStatus(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "linux", Repo: "https://example.com/repo.git", Script: "true"})
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "linux", Repo: "https://example.com/repo.git", Script: "true"})
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -752,7 +752,7 @@ func newTestServiceWithOpts(t *testing.T, nc *fakeNomad, opts Options) Service {
 // takes a few polls to get placed) and then stream normally.
 func TestLogs_FollowWaitsForAllocation(t *testing.T) {
 	nc := &fakeNomad{allocationsEmptyCalls: 3}
-	svc := newTestServiceWithOpts(t, nc, Options{AllocationPollInterval: 5 * time.Millisecond})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, AllocationPollInterval: 5 * time.Millisecond})
 
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
@@ -794,7 +794,7 @@ func TestLogs_FollowWaitsForAllocation(t *testing.T) {
 // instead of blocking forever when an allocation never shows up.
 func TestLogs_FollowGivesUpAtContextDeadline(t *testing.T) {
 	nc := &fakeNomad{} // ListAllocations always returns empty — no allocation ever appears.
-	svc := newTestServiceWithOpts(t, nc, Options{AllocationPollInterval: 5 * time.Millisecond})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, AllocationPollInterval: 5 * time.Millisecond})
 
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
@@ -822,7 +822,7 @@ func TestLogs_FollowGivesUpAtContextDeadline(t *testing.T) {
 // follow=false), never handing the already-terminal case to a follow=true nomad call at all.
 func TestLogs_FollowOnAlreadyTerminalJobDoesNotHang(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
 		LogTerminalPollInterval: 10 * time.Millisecond,
 		LogStreamGracePeriod:    10 * time.Millisecond,
 	})
@@ -890,7 +890,7 @@ func TestLogs_FollowOnAlreadyTerminalJobDoesNotHang(t *testing.T) {
 // regression reintroduces a discrepancy in.
 func TestLogLines_FollowAndNoFollowAgreeOnTerminalJob(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
 		LogTerminalPollInterval: 10 * time.Millisecond,
 		LogStreamGracePeriod:    10 * time.Millisecond,
 	})
@@ -957,7 +957,7 @@ func slicesEqual(a, b []string) bool {
 // request's context budget.
 func TestLogs_FollowEndsPromptlyWhenJobBecomesTerminal(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
 		AllocationPollInterval:  5 * time.Millisecond,
 		LogTerminalPollInterval: 10 * time.Millisecond,
 		LogStreamGracePeriod:    20 * time.Millisecond,
@@ -1022,7 +1022,7 @@ func TestLogs_FollowEndsPromptlyWhenJobBecomesTerminal(t *testing.T) {
 // of TestLogs_FollowEndsPromptlyWhenJobBecomesTerminal.
 func TestLogLines_FollowEndsPromptlyWhenJobBecomesTerminal(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
 		AllocationPollInterval:  5 * time.Millisecond,
 		LogTerminalPollInterval: 10 * time.Millisecond,
 		LogStreamGracePeriod:    20 * time.Millisecond,
@@ -1097,7 +1097,7 @@ func TestLogLines_FollowEndsPromptlyWhenJobBecomesTerminal(t *testing.T) {
 
 func TestSubmit_RejectsResourceHintExceedingPoolDefaults(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{Pools: []PoolConfig{{Name: "macos", CPU: 500, Memory: 1024}}})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: []PoolConfig{{Name: "macos", CPU: 500, Memory: 1024}}})
 
 	_, _, err := svc.Submit(context.Background(), JobRequest{
 		Kind: KindShell, Pool: "macos", Script: "true",
@@ -1113,7 +1113,7 @@ func TestSubmit_RejectsResourceHintExceedingPoolDefaults(t *testing.T) {
 
 func TestSubmit_AcceptsResourceHintWithinPoolDefaults(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{Pools: []PoolConfig{{Name: "macos", CPU: 500, Memory: 1024}}})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: []PoolConfig{{Name: "macos", CPU: 500, Memory: 1024}}})
 
 	job, _, err := svc.Submit(context.Background(), JobRequest{
 		Kind: KindShell, Pool: "macos", Script: "true",
@@ -1170,7 +1170,7 @@ func TestGet_OrphanedNomadJobMarksLost(t *testing.T) {
 // once Options.PendingTimeout elapses.
 func TestGet_StuckPendingPastTimeoutMarksLost(t *testing.T) {
 	nc := &fakeNomad{} // ListAllocations always returns empty — no allocation ever appears.
-	svc := newTestServiceWithOpts(t, nc, Options{PendingTimeout: time.Millisecond})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PendingTimeout: time.Millisecond})
 
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
@@ -1198,7 +1198,7 @@ func TestGet_StuckPendingPastTimeoutMarksLost(t *testing.T) {
 // isn't marked lost yet, or the Nomad job would leak and run later, unwatched.
 func TestGet_StuckPendingStopFailsStaysPending(t *testing.T) {
 	nc := &fakeNomad{stopErr: errors.New("nomad down")}
-	svc := newTestServiceWithOpts(t, nc, Options{PendingTimeout: time.Millisecond})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PendingTimeout: time.Millisecond})
 
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
@@ -1220,7 +1220,7 @@ func TestGet_StuckPendingStopFailsStaysPending(t *testing.T) {
 // placed without stopping their Nomad job.
 func TestRunReconciler_StopsLeakedUnplacedJobs(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true})
 	reason := pendingTimeoutReason(30 * time.Minute)
 	other := "nomad job x not found (server restarted or job purged)"
 	impl := svc.(*service)
@@ -1244,7 +1244,7 @@ func TestRunReconciler_StopsLeakedUnplacedJobs(t *testing.T) {
 // that just hasn't been placed yet (well within PendingTimeout) must stay pending, not lost.
 func TestGet_PendingWithinTimeoutStaysPending(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{PendingTimeout: time.Hour})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PendingTimeout: time.Hour})
 
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
@@ -1416,7 +1416,7 @@ func TestSubmit_ResourceHintIgnoredForUnknownPool(t *testing.T) {
 func TestGet_SealedPoolExit125IsLost(t *testing.T) {
 	for _, isolated := range []bool{true, false} {
 		nc := &fakeNomad{}
-		svc := newTestServiceWithOpts(t, nc, Options{Pools: []PoolConfig{{Name: "linux", Isolated: isolated}}})
+		svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: []PoolConfig{{Name: "linux", Isolated: isolated}}})
 		job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 		if err != nil {
 			t.Fatalf("Submit: %v", err)

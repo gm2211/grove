@@ -10,8 +10,8 @@ import (
 )
 
 // The starter fleet names what jobs can ask for, never where they run: it loads, selects no
-// worker, and makes Linux VMs only on demand.
-func TestStarterFleet_IsDynamic(t *testing.T) {
+// worker, and seals both OSes.
+func TestStarterFleet_Sealed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fleet.yaml")
 	if err := os.WriteFile(path, []byte(starterFleetYAML()), 0o600); err != nil {
 		t.Fatal(err)
@@ -29,10 +29,8 @@ func TestStarterFleet_IsDynamic(t *testing.T) {
 		if len(p.Labels) != 0 || len(p.WorkerSelector) != 0 || len(p.PreferWorkers) != 0 {
 			t.Errorf("pool %s selects workers: labels=%v selector=%v", p.Name, p.Labels, p.WorkerSelector)
 		}
-		if p.Name == "linux" {
-			if min, max := p.Bounds(); !p.Elastic() || min != 0 || max < 1 {
-				t.Errorf("linux bounds %d..%d, want elastic from 0", min, max)
-			}
+		if min, max := p.Bounds(); !p.Isolated() || p.Elastic() || min != 1 || max != 1 {
+			t.Errorf("pool %s should have one sealed VM per worker", p.Name)
 		}
 	}
 }

@@ -9,23 +9,10 @@ import (
 	"github.com/gm2211/grove/internal/compute"
 )
 
-// placePool picks the pool for a job that names none, from what the job asks for. A caller
-// describes its job (kind, script, repository, toolchain, image, size); where it runs is the
-// control plane's business.
-//
-// Only shared pools are chosen: a sealed pool is a decision about how much the job is trusted,
-// which a job's description doesn't carry, so it stays something the caller asks for by name.
-// Among the shared pools that can run the job, macOS ones come first: a macOS guest runs what a
-// Linux one does once the job names its toolchain, and it is the only one that runs Apple work,
-// which no field of the request tells apart. Linux pools follow, and are the only ones that can
-// run a job whose environment is an image with no toolchain. Ties break by name, so the same
-// fleet always gives the same answer.
-//
-// A job asking for a GPU goes only to a GPU pool (placeGPU); a job that doesn't never goes to one,
-// so a burst of CI can't sit on the machine's GPU.
+// placePool selects only compatible isolated, non-GPU pools.
 func (s *service) placePool(ctx context.Context, req JobRequest) (string, error) {
 	if req.GPU != nil {
-		return s.placeGPU(ctx, req)
+		return "", fmt.Errorf("dispatch: automatic placement requires a compatible isolated non-GPU pool")
 	}
 	names := make([]string, 0, len(s.pools))
 	for name := range s.pools {
@@ -41,7 +28,7 @@ func (s *service) placePool(ctx context.Context, req JobRequest) (string, error)
 	var refused []string
 	for _, name := range names {
 		pc := s.pools[name]
-		if pc.Isolated || pc.GPU != "" {
+		if !pc.Isolated || pc.GPU != "" {
 			continue
 		}
 		if why := pc.refuses(req); why != "" {
@@ -51,15 +38,25 @@ func (s *service) placePool(ctx context.Context, req JobRequest) (string, error)
 		return name, nil
 	}
 	if len(refused) == 0 {
-		return "", fmt.Errorf("dispatch: no shared pool is configured to place this job in")
+		return "", fmt.Errorf("dispatch: no compatible isolated pool is configured")
 	}
 	return "", fmt.Errorf("dispatch: no pool can run this job (%s)", strings.Join(refused, "; "))
 }
 
-// refuses is why pc, a shared pool, can't run req, or "" when it can. It is the cheap half of what
+// refuses is why pc cannot run req, or "" when it can. It is the cheap half of what
 // Submit checks once the pool is known (validateResources, taskImage): enough to choose a pool
 // that Submit then accepts.
 func (pc PoolConfig) refuses(req JobRequest) string {
+	if pc.Isolated && len(req.Credentials) > 0 {
+		return "sealed jobs cannot reach the credential broker"
+	}
+	if pc.Isolated && req.Environment != nil {
+		return "sealed pools do not support job environments"
+	}
+	if pc.Isolated && req.Xcode {
+		return "sealed pools have no Xcode to share"
+	}
+
 	if req.Resources != nil && !pc.fits(*req.Resources) {
 		return "its jobs are smaller than the job asks for"
 	}

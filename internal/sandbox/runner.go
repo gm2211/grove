@@ -51,7 +51,7 @@ const (
 	defaultArtifactLimit = 2 << 30 // 2 GiB per job
 
 	defaultTimeoutSlack = time.Minute
-	// createTimeout bounds `docker create`, which pulls the image on first use.
+	// createTimeout bounds container setup and transfer of the checkout bundle.
 	createTimeout = 30 * time.Minute
 	// commandTimeout bounds the short commands (docker inspect, start, rm and their macOS
 	// counterparts).
@@ -74,8 +74,10 @@ type Runner struct {
 	// Git is the git binary for checkouts; "" finds one.
 	Git string
 
-	// PollInterval is how often Runner checks that the job's container is still there and
-	// running; after MissedPolls failed checks in a row the VM is considered lost.
+	// ReadinessTimeout bounds waiting for the asynchronous guest startup policy.
+	ReadinessTimeout      time.Duration
+	ReadinessPollInterval time.Duration
+	// PollInterval bounds how often the runner checks for a live workload.
 	PollInterval time.Duration
 	MissedPolls  int
 	// SlotWait is how often Runner looks again for a free slot; NoVMTimeout is how long it waits
@@ -114,6 +116,12 @@ func (r *Runner) defaults() {
 	}
 	if r.Git == "" {
 		r.Git = gitBinary()
+	}
+	if r.ReadinessTimeout <= 0 {
+		r.ReadinessTimeout = 2 * time.Minute
+	}
+	if r.ReadinessPollInterval <= 0 {
+		r.ReadinessPollInterval = time.Second
 	}
 	if r.PollInterval <= 0 {
 		r.PollInterval = defaultPollInterval
@@ -204,9 +212,24 @@ func (r *Runner) Run(ctx context.Context, req Request) int {
 		if slot == nil {
 			return code
 		}
-		at := rec.start(vm)
 		j := r.newJob(req, slot.VM)
 		j.machine = machine(vm)
+		j.uid = vm.UID
+		claimed, err := r.Slots.claim(vm.UID)
+		if err != nil {
+			r.say("could not durably claim VM %s: %v", vm.Name, err)
+			deleteVM(j)
+			slot.Release()
+			return ExitSetup
+		}
+		if !claimed {
+			r.say("%s was already consumed by an earlier runner; discarding it", vm.Name)
+			deleteVM(j)
+			slot.Release()
+			skip[vm.Name+"/"+vm.UID] = true
+			continue
+		}
+		at := rec.start(vm)
 		code = j.run(ctx, checkout)
 		slot.Release()
 		if code == exitEvicted {
@@ -262,7 +285,7 @@ func machine(vm orchard.VM) string {
 }
 
 // acquire waits for a free slot in one of the pool's sealed, running VMs, in queue order: the job
-// joined the queue at joined. A VM that isn't sealed (Softnet with the host blocked) never gets a
+// joined the queue at joined. A VM that fails the full isolation policy never gets a
 // sealed pool's job, even while fleet.yaml says the pool is isolated and the reconciler hasn't yet
 // replaced it, and neither does a VM in skip, or one on a machine whose scheduling is paused. A
 // machine in avoid (one the job was lost on) is passed over while the pool has VMs on another.
@@ -288,7 +311,7 @@ func (r *Runner) acquire(ctx context.Context, req Request, joined time.Time, ski
 			msg = fmt.Sprintf("could not list VMs (%v); retrying", err)
 		} else {
 			for _, vm := range vms {
-				if p, _, _, ok := fleet.ParseVMName(vm.Name); ok && p == pool && vm.Status == "running" && fleet.IsolatedVM(vm) &&
+				if p, _, _, ok := fleet.ParseVMName(vm.Name); ok && p == pool && vm.Status == "running" && vm.UID != "" && fleet.IsolatedVM(vm) &&
 					!skip[vm.Name+"/"+vm.UID] && !paused[machine(vm)] {
 					candidates = append(candidates, vm.Name)
 					byName[vm.Name] = vm
@@ -438,6 +461,7 @@ type job struct {
 	machine string
 	req     Request
 	vm      string
+	uid     string
 	name    string
 	// b runs the job's steps in the VM: docker in a Linux VM, plain processes in a macOS one.
 	b backend
@@ -462,6 +486,16 @@ func (r *Runner) newJob(req Request, vm string) *job {
 // errLost marks a failure to talk to the VM at all, as opposed to a command that ran and failed.
 var errLost = errors.New("lost contact with the VM")
 
+// checkIdentity refuses to touch a replacement VM or a VM whose isolation changed.
+// Orchard's name-only API cannot make this check and the following operation atomic.
+func (j *job) checkIdentity(ctx context.Context) error {
+	vm, err := j.r.Orchard.GetVM(ctx, j.vm)
+	if err != nil || vm == nil || j.uid == "" || vm.UID != j.uid || !fleet.IsolatedVM(*vm) {
+		return fmt.Errorf("%w: VM identity or isolation could not be verified", errLost)
+	}
+	return nil
+}
+
 // exec runs one shell command line in the VM. It returns the command's exit code, or an error
 // wrapping errLost when the exchange itself failed.
 func (j *job) exec(ctx context.Context, timeout time.Duration, cmd string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
@@ -475,6 +509,9 @@ func (j *job) exec(ctx context.Context, timeout time.Duration, cmd string, stdin
 	}
 	if stderr == nil {
 		stderr = io.Discard
+	}
+	if err := j.checkIdentity(ctx); err != nil {
+		return 0, err
 	}
 	session, err := j.r.Orchard.Exec(ctx, j.vm, []string{cmd}, orchard.ExecOptions{Stdin: stdin, Stderr: stderr, Wait: vmWait})
 	if err != nil {
@@ -501,6 +538,10 @@ func (j *job) run(ctx context.Context, checkout string) int {
 			return ExitCanceled
 		}
 		return code
+	}
+	if code := j.readiness(ctx); code != 0 {
+		deleteVM(j)
+		return failed(code)
 	}
 	code := j.b.create(ctx, j)
 	// A VM that refused the job because it is shutting down was left untouched.

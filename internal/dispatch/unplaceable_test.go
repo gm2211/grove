@@ -16,7 +16,7 @@ func (f fakePoolHealth) UnplaceableReason(pool string) string { return f[pool] }
 func unplaceableSetup(t *testing.T, health PoolHealth, pools ...PoolConfig) (*fakeNomad, Service, Job) {
 	t.Helper()
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{PoolHealth: health, UnplaceableGrace: time.Millisecond, Pools: pools})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PoolHealth: health, UnplaceableGrace: time.Millisecond, Pools: pools})
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
@@ -50,7 +50,7 @@ func TestGet_UnplaceableWaitsOutGraceAndNeedsNoNodeEvidence(t *testing.T) {
 
 	// Inside the grace: stays pending.
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{PoolHealth: health, UnplaceableGrace: time.Hour})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PoolHealth: health, UnplaceableGrace: time.Hour})
 	job, _, _ := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
 	if got, _ := svc.Get(context.Background(), job.ID); got.Status != StatusPending {

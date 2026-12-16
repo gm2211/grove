@@ -102,7 +102,7 @@ func TestPlan_IsolatedPool_CreatesSoftnetVMWithHostBlocked(t *testing.T) {
 	}
 
 	spec := plan.Creates[0].Spec
-	if !spec.Softnet || !slices.Equal(spec.SoftnetBlock, []string{"out @host"}) {
+	if !spec.Softnet || !slices.Equal(spec.SoftnetBlock, IsolatedSoftnetBlock()) {
 		t.Fatalf("isolated VM must run on Softnet with the host blocked, got Softnet=%v SoftnetBlock=%q", spec.Softnet, spec.SoftnetBlock)
 	}
 	if !strings.Contains(spec.StartupScript, "# --- network: isolated (sealed) ---") {
@@ -123,7 +123,7 @@ func TestPlan_IsolatedPool_CreatesSoftnetVMWithHostBlocked(t *testing.T) {
 }
 
 func TestPlan_SharedPool_NoSoftnet(t *testing.T) {
-	for _, network := range []string{"", NetworkShared} {
+	for _, network := range []string{NetworkShared} {
 		pool := basePool()
 		pool.Network = network
 		spec := (&Reconciler{Options: isolatedOptions()}).vmSpec(pool, testWorker("mac1"), "linux-mac1-0")
@@ -135,12 +135,6 @@ func TestPlan_SharedPool_NoSoftnet(t *testing.T) {
 		}
 	}
 
-	// Writing `network: shared` explicitly must not recreate VMs built before the field existed.
-	explicit := basePool()
-	explicit.Network = NetworkShared
-	if a, b := (&Reconciler{}).vmSpec(basePool(), testWorker("mac1"), "linux-mac1-0"), (&Reconciler{}).vmSpec(explicit, testWorker("mac1"), "linux-mac1-0"); a.StartupScript != b.StartupScript {
-		t.Fatal(`network: shared changed the startup script relative to an unset network`)
-	}
 }
 
 func TestPlan_IsolatedPool_NeedsNoTailnetConfig(t *testing.T) {
@@ -199,6 +193,7 @@ func TestPlan_SwitchingPoolToIsolated_RecreatesVM(t *testing.T) {
 func TestSpecDrifted_Softnet(t *testing.T) {
 	desired := (&Reconciler{Options: isolatedOptions()}).vmSpec(isolatedPool(), testWorker("mac1"), "linux-mac1-0")
 	observed := orchard.VM{
+		Headless: true, NoAudio: true, NoClipboard: true, Labels: map[string]string{WorkerLabelOffline: WorkerOfflineVersion},
 		Status:          "running",
 		Image:           desired.Image,
 		CPU:             desired.CPU,
@@ -208,7 +203,7 @@ func TestSpecDrifted_Softnet(t *testing.T) {
 		ShutdownScript:  desired.ShutdownScript,
 		ShutdownTimeout: desired.ShutdownTimeout,
 		Softnet:         true,
-		SoftnetBlock:    []string{"out @host"},
+		SoftnetBlock:    IsolatedSoftnetBlock(),
 	}
 	if specDrifted(desired, observed) {
 		t.Fatal("a VM matching the isolated spec should not drift")
@@ -238,7 +233,7 @@ func TestBuildStartupScript_Isolated(t *testing.T) {
 		"for grove_unit in nomad.service tailscaled.service; do\n  grove_priv systemctl disable --now \"$grove_unit\"",
 		"grove_priv rm -f /run/grove-draining",
 		"grove_priv rm -f /etc/resolv.conf",
-		"nameserver 1.1.1.1\nnameserver 8.8.8.8\nGROVE_RESOLV_CONF",
+		"nameserver 127.0.0.1\nGROVE_RESOLV_CONF",
 		"grove_priv tee /usr/local/sbin/grove-egress-fence",
 		"grove_priv tee /etc/systemd/system/docker.service.d/grove-egress-fence.conf",
 		"grove_priv /usr/local/sbin/grove-egress-fence",
@@ -336,7 +331,7 @@ fi
 	}
 
 	for path, want := range map[string]string{
-		"/etc/resolv.conf":                                             "nameserver 1.1.1.1\nnameserver 8.8.8.8\n",
+		"/etc/resolv.conf":                                             "nameserver 127.0.0.1\n",
 		"/usr/local/sbin/grove-egress-fence":                           egressFenceScript,
 		"/etc/systemd/system/docker.service.d/grove-egress-fence.conf": egressFenceDockerDropIn,
 	} {
@@ -402,7 +397,7 @@ esac
 			return string(data)
 		}
 		reject := " -j REJECT --reject-with icmp-admin-prohibited\n"
-		if got, want := readChain("GROVE-EGRESS"), "-o docker0 -j RETURN\n-o br-+ -j RETURN\n"+
+		if got, want := readChain("GROVE-EGRESS"), "-m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n-o docker0 -j DROP\n-o br-+ -j DROP\n-j DROP\n"+
 			"-d 10.0.0.0/8"+reject+"-d 100.64.0.0/10"+reject+"-d 169.254.0.0/16"+reject+
 			"-d 172.16.0.0/12"+reject+"-d 192.168.0.0/16"+reject; got != want {
 			t.Errorf("dockerStarted=%v GROVE-EGRESS =\n%s\nwant:\n%s", dockerStarted, got, want)
@@ -477,7 +472,7 @@ func TestPlan_IsolatedMacOSPool_CreatesSealedVM(t *testing.T) {
 		t.Fatalf("want one sealed macOS VM, got %+v", plan)
 	}
 	spec := plan.Creates[0].Spec
-	if !spec.Softnet || !slices.Equal(spec.SoftnetBlock, []string{"out @host"}) {
+	if !spec.Softnet || !slices.Equal(spec.SoftnetBlock, IsolatedSoftnetBlock()) {
 		t.Fatalf("sealed macOS VM must run on Softnet with the host blocked, got Softnet=%v SoftnetBlock=%q", spec.Softnet, spec.SoftnetBlock)
 	}
 	if !strings.Contains(spec.StartupScript, "# --- network: isolated (sealed, macOS) ---") {
@@ -517,10 +512,11 @@ func TestPlan_SealedMacOSVMDeletedAfterItsJob_IsRecreated(t *testing.T) {
 	r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}}
 	want := r.vmSpec(pool, testWorker("mac1"), "macos-mac1-0")
 	running := orchard.VM{
+		Headless: true, NoAudio: true, NoClipboard: true,
 		Name: want.Name, Status: "running", Image: want.Image, CPU: want.CPU, Memory: want.Memory,
 		RestartPolicy: want.RestartPolicy, StartupScript: want.StartupScript, ShutdownScript: want.ShutdownScript,
-		ShutdownTimeout: want.ShutdownTimeout, Softnet: true, SoftnetBlock: []string{"out @host"},
-		Labels: map[string]string{LabelWorkerPin: "mac1"},
+		ShutdownTimeout: want.ShutdownTimeout, Softnet: true, SoftnetBlock: IsolatedSoftnetBlock(),
+		Labels: map[string]string{LabelWorkerPin: "mac1", WorkerLabelOffline: WorkerOfflineVersion},
 	}
 	client := &fakeOrchardClient{workers: []orchard.Worker{onlineWorker("mac1")}, vms: []orchard.VM{running}}
 	r.Client = client
@@ -554,8 +550,10 @@ func TestBuildStartupScript_IsolatedMacOS(t *testing.T) {
 		`grove_priv launchctl disable "system/$grove_service"`,
 		`grove_priv launchctl bootout "system/$grove_service"`,
 		"grove_priv rm -f /private/var/run/grove-draining",
-		`grove_priv networksetup -setdnsservers "$grove_dns_service" 1.1.1.1 8.8.8.8`,
+		`grove_priv networksetup -setdnsservers "$grove_dns_service" 127.0.0.1`,
 		macosJobUserScript,
+		"block return out quick proto { tcp, udp } from any to any user " + MacOSJobUser,
+		"block drop out quick on ! lo0 all",
 	} {
 		at := strings.Index(script, want)
 		if at < 0 {
@@ -622,9 +620,9 @@ func TestBuildStartupScript_IsolatedMacOSRunsThroughFakeSudo(t *testing.T) {
 		"pkill -x nomad",
 		"pkill -x tailscaled",
 		"rm -f /private/var/run/grove-draining",
-		"networksetup -setdnsservers Ethernet 1.1.1.1 8.8.8.8",
-		"networksetup -setdnsservers Thunderbolt Bridge 1.1.1.1 8.8.8.8",
-		"networksetup -setdnsservers Wi-Fi 1.1.1.1 8.8.8.8",
+		"networksetup -setdnsservers Ethernet 127.0.0.1",
+		"networksetup -setdnsservers Thunderbolt Bridge 127.0.0.1",
+		"networksetup -setdnsservers Wi-Fi 127.0.0.1",
 		"dscacheutil -flushcache",
 		"killall -HUP mDNSResponder",
 		"dscl . -create /Groups/_grovejob",
@@ -682,5 +680,97 @@ func TestBuildShutdownScript_SealedMacOSWaitsForJobs(t *testing.T) {
 	}
 	if strings.Contains(script, "nomad") || strings.Contains(script, nodeTokenSecretPlaceholder) {
 		t.Errorf("sealed macOS shutdown script mentions Nomad:\n%s", script)
+	}
+}
+
+func TestIsolatedVMRequiresCompleteOfflineSpec(t *testing.T) {
+	safe := orchard.VM{Labels: map[string]string{WorkerLabelOffline: WorkerOfflineVersion}, Headless: true, NoClipboard: true, NoAudio: true, Softnet: true, SoftnetBlock: IsolatedSoftnetBlock()}
+	if !IsolatedVM(safe) {
+		t.Fatal("complete offline spec rejected")
+	}
+	mutations := map[string]func(*orchard.VM){
+		"unknown":   func(v *orchard.VM) { *v = orchard.VM{} },
+		"display":   func(v *orchard.VM) { v.Headless = false },
+		"clipboard": func(v *orchard.VM) { v.NoClipboard = false },
+		"audio":     func(v *orchard.VM) { v.NoAudio = false },
+		"nested":    func(v *orchard.VM) { v.Nested = true },
+		"mount": func(v *orchard.VM) {
+			v.HostDirs = []orchard.HostDir{{Name: "xcode", Path: "/Applications/Xcode.app", ReadOnly: true}}
+		},
+		"bridge":         func(v *orchard.VM) { v.Bridged = "en0" },
+		"allow":          func(v *orchard.VM) { v.SoftnetAllow = []string{"out 1.1.1.1"} },
+		"nat":            func(v *orchard.VM) { v.Softnet = false },
+		"public egress":  func(v *orchard.VM) { v.SoftnetBlock = []string{"out @host"} },
+		"unknown policy": func(v *orchard.VM) { v.SoftnetBlock = append(IsolatedSoftnetBlock(), "out 10.0.0.0/8") },
+	}
+	for name, mutate := range mutations {
+		t.Run(name, func(t *testing.T) {
+			v := safe
+			mutate(&v)
+			if IsolatedVM(v) {
+				t.Fatal("unsafe or unknown spec accepted")
+			}
+		})
+	}
+}
+
+func TestIsolatedVMNeverMountsHostXcode(t *testing.T) {
+	pool := hostXcodePool()
+	pool.Network = NetworkIsolated
+	spec := (&Reconciler{}).vmSpec(pool, xcodeWorker("mac1", "17A123"), "macos-mac1-0")
+	if len(spec.HostDirs) != 0 || strings.Contains(spec.StartupScript, "xcode-select --switch") {
+		t.Fatal("isolated VM inherited host Xcode")
+	}
+	if !IsolatedVM(existingFrom(spec)) {
+		t.Fatal("generated isolated VM does not meet admission policy")
+	}
+}
+
+func TestOfflineWorkerPolicyRequired(t *testing.T) {
+	pool := isolatedPool()
+	for _, version := range []string{"", "v0", "v1"} {
+		t.Run("worker-"+version, func(t *testing.T) {
+			worker := onlineWorker("mac1")
+			worker.Labels[WorkerLabelOffline] = version
+			r := &Reconciler{Spec: &Spec{Pools: []Pool{pool}}, Client: &fakeOrchardClient{workers: []orchard.Worker{worker}}}
+			plan, err := r.Plan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if version != WorkerOfflineVersion {
+				if len(plan.Creates) != 0 || len(plan.Blocked) != 1 {
+					t.Fatal("worker without enforced offline policy admitted")
+				}
+				return
+			}
+			if len(plan.Creates) != 1 || plan.Creates[0].Spec.Labels[WorkerLabelOffline] != WorkerOfflineVersion {
+				t.Fatal("missing required Orchard selector")
+			}
+			desired := plan.Creates[0].Spec
+			observed := existingFrom(desired)
+			delete(observed.Labels, WorkerLabelOffline)
+			if IsolatedVM(observed) || !specDrifted(desired, observed) {
+				t.Fatal("missing policy label accepted")
+			}
+			if len(pool.Labels) != 0 {
+				t.Fatal("building VM mutated pool labels")
+			}
+		})
+	}
+}
+
+func TestPoolDefaultsToIsolation(t *testing.T) {
+	for _, network := range []string{"", NetworkIsolated, "unknown"} {
+		pool := Pool{Name: "linux", Image: "image", Network: network}
+		if !pool.Isolated() {
+			t.Fatalf("network %q bypassed default isolation", network)
+		}
+		spec := (&Reconciler{}).vmSpec(pool, onlineWorker("mac1"), "linux-mac1-0")
+		if !IsolatedVM(existingFrom(spec)) {
+			t.Fatalf("network %q generated unsafe VM", network)
+		}
+	}
+	if (Pool{Network: NetworkShared}).Isolated() {
+		t.Fatal("explicit shared pool must remain shared")
 	}
 }

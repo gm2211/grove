@@ -27,9 +27,9 @@ to get your job to run, and do not treat it as broken. Jobs for a pool wait in t
 take whichever worker frees up first; if every worker that could run a job is snoozed the job stays
 pending with a pending_reason and a queued_until time, and resumes by itself when the snooze ends.
 
-For GPU work (training, inference), call grove_compute to see each GPU's backend (cuda on NVIDIA,
-metal on Apple silicon) and usable memory, then grove_run with gpu, gpu_memory_gib and gpu_prefer
-(fast or big). Leave pool empty: grove picks the GPU. A job without gpu never runs on one.`
+All submissions require isolated pools. Every job consumes a fresh offline VM.
+Use GitHub HTTPS URLs for source. Supply only non-secret environment values.
+Preload dependencies and tools. GPUs and host Xcode sharing are unavailable.`
 
 // NewServer builds the grove MCP server, wired against the grove HTTP API at cfg.Server.URL
 // (Authorization: Bearer cfg.Server.Token). version is reported to clients as the server's
@@ -68,14 +68,13 @@ func newServerWithClient(client *apiclient.Client, version string) *mcpsdk.Serve
 		Name: "grove_compute",
 		Description: "List the fleet's GPUs: for each GPU pool and worker, the backend (cuda or metal), model, memory " +
 			"(unified on Apple silicon), the memory a job can actually use there (usableMemoryMiB), whether the worker is " +
-			"online, and each GPU pool's running/waiting jobs. Call it before grove_run with gpu, to pick backend, " +
-			"gpu_memory_gib and gpu_prefer that fit.",
+			"online, and each GPU pool's running/waiting jobs. Inventory only. Offline jobs cannot request GPUs.",
 	}, h.compute)
 
 	mcpsdk.AddTool(s, &mcpsdk.Tool{
 		Name: "grove_run",
 		Description: "Submit a job to the grove fleet: run a build (clone repo@ref then run script), an agent session, or a raw shell command (needs an operator or dispatch:shell credential). " +
-			"or a long-lived agent session on a given pool. By default (wait=true) this blocks until the job reaches " +
+			"Jobs run offline in single-use VMs. By default (wait=true) this blocks until the job reaches " +
 			"a terminal state and returns its exit code, node, duration, and a log tail; pass wait=false to submit " +
 			"and return immediately with just the job id (useful for long-running agent sessions — poll with " +
 			"grove_job_status / grove_job_logs afterwards).",

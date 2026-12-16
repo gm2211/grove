@@ -17,18 +17,16 @@ const hostXcodeFleet = `pools:
   - name: macos
     image: ghcr.io/example/macos:latest
     perWorker: 1
+    network: shared
     hostXcode: {}
 `
 
 func TestOrchardControllerArgs(t *testing.T) {
-	got := strings.Join(OrchardControllerArgs("100.64.0.1:6120", false), " ")
+	got := strings.Join(OrchardControllerArgs("100.64.0.1:6120"), " ")
 	if want := "controller run --listen 100.64.0.1:6120 --insecure-no-tls"; got != want {
 		t.Errorf("args = %q, want %q", got, want)
 	}
-	got = strings.Join(OrchardControllerArgs("100.64.0.1:6120", true), " ")
-	if want := "controller run --listen 100.64.0.1:6120 --insecure-no-tls --insecure-allow-host-dirs"; got != want {
-		t.Errorf("args = %q, want %q", got, want)
-	}
+
 }
 
 // planUnits runs the control-plane plan in a temp home (optionally with a fleet.yaml already in
@@ -87,16 +85,16 @@ func TestControlPlanePlan_ControllerPlistCarriesListenAndTLSFlags(t *testing.T) 
 	}
 }
 
-func TestControlPlanePlan_ControllerPlistHostDirsFollowsFleet(t *testing.T) {
+func TestControlPlanePlan_ControllerNeverAllowsHostDirs(t *testing.T) {
 	plist, _ := planControllerUnit(t, "darwin", hostXcodeFleet)
-	if !strings.Contains(plist, "<string>--insecure-allow-host-dirs</string>") {
-		t.Errorf("a hostXcode pool needs --insecure-allow-host-dirs:\n%s", plist)
+	if strings.Contains(plist, "host-dirs") {
+		t.Errorf("legacy hostXcode pool enabled host directories:\n%s", plist)
 	}
 }
 
 func TestControlPlanePlan_ControllerSystemdUnitCarriesFlags(t *testing.T) {
 	unit, _ := planControllerUnit(t, "linux", hostXcodeFleet)
-	if !strings.Contains(unit, " controller run --listen 100.64.0.1:6120 --insecure-no-tls --insecure-allow-host-dirs\n") {
+	if !strings.Contains(unit, " controller run --listen 100.64.0.1:6120 --insecure-no-tls\n") {
 		t.Errorf("systemd unit lacks the flags:\n%s", unit)
 	}
 	if strings.Contains(unit, "TOKEN") {

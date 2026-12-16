@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
 )
@@ -102,7 +103,7 @@ func TestRecycleVM_DeletesAfterDeadlineIfNeverDrains(t *testing.T) {
 }
 
 func TestRecycleVM_SealedVMIsDeletedForItsShutdownScriptToDrain(t *testing.T) {
-	oc := &fakeOrchard{vms: []orchard.VM{{Name: "linux-mac1-0", Status: "running", Softnet: true, SoftnetBlock: []string{"out @host"}}}}
+	oc := &fakeOrchard{vms: []orchard.VM{{Name: "linux-mac1-0", Status: "running", Labels: map[string]string{fleet.WorkerLabelOffline: fleet.WorkerOfflineVersion}, Headless: true, NoAudio: true, NoClipboard: true, Softnet: true, SoftnetBlock: fleet.IsolatedSoftnetBlock()}}}
 	srv := newTestServer(oc, &fakeNomad{}, nil, Options{})
 	done := make(chan string, 1)
 	srv.recycleDone = done

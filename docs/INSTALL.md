@@ -1,5 +1,11 @@
 # Installing grove
 
+**Before upgrading a worker**, read [Offline jobs](OFFLINE.md). All submissions require
+Softnet, the managed launch guard and host firewall, and an offline-ready guest image.
+A rootless installation without these prerequisites cannot run jobs. Host Xcode
+sharing, network dependency downloads during jobs and legacy GPU execution are unavailable.
+
+
 This doc is written so you can hand it to Claude Code on a fresh machine and say "install grove
 as a worker" (or control-plane, or client) — it has everything Claude needs, including the failure
 modes that come up on real Macs.
@@ -524,7 +530,7 @@ manually provisioned environments.
 | `--name` | the worker's Orchard name, which fleet.yaml's `workerSelector` matches (worker role). Default: the name this Mac's worker is already installed under (its recorded identity, grove's wrapper, `run-worker.sh`, or an older `com.grove.orchard-worker` LaunchAgent), else the hostname |
 | `--labels` | the worker's Orchard labels, `k=v,k=v` (worker role). Default: the labels it is already installed with, else `host=<name>,arch=arm64` |
 | `--force` | rename a worker on a host that is not the control plane: print the `fleet.yaml` change it needs instead of refusing (worker role) |
-| `--softnet` | also install Softnet and add its one-time root step (worker role; only for Macs that run `network: isolated` pools, see [OPERATIONS.md](OPERATIONS.md#isolating-a-pools-network)) |
+| `--softnet` | enabled by default for worker installation. Disabling it leaves the worker ineligible until Softnet is ready. See [OFFLINE.md](OFFLINE.md) |
 | `--yes` | run the root steps through sudo without asking (needs a terminal, or cached sudo credentials); as root, apply them directly |
 | `--no-sudo` | never run sudo; print the root steps as one block for an admin |
 | `--admin` | admin account to run the root steps through (`su <admin>` then sudo, passwords on the terminal; over ssh use `ssh -t`); excludes `--no-sudo`. See [Finishing the root steps](#finishing-the-root-steps-from-the-worker-account---admin) |

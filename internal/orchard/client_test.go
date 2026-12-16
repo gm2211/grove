@@ -490,3 +490,36 @@ func TestClient_EndToEnd(t *testing.T) {
 		t.Fatalf("want 0 vms after delete, got %d", len(vms))
 	}
 }
+
+func TestVMDefensivePolicyRoundTrip(t *testing.T) {
+	spec := VMSpec{Name: "policy", Headless: true, NoClipboard: true, NoAudio: true, Softnet: true, SoftnetBlock: []string{"out @host", "out 0.0.0.0/0"}}
+	wire := vmToV1(spec)
+	encoded, err := json.Marshal(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"headless":true`, `"noAudio":true`, `"noClipboard":true`, `"netSoftnetBlock":["out @host","out 0.0.0.0/0"]`} {
+		if !strings.Contains(string(encoded), field) {
+			t.Fatalf("missing policy field %s", field)
+		}
+	}
+	observed := vmFromV1(*wire)
+	if !observed.Headless || !observed.NoClipboard || !observed.NoAudio {
+		t.Fatal("integration policy lost on read")
+	}
+	wire.NetBridged = "en0"
+	wire.Nested = true
+	wire.NetSoftnetAllow = []string{"out 1.1.1.1"}
+	observed = vmFromV1(*wire)
+	if observed.Bridged != "en0" || !observed.Nested || len(observed.SoftnetAllow) != 1 {
+		t.Fatal("unsafe policy fields lost on read")
+	}
+	wire.NetSoftnetAllow[0] = "changed"
+	if observed.SoftnetAllow[0] != "out 1.1.1.1" {
+		t.Fatal("observed allow list aliases wire data")
+	}
+	unknown := vmFromV1(v1.VM{})
+	if unknown.Headless || unknown.NoAudio || unknown.NoClipboard {
+		t.Fatal("unknown policy read as safe")
+	}
+}

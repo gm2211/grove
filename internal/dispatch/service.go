@@ -90,6 +90,10 @@ const defaultLogStreamGracePeriod = 2 * time.Second
 
 // Options configures a dispatch Service.
 type Options struct {
+	// allowLegacyShared exists only for in-package legacy fixture tests. The zero
+	// value enforces isolation for every job kind; callers have no exported opt-out.
+	allowLegacyShared bool
+
 	// Deprecated: ArtifactsBase named the S3 bucket artifact paths were relative to, back when
 	// artifacts lived in one. Nothing reads it; the store is the directory Artifacts is rooted at.
 	ArtifactsBase string
@@ -285,6 +289,44 @@ func jobNameFor(req JobRequest, pool string) string {
 // envKeyPattern is what a JobRequest.Env key must look like: run.sh turns each one into a bash
 // `export KEY=...`, so anything else would be shell syntax rather than a name.
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validateBuildPolicy applies before any credential resolution or dispatch, including retries.
+func (s *service) validateBuildPolicy(req JobRequest) error {
+	if !s.opts.allowLegacyShared {
+		pc, ok := s.pools[req.Pool]
+		if !ok || !pc.Isolated || pc.GPU != "" {
+			return fmt.Errorf("dispatch: this server requires a configured isolated non-GPU pool for every job")
+		}
+		if req.GPU != nil || len(req.Credentials) > 0 || len(req.Secrets) > 0 {
+			return fmt.Errorf("dispatch: isolated execution cannot accept GPUs, credentials, or named secrets")
+		}
+	}
+	if s.pools[req.Pool].Isolated && (req.Kind == KindBuild || req.Kind == KindAgent) {
+		if _, ok := broker.CloneRepoOf(req.Repo); !ok {
+			return fmt.Errorf("dispatch: isolated jobs require a canonical https://github.com/owner/repository URL")
+		}
+	}
+	if req.Kind != KindBuild {
+		return nil
+	}
+	pc, ok := s.pools[req.Pool]
+	if !ok || !pc.Isolated || pc.GPU != "" {
+		return fmt.Errorf("dispatch: builds require a configured isolated non-GPU pool; pool %s is not eligible", req.Pool)
+	}
+	if req.GPU != nil || len(req.Credentials) > 0 || len(req.Secrets) > 0 {
+		return fmt.Errorf("dispatch: builds cannot request GPUs, credentials, or named secrets")
+	}
+	return nil
+}
+
+// dispatchJobName keeps sealed jobs separate from legacy shared templates, even when a
+// pool is changed to isolated without deleting its old parameterized jobs.
+func (s *service) dispatchJobName(req JobRequest, pool string) string {
+	if s.pools[pool].Isolated {
+		return "grove-sealed-v1-" + string(req.Kind) + "-" + pool
+	}
+	return jobNameFor(req, pool)
+}
 
 func validate(req JobRequest) error {
 	switch req.Kind {
@@ -518,6 +560,9 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		}
 		req.Pool = pool
 	}
+	if err := s.validateBuildPolicy(req); err != nil {
+		return nil, false, err
+	}
 	if err := s.validateResources(req); err != nil {
 		return nil, false, err
 	}
@@ -673,7 +718,7 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		meta["toolchain_hash"] = req.Environment.Toolchain.hash()
 	}
 
-	name := jobNameFor(req, req.Pool)
+	name := s.dispatchJobName(req, req.Pool)
 	res, err := s.dispatchNew(ctx, name, meta, payload, id)
 	if err != nil {
 		s.creds.RemoveJob(id)
@@ -771,7 +816,7 @@ func (s *service) sweepNotDispatched(ctx context.Context, now time.Time) {
 			if !ok || rec.SweepUntil == nil {
 				return
 			}
-			name := jobNameFor(rec.Request, rec.Request.Pool)
+			name := s.dispatchJobName(rec.Request, rec.Request.Pool)
 			n, err := td.StopDispatched(ctx, name, rec.ID)
 			if err != nil {
 				slog.Warn("dispatch: checking for a copy of a refused dispatch failed", "id", rec.ID, "job", name, "err", err)
@@ -1279,9 +1324,8 @@ func (s *service) unplaceableReason(rec *record, evals []nomad.Evaluation, now t
 			return ""
 		}
 	}
-	if s.pools[pool].Isolated {
-		return "" // runs on the control plane, not on an enrolled VM
-	}
+	// An offline runner still needs an eligible worker. Honor operator
+	// pauses before its allocation starts, just as the runner does afterwards.
 	return s.opts.PoolHealth.UnplaceableReason(pool)
 }
 
@@ -1301,9 +1345,7 @@ func (s *service) poolWait(rec *record, now time.Time) poolWait {
 	if rec.Fallback != nil {
 		pool = rec.Fallback.To
 	}
-	if s.pools[pool].Isolated {
-		return poolWait{} // the sealed driver waits for its own machines
-	}
+	// Pending allocations have no running sandbox driver to handle snoozes.
 	reason, until, exclusive := waiter.WaitReason(pool, now)
 	if reason == "" {
 		return poolWait{}

@@ -97,6 +97,20 @@ build {
     ]
   }
 
+  # Offline jobs cannot pull their runtime container. Bake the exact default digest now;
+  # anonymous pulls only, with a private empty Docker config removed before publication.
+  provisioner "file" {
+    source      = "scripts/preload-runner.sh"
+    destination = "/tmp/grove-preload-runner.sh"
+  }
+  provisioner "shell" {
+    inline = [
+      "set -eu",
+      "sudo sh /tmp/grove-preload-runner.sh",
+      "rm /tmp/grove-preload-runner.sh",
+    ]
+  }
+
   # --- Nomad (HashiCorp apt repo) ----------------------------------------------------------------
   provisioner "shell" {
     inline = [

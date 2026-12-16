@@ -43,7 +43,12 @@ func (f *fakeNodeTokens) RevokeNodeToken(_ context.Context, accessorID string) e
 }
 
 func existingFrom(spec orchard.VMSpec) orchard.VM {
+	labels := map[string]string{LabelWorkerPin: spec.Worker}
+	for key, value := range spec.Labels {
+		labels[key] = value
+	}
 	return orchard.VM{
+		Headless: spec.Headless, NoAudio: spec.NoAudio, NoClipboard: spec.NoClipboard, Nested: spec.Nested, Bridged: spec.Bridged, SoftnetAllow: spec.SoftnetAllow,
 		Name:            spec.Name,
 		Worker:          spec.Worker,
 		Image:           spec.Image,
@@ -55,7 +60,8 @@ func existingFrom(spec orchard.VMSpec) orchard.VM {
 		ShutdownScript:  spec.ShutdownScript,
 		ShutdownTimeout: spec.ShutdownTimeout,
 		HostDirs:        spec.HostDirs,
-		Labels:          map[string]string{LabelWorkerPin: spec.Worker},
+		Softnet:         spec.Softnet, SoftnetBlock: spec.SoftnetBlock, TTL: spec.TTL,
+		Labels: labels,
 	}
 }
 
@@ -198,7 +204,7 @@ esac
 exit 0
 `)
 
-	script := buildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", Options{NodeTokens: &fakeNodeTokens{}})
+	script := buildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "mac1", "linux-mac1-0", Options{NodeTokens: &fakeNodeTokens{}})
 	cmd := guestCmd(t, fakeBin, "-c", script)
 	cmd.Env = append(cmd.Env, "GROVE_TEST_META="+metaPath)
 	if output, err := cmd.CombinedOutput(); err != nil {

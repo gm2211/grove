@@ -3,7 +3,6 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 	"time"
 
@@ -169,13 +168,13 @@ func toolchainService(t *testing.T, nc *fakeNomad) *service {
 
 var goodToolchain = func() *Toolchain { return tc("1.99.1", []string{"rustfmt", "clippy"}, "22.11.0", "") }
 
-func TestSubmit_ToolchainSetsMetaFromCanonicalForm(t *testing.T) {
+func TestLegacyEnvironment_ToolchainSetsMetaFromCanonicalForm(t *testing.T) {
 	nc := fakeWithReadyPools()
 	svc := toolchainService(t, nc)
 	image := "ghcr.io/acme/builder@" + digest
 	req := buildReq("linux", &Environment{Image: image, Toolchain: goodToolchain()})
 	req.Meta = map[string]string{"toolchain_json": "evil", "toolchain_hash": "evil"}
-	if _, _, err := svc.Submit(context.Background(), req); err != nil {
+	if _, _, err := svc.seedLegacyEnvironment(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	meta := nc.dispatchCalls[0].meta
@@ -191,7 +190,7 @@ func TestSubmit_ToolchainSetsMetaFromCanonicalForm(t *testing.T) {
 	svc2 := toolchainService(t, nc2)
 	r2 := buildReq("linux", &Environment{Image: image})
 	r2.Meta = map[string]string{"toolchain_json": "evil"}
-	if _, _, err := svc2.Submit(context.Background(), r2); err != nil {
+	if _, _, err := svc2.seedLegacyEnvironment(context.Background(), r2); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := nc2.dispatchCalls[0].meta["toolchain_json"]; ok {
@@ -199,12 +198,12 @@ func TestSubmit_ToolchainSetsMetaFromCanonicalForm(t *testing.T) {
 	}
 }
 
-func TestSubmit_ToolchainOnMacOS(t *testing.T) {
+func TestLegacyEnvironment_ToolchainOnMacOS(t *testing.T) {
 	nc := fakeWithReadyPools()
 	svc := toolchainService(t, nc)
 	// Image is optional and ignored; the pool's runner image is task_image.
 	for _, img := range []string{"", "ghcr.io/anything:latest"} {
-		if _, _, err := svc.Submit(context.Background(), buildReq("macos", &Environment{Image: img, Toolchain: goodToolchain()})); err != nil {
+		if _, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("macos", &Environment{Image: img, Toolchain: goodToolchain()})); err != nil {
 			t.Fatalf("image %q: %v", img, err)
 		}
 	}
@@ -225,7 +224,7 @@ func TestSubmit_ToolchainOnMacOS(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := len(nc.dispatchCalls)
-			if _, _, err := svc.Submit(context.Background(), req); err == nil {
+			if _, _, err := svc.seedLegacyEnvironment(context.Background(), req); err == nil {
 				t.Fatal("expected a refusal")
 			}
 			if len(nc.dispatchCalls) != before {
@@ -259,7 +258,7 @@ func fallsBack(t *testing.T, req JobRequest) (*fakeNomad, bool) {
 	t.Helper()
 	nc := fakeWithReadyPools()
 	svc := toolchainService(t, nc)
-	job, _, err := svc.Submit(context.Background(), req)
+	job, _, err := svc.seedLegacyEnvironment(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,61 +273,45 @@ func fallsBack(t *testing.T, req JobRequest) (*fakeNomad, bool) {
 }
 
 func TestFallback_ToolchainJobMovesToMacOSWithToolchains(t *testing.T) {
-	env := &Environment{Image: "ghcr.io/acme/builder@" + digest, Toolchain: goodToolchain()}
-	nc, moved := fallsBack(t, buildReq("linux", env))
-	if !moved || len(nc.dispatchCalls) != 2 || nc.dispatchCalls[1].jobName != "grove-build-macos" {
-		t.Fatalf("a toolchain job did not fall back to macos: %+v", nc.dispatchCalls)
+	nc := fakeWithReadyPools()
+	svc := toolchainService(t, nc)
+	job, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest, Toolchain: goodToolchain()}))
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Byte for byte, both keys.
-	a, b := nc.dispatchCalls[0].meta, nc.dispatchCalls[1].meta
-	for _, k := range []string{"toolchain_json", "toolchain_hash"} {
-		if a[k] == "" || a[k] != b[k] {
-			t.Errorf("%s: %q -> %q", k, a[k], b[k])
+	rec, _ := svc.store.get(job.ID)
+	if target, _ := svc.fallbackTarget(rec, noLinuxNodes(), time.Now().Add(time.Hour)); target != "" {
+		t.Fatalf("legacy shared build fell back to %s", target)
+	}
+	for _, pool := range []string{"linux", "macos"} {
+		if err := svc.redispatch(context.Background(), rec, pool); err == nil {
+			t.Fatal("legacy shared build redispatched")
 		}
 	}
-	if fmt.Sprint(a) != fmt.Sprint(b) {
-		t.Errorf("meta changed in the move: %v -> %v", a, b)
+	if len(nc.dispatchCalls) != 1 {
+		t.Fatal("refused retry reached Nomad")
 	}
 }
 
 func TestFallback_ToolchainJobNeverMovesToTheWrongPool(t *testing.T) {
-	env := &Environment{Image: "ghcr.io/acme/builder@" + digest, Toolchain: goodToolchain()}
-	for name, pool := range map[string]string{
-		"macos pool without toolchains": "linux-tc",
-		"sealed macos pool":             "linux-sealed-fb",
-	} {
-		t.Run(name, func(t *testing.T) {
-			if nc, moved := fallsBack(t, buildReq(pool, env)); moved || len(nc.dispatchCalls) != 1 {
-				t.Fatalf("moved to %s: %+v", pool, nc.dispatchCalls)
-			}
-		})
+	nc := fakeWithReadyPools()
+	svc := toolchainService(t, nc)
+	job, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest, Toolchain: goodToolchain()}))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Run("macos job size smaller than requested", func(t *testing.T) {
-		nc := fakeWithReadyPools()
-		svc := envService(t, nc,
-			PoolConfig{Name: "linux", Fallback: "macos", AllowedImages: []string{"ghcr.io/acme/"}, CPU: 8000, Memory: 16384},
-			PoolConfig{Name: "macos", OS: "darwin", Toolchains: true, CPU: 2000, Memory: 4096},
-		)
-		for name, res := range map[string]ResourceHint{"cpu": {CPU: 4000, Memory: 1024}, "memory": {CPU: 1000, Memory: 8192}} {
-			req := buildReq("linux", env)
-			req.Resources = &res
-			job, _, err := svc.Submit(context.Background(), req)
-			if err != nil {
-				t.Fatalf("%s: %v", name, err)
-			}
-			rec, _ := svc.store.get(job.ID)
-			if target, _ := svc.fallbackTarget(rec, noLinuxNodes(), time.Now().Add(time.Hour)); target != "" {
-				t.Errorf("%s: fell back to %q whose jobs are too small", name, target)
-			}
+	rec, _ := svc.store.get(job.ID)
+	if target, _ := svc.fallbackTarget(rec, noLinuxNodes(), time.Now().Add(time.Hour)); target != "" {
+		t.Fatalf("legacy shared build fell back to %s", target)
+	}
+	for _, pool := range []string{"linux", "macos"} {
+		if err := svc.redispatch(context.Background(), rec, pool); err == nil {
+			t.Fatal("legacy shared build redispatched")
 		}
-		req := buildReq("linux", env)
-		req.Resources = &ResourceHint{CPU: 2000, Memory: 4096}
-		job, _, _ := svc.Submit(context.Background(), req)
-		rec, _ := svc.store.get(job.ID)
-		if target, _ := svc.fallbackTarget(rec, noLinuxNodes(), time.Now().Add(time.Hour)); target != "macos" {
-			t.Errorf("a job that fits stayed: target %q", target)
-		}
-	})
+	}
+	if len(nc.dispatchCalls) != 1 {
+		t.Fatal("refused retry reached Nomad")
+	}
 }
 
 func TestFallback_ImageOnlyEnvironmentStillPinned(t *testing.T) {
@@ -340,26 +323,20 @@ func TestFallback_ImageOnlyEnvironmentStillPinned(t *testing.T) {
 func TestRedispatch_ToolchainCarriedAndFailsClosed(t *testing.T) {
 	nc := fakeWithReadyPools()
 	svc := toolchainService(t, nc)
-	job, _, err := svc.Submit(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/b@" + digest, Toolchain: goodToolchain()}))
+	job, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest, Toolchain: goodToolchain()}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	nc.dispatchResult = &nomad.DispatchResult{DispatchedJobID: "grove-build-macos/dispatch-2", EvalID: "e2"}
 	rec, _ := svc.store.get(job.ID)
-	if err := svc.redispatch(context.Background(), rec, "macos"); err != nil {
-		t.Fatal(err)
+	if target, _ := svc.fallbackTarget(rec, noLinuxNodes(), time.Now().Add(time.Hour)); target != "" {
+		t.Fatalf("legacy shared build fell back to %s", target)
 	}
-	for _, k := range []string{"toolchain_json", "toolchain_hash"} {
-		if nc.dispatchCalls[1].meta[k] != nc.dispatchCalls[0].meta[k] || nc.dispatchCalls[1].meta[k] == "" {
-			t.Errorf("%s not carried: %q", k, nc.dispatchCalls[1].meta[k])
+	for _, pool := range []string{"linux", "macos"} {
+		if err := svc.redispatch(context.Background(), rec, pool); err == nil {
+			t.Fatal("legacy shared build redispatched")
 		}
 	}
-	// A dispatch that lost the toolchain is never re-sent without it.
-	lost := nc.dispatchCalls[0]
-	delete(lost.meta, "toolchain_json")
-	nc.dispatched["grove-build-macos/dispatch-2"] = lost
-	n := len(nc.dispatchCalls)
-	if err := svc.redispatch(context.Background(), rec, "macos"); err == nil || len(nc.dispatchCalls) != n {
-		t.Errorf("redispatch without toolchain_json: err=%v", err)
+	if len(nc.dispatchCalls) != 1 {
+		t.Fatal("refused retry reached Nomad")
 	}
 }

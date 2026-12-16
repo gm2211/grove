@@ -2,7 +2,7 @@
 ## kind (build/agent/shell) in place of <kind>.nomad.hcl. Rendered by the grove server (package
 ## nomadjobs) with {Kind, Pool, CPU, Memory, RunnerImage, GroveBin, Slots, OS}.
 ##
-## A sealed VM can reach the public internet and nothing at home, so it runs no Nomad client and
+## A sealed VM has no outbound network access. It runs no Nomad client and
 ## this job is not placed in it. Nomad places it on the control plane's own client instead (the
 ## grove_sandbox_host node meta), where `grove sandbox run` drives the job from outside: it clones
 ## the repository there, pushes the checkout and script into a fresh container in one of the
@@ -10,14 +10,14 @@
 ## status back out. A macOS pool's VMs have no container runtime: there `grove sandbox run --os
 ## darwin` runs the job as the VM's unprivileged job user instead, and deletes the VM afterwards
 ## (one job per VM; the fleet reconciler recreates it). See internal/sandbox and
-## docs/OPERATIONS.md "Isolating a pool's network".
+## docs/OFFLINE.md. Both OSes consume one VM per job attempt.
 ##
 ## The dispatch contract is the same as the other templates': same meta, same payload, exit 124
 ## on a timeout. Exit 125 means the sealed VM was lost (internal/dispatch reports StatusLost).
 ## No job ever gets the docker socket, so the "image" meta is accepted but ignored, as on every
 ## pool.
 
-job "grove-{{.Kind}}-{{.Pool}}" {
+job "grove-sealed-v1-{{.Kind}}-{{.Pool}}" {
   datacenters = ["dc1"]
   type        = "batch"
 

@@ -58,7 +58,7 @@ func TestTartHeadlessStep_CopiesVerifiesAndResigns(t *testing.T) {
 		t.Errorf("provenance %q, %v", prov, err)
 	}
 	shim, _ := os.ReadFile(groveTartShimPath(opts))
-	if !strings.HasPrefix(string(shim), "#!/bin/sh\nexec \"") || !strings.Contains(string(shim), groveTartExecutable(opts)+`" "$@"`) {
+	if !strings.HasPrefix(string(shim), "#!/bin/sh\nset -eu\n") || !strings.Contains(string(shim), groveTartExecutable(opts)+`" "$@"`) {
 		t.Errorf("shim: %s", shim)
 	}
 	if fi, _ := os.Stat(groveTartShimPath(opts)); fi == nil || fi.Mode().Perm() != 0o755 {
@@ -406,5 +406,53 @@ func TestTartHeadlessStep_NeverCopiesItsOwnCopy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Use stand-ins, never the installed Tart. The launcher is an independent
+// enforcement point even when an old controller submits a different VM spec.
+func TestOfflineTartLaunch(t *testing.T) {
+	opts := testWorkerOptions(t.TempDir())
+	opts.GroveBin = filepath.Join(opts.Home, "grove")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(opts.GroveBin, `[ "$*" = "sandbox check-worker" ] && [ "$READY" = 1 ]`)
+	write(groveTartExecutable(opts), `echo "$*"`)
+	write(groveTartShimPath(opts), groveTartShim(opts))
+	run := func(ready string, args ...string) (string, error) {
+		c := exec.Command("/bin/sh", append([]string{groveTartShimPath(opts)}, args...)...)
+		c.Env = []string{"READY=" + ready}
+		b, err := c.Output()
+		return strings.TrimSpace(string(b)), err
+	}
+	safe := []string{"run", "--net-softnet", "--net-softnet-block", "out @host,out 0.0.0.0/0", "--no-graphics", "--no-audio", "--no-clipboard", "vm"}
+	dynamic := append(append([]string{"run", "--net-softnet"}, "--net-softnet-control-fd=3"), safe[2:]...)
+	for _, args := range [][]string{safe, dynamic} {
+		if out, err := run("1", args...); err != nil || out != strings.Join(safe, " ") {
+			t.Fatalf("offline launch: %q, %v", out, err)
+		}
+		if out, err := run("0", args...); err == nil || out != "" {
+			t.Fatal("unready worker ran Tart")
+		}
+	}
+	for i := 1; i < len(safe); i++ {
+		bad := append([]string(nil), safe...)
+		bad[i] = "--unexpected"
+		if out, err := run("1", bad...); err == nil || out != "" {
+			t.Fatalf("accepted invalid field %d", i)
+		}
+	}
+	if out, err := run("1", append(safe, "--dir=untrusted")...); err == nil || out != "" {
+		t.Fatal("allowed extra flags")
+	}
+	if out, err := run("0", "list"); err != nil || out != "list" {
+		t.Fatal("inventory unavailable on an unready worker")
 	}
 }

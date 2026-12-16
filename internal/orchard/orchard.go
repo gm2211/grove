@@ -53,8 +53,13 @@ type VM struct {
 	ShutdownScript  string        `json:"shutdownScript,omitempty"`
 	ShutdownTimeout time.Duration `json:"shutdownTimeout,omitempty"`
 	HostDirs        []HostDir     `json:"hostDirs,omitempty"`
-	// Softnet and SoftnetBlock mirror the VM's Softnet settings, read back from v1.VM's
-	// netSoftnet/netSoftnetBlock, so drift detection notices a pool switching network mode.
+	Headless        bool          `json:"headless,omitempty"`
+	NoClipboard     bool          `json:"noClipboard,omitempty"`
+	NoAudio         bool          `json:"noAudio,omitempty"`
+	Nested          bool          `json:"nested,omitempty"`
+	Bridged         string        `json:"bridged,omitempty"`
+	SoftnetAllow    []string      `json:"softnetAllow,omitempty"`
+	// These observed networking fields preserve Orchard policy for admission and drift checks.
 	Softnet      bool     `json:"softnet,omitempty"`
 	SoftnetBlock []string `json:"softnetBlock,omitempty"`
 }
@@ -84,6 +89,11 @@ type VMSpec struct {
 	Resources       map[string]uint64
 	RestartPolicy   string // Never | OnFailure
 	Headless        bool
+	NoClipboard     bool
+	NoAudio         bool
+	Nested          bool
+	Bridged         string
+	SoftnetAllow    []string
 	Username        string
 	Password        string
 	StartupScript   string
@@ -94,7 +104,8 @@ type VMSpec struct {
 	// Softnet runs the VM on Tart's Softnet network instead of the default shared NAT. Softnet's
 	// default policy lets the guest reach only public IPv4 addresses and its host Mac;
 	// SoftnetBlock adds block rules on top, e.g. "out @host" to refuse connections the guest
-	// opens to its host while still letting the host's Orchard worker SSH in. Maps to v1.VM's
+	// opens to its host while still letting the host's Orchard worker SSH in. Isolated pools
+	// also block "out 0.0.0.0/0", allowing no guest-initiated traffic. Maps to v1.VM's
 	// netSoftnet/netSoftnetBlock, which Tart passes to softnet as --net-softnet-block.
 	Softnet      bool
 	SoftnetBlock []string

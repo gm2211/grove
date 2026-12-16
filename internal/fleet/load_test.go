@@ -91,6 +91,7 @@ func TestLoad_HostXcode(t *testing.T) {
 pools:
   - name: macos
     image: ghcr.io/example/macos:latest
+    network: shared
     perWorker: 1
     hostXcode:
       path: /Applications/Xcode.app
@@ -113,6 +114,7 @@ func TestLoad_HostXcodeNeedsNoPathOrBuild(t *testing.T) {
 pools:
   - name: macos
     image: ghcr.io/example/macos:latest
+    network: shared
     perWorker: 1
     hostXcode: {}
 `)
@@ -128,7 +130,7 @@ pools:
 // Workers advertise the build of /Applications/Xcode.app only, so no other app may be shared.
 func TestSpecValidate_HostXcodePathMustBeTheAdvertisedXcode(t *testing.T) {
 	spec := Spec{Pools: []Pool{{
-		Name: "macos", Image: "image", PerWorker: 1,
+		Name: "macos", Image: "image", PerWorker: 1, Network: NetworkShared,
 		HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode_27.app"},
 	}}}
 	if err := spec.Validate(); err == nil || !strings.Contains(err.Error(), "/Applications/Xcode.app") {
@@ -168,7 +170,7 @@ func TestSpecValidate_HostXcodePath(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := Spec{Pools: []Pool{{
-				Name: "macos", Image: "image", PerWorker: 1,
+				Name: "macos", Image: "image", PerWorker: 1, Network: NetworkShared,
 				HostXcode: &HostXcodeConfig{Path: tt.path, BuildVersion: "17A123"},
 			}}}
 			if err := spec.Validate(); err == nil {
@@ -181,7 +183,7 @@ func TestSpecValidate_HostXcodePath(t *testing.T) {
 func TestSpecValidate_HostXcodeBuildVersion(t *testing.T) {
 	// No pin is allowed: each host then shares whatever build it has.
 	unpinned := Spec{Pools: []Pool{{
-		Name: "macos", Image: "image", PerWorker: 1,
+		Name: "macos", Image: "image", PerWorker: 1, Network: NetworkShared,
 		HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode.app"},
 	}}}
 	if err := unpinned.Validate(); err != nil {
@@ -190,7 +192,7 @@ func TestSpecValidate_HostXcodeBuildVersion(t *testing.T) {
 	for _, buildVersion := range []string{"17A.123", "17A:123", "17A123\n"} {
 		t.Run(buildVersion, func(t *testing.T) {
 			spec := Spec{Pools: []Pool{{
-				Name: "macos", Image: "image", PerWorker: 1,
+				Name: "macos", Image: "image", PerWorker: 1, Network: NetworkShared,
 				HostXcode: &HostXcodeConfig{Path: "/Applications/Xcode.app", BuildVersion: buildVersion},
 			}}}
 			if err := spec.Validate(); err == nil {
@@ -315,15 +317,15 @@ func TestLoad_MissingFile(t *testing.T) {
 }
 
 func TestFallbackFor(t *testing.T) {
-	linux := Pool{Name: "linux", Image: "l", PerWorker: 1}
-	macos := Pool{Name: "macos", Image: "m", PerWorker: 1}
+	linux := Pool{Name: "linux", Image: "l", PerWorker: 1, Network: NetworkShared}
+	macos := Pool{Name: "macos", Image: "m", PerWorker: 1, Network: NetworkShared}
 	sealedMac := macos
 	sealedMac.Network = NetworkIsolated
 	off := linux
 	off.Fallback = FallbackNone
 	toMac := linux
 	toMac.Fallback = "macos"
-	linux2 := Pool{Name: "linuxb", Image: "l", PerWorker: 1}
+	linux2 := Pool{Name: "linuxb", Image: "l", PerWorker: 1, Network: NetworkShared}
 	toLinux := linux
 	toLinux.Fallback = "linuxb"
 
@@ -386,6 +388,7 @@ func TestLoad_Environments(t *testing.T) {
 pools:
   - name: linux
     image: ghcr.io/example/linux:latest
+    network: shared
     perWorker: 1
     environments:
       allow:
@@ -410,6 +413,9 @@ func TestLoad_EnvironmentsRefused(t *testing.T) {
 		"digest":        "name: linux\n    image: x\n    perWorker: 1\n    environments:\n      allow: ['ghcr.io/acme/b@sha256:0000000000000000000000000000000000000000000000000000000000000000']",
 		"bare registry": "name: linux\n    image: x\n    perWorker: 1\n    environments:\n      allow: [ghcr.io/]",
 	} {
+		if !strings.Contains(pool, "network:") {
+			pool += "\n    network: shared"
+		}
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load(writeTempSpec(t, "pools:\n  - "+pool+"\n")); err == nil {
 				t.Fatal("Load accepted it")
@@ -423,6 +429,7 @@ func TestLoad_Toolchains(t *testing.T) {
 pools:
   - name: macos
     image: ghcr.io/example/macos:latest
+    network: shared
     perWorker: 1
     toolchains:
       enabled: true
@@ -441,6 +448,9 @@ func TestLoad_ToolchainsRefused(t *testing.T) {
 		"sealed macos":       "name: macos\n    image: x\n    perWorker: 1\n    network: isolated\n    toolchains:\n      enabled: true",
 		"macos environments": "name: macos\n    image: x\n    perWorker: 1\n    toolchains:\n      enabled: true\n    environments:\n      allow: [ghcr.io/acme/]",
 	} {
+		if !strings.Contains(pool, "network:") {
+			pool += "\n    network: shared"
+		}
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load(writeTempSpec(t, "pools:\n  - "+pool+"\n")); err == nil {
 				t.Fatal("Load accepted it")
@@ -452,7 +462,7 @@ func TestLoad_ToolchainsRefused(t *testing.T) {
 func TestSpecValidate_HostXcodeComponents(t *testing.T) {
 	spec := func(components ...string) Spec {
 		return Spec{Pools: []Pool{{
-			Name: "macos", Image: "image", PerWorker: 1,
+			Name: "macos", Image: "image", PerWorker: 1, Network: NetworkShared,
 			HostXcode: &HostXcodeConfig{Components: components},
 		}}}
 	}

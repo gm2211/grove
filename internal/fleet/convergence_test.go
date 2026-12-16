@@ -30,6 +30,7 @@ func (s *simOrchard) CreateVM(_ context.Context, spec orchard.VMSpec) (*orchard.
 		labels[k] = v
 	}
 	vm := orchard.VM{
+		Headless: spec.Headless, NoAudio: spec.NoAudio, NoClipboard: spec.NoClipboard, Nested: spec.Nested, Bridged: spec.Bridged, SoftnetAllow: spec.SoftnetAllow,
 		Name: spec.Name, UID: fmt.Sprintf("uid-%d", s.uids), Worker: spec.Worker, Status: "running",
 		Image: spec.Image, CPU: spec.CPU, Memory: spec.Memory, DiskSize: spec.DiskSize,
 		RestartPolicy: spec.RestartPolicy, StartupScript: spec.StartupScript, ShutdownScript: spec.ShutdownScript,
@@ -54,6 +55,7 @@ func randomFleet(rng *rand.Rand) (*Spec, []orchard.Worker) {
 	var spec Spec
 	for i := range 1 + rng.Intn(3) {
 		p := Pool{
+			Network:   NetworkShared,
 			Name:      fmt.Sprintf("p%d", i),
 			Image:     []string{"ghcr.io/example/linux:latest", "ghcr.io/cirruslabs/macos-sequoia-base:latest"}[rng.Intn(2)],
 			PerWorker: rng.Intn(3),

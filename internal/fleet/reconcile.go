@@ -251,7 +251,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 			if !labelsContain(worker.Labels, pool.Selector()) {
 				continue
 			}
-			if problem := guestPasswordBlock(pool, worker); problem != "" {
+			if problem := workerPolicyBlock(pool, worker); problem != "" {
 				matched = true
 				plan.Blocked = append(plan.Blocked, PlannedBlock{Pool: pool.Name, Reason: problem})
 				unsafeHosts[pool.Name+"/"+worker.Name] = problem
@@ -591,7 +591,7 @@ func (r *Reconciler) Run(ctx context.Context, interval time.Duration) error {
 }
 
 // vmSpec builds the orchard.VMSpec grove wants running for the n-th VM of pool on worker. Its
-// Labels are pool.Labels verbatim (nothing derived is added — see Pool.Labels' doc comment) plus
+// Labels include pool.Labels and the required offline policy selector for isolated pools, plus
 // the worker pin vmToV1 applies from Worker; pool/host bookkeeping lives in the VM's *name* and
 // in Worker, not in labels.
 func (r *Reconciler) vmSpec(pool Pool, w orchard.Worker, name string) orchard.VMSpec {
@@ -613,6 +613,8 @@ func (r *Reconciler) vmSpec(pool Pool, w orchard.Worker, name string) orchard.VM
 		Labels:          pool.Labels,
 		RestartPolicy:   "OnFailure",
 		Headless:        true,
+		NoClipboard:     true,
+		NoAudio:         true,
 		Username:        pool.Username,
 		Password:        pool.Password,
 		StartupScript:   startup,
@@ -623,8 +625,13 @@ func (r *Reconciler) vmSpec(pool Pool, w orchard.Worker, name string) orchard.VM
 	}
 
 	if pool.Isolated() {
+		spec.Labels = make(map[string]string, len(pool.Labels)+1)
+		for key, value := range pool.Labels {
+			spec.Labels[key] = value
+		}
+		spec.Labels[WorkerLabelOffline] = WorkerOfflineVersion
 		spec.Softnet = true
-		spec.SoftnetBlock = []string{softnetBlockHost}
+		spec.SoftnetBlock = IsolatedSoftnetBlock()
 	}
 
 	return spec
@@ -653,7 +660,7 @@ func NomadRPCAddressFromHTTPURL(raw string) (string, error) {
 // well-formed) WorkerLabelXcode label, or hostXcode.buildVersion names another build. Such a Mac
 // still runs the pool's VMs.
 func hostXcodeBuild(pool Pool, labels map[string]string) string {
-	if pool.HostXcode == nil || !pool.MacOS() {
+	if pool.Isolated() || pool.HostXcode == nil || !pool.MacOS() {
 		return ""
 	}
 	build := labels[WorkerLabelXcode]
@@ -694,7 +701,7 @@ func (r *Reconciler) placement(pool Pool, image string, workers []orchard.Worker
 	on = map[string]bool{}
 	gone := r.Options.Images.missingOn(pool, image, r.Options.now())
 	for _, w := range workers {
-		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.Selector()) || guestPasswordBlock(pool, w) != "" {
+		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.Selector()) || workerPolicyBlock(pool, w) != "" {
 			continue
 		}
 		if m, ok := gone[w.Name]; ok {
@@ -745,6 +752,20 @@ func specDrifted(desired orchard.VMSpec, existing orchard.VM) bool {
 // returns "" when it doesn't.
 func driftReason(desired orchard.VMSpec, existing orchard.VM) string {
 	switch {
+	case desired.Softnet && existing.Labels[WorkerLabelOffline] != WorkerOfflineVersion:
+		return "offline worker policy label"
+	case desired.Headless != existing.Headless:
+		return "headless"
+	case desired.NoClipboard != existing.NoClipboard:
+		return "clipboard integration"
+	case desired.NoAudio != existing.NoAudio:
+		return "audio integration"
+	case desired.Nested != existing.Nested:
+		return "nested virtualization"
+	case desired.Bridged != existing.Bridged:
+		return "bridged network"
+	case !slices.Equal(desired.SoftnetAllow, existing.SoftnetAllow):
+		return "softnet allow list"
 	case desired.Image != existing.Image:
 		return fmt.Sprintf("image %q, want %q", existing.Image, desired.Image)
 	case desired.DiskSize != existing.DiskSize:
@@ -865,4 +886,15 @@ func ResolveNomadRPCAddress(ctx context.Context, address string, lookup func(ctx
 		return bytes.Compare(a.To16(), b.To16())
 	})
 	return net.JoinHostPort(ips[0].String(), port), nil
+}
+
+// WorkerLabelOffline advertises the worker's enforced offline VM launch policy.
+const WorkerLabelOffline = "grove-offline"
+const WorkerOfflineVersion = "v1"
+
+func workerPolicyBlock(pool Pool, worker orchard.Worker) string {
+	if pool.Isolated() && worker.Labels[WorkerLabelOffline] != WorkerOfflineVersion {
+		return "worker does not advertise enforced offline policy grove-offline=v1"
+	}
+	return guestPasswordBlock(pool, worker)
 }

@@ -169,6 +169,9 @@ func EnsureJobs(ctx context.Context, nc nomad.Client, pools []PoolConfig) error 
 
 	for _, kind := range allKinds {
 		for _, pool := range normalizedPools {
+			if kind == KindBuild && (!pool.Isolated || pool.GPU != "") {
+				continue
+			}
 			variants := []bool{false}
 			if pool.Xcode && !pool.Isolated && pool.OS == "darwin" {
 				variants = append(variants, true)

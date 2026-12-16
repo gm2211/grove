@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/sandbox"
 )
 
@@ -33,6 +35,16 @@ type sandboxRunFlags struct {
 }
 
 func init() {
+	sandboxCmd.AddCommand(&cobra.Command{
+		Use:   "check-worker",
+		Short: "Check worker prerequisites for offline VMs",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+			defer cancel()
+			return install.CheckOfflineWorker(ctx, install.ExecRunner{}, install.Options{})
+		},
+	})
 	var f sandboxRunFlags
 	run := &cobra.Command{
 		Use:   "run",
@@ -47,7 +59,7 @@ func init() {
 	run.Flags().StringVar(&f.image, "image", "", "container image the job runs in (ignored for --os darwin)")
 	run.Flags().StringVar(&f.os, "os", sandbox.OSLinux, "the pool's guest OS: linux (jobs run in docker containers) or darwin (jobs run as the VM's job user, one per VM)")
 	run.Flags().StringVar(&f.payload, "payload", "", "the Nomad dispatch payload file; deleted once read")
-	run.Flags().IntVar(&f.slots, "slots", 1, "how many jobs one VM of the pool runs at once (always 1 for --os darwin)")
+	run.Flags().IntVar(&f.slots, "slots", 1, "jobs per VM (must be 1)")
 	run.Flags().IntVar(&f.cpu, "cpu", 0, "the job's CPU in MHz (2000 per core); 0 leaves it unlimited")
 	run.Flags().IntVar(&f.memory, "memory", 0, "the job's memory in MiB; 0 leaves it unlimited")
 	sandboxCmd.AddCommand(run)
@@ -55,14 +67,14 @@ func init() {
 }
 
 func runSandbox(ctx context.Context, f sandboxRunFlags) error {
-	// The payload can hold the private-repo clone token and the job's named secrets: read it,
+	// The payload can hold a private-repo clone token. Read it,
 	// then remove it before anything else can go wrong.
 	payload, err := os.ReadFile(f.payload)
 	if err != nil {
 		return fmt.Errorf("read payload: %w", err)
 	}
 	if err := os.Remove(f.payload); err != nil {
-		slog.Warn("sandbox: could not delete the payload file", "err", err)
+		return fmt.Errorf("sandbox: could not delete the payload file: %w", err)
 	}
 
 	req := sandbox.Request{
@@ -86,15 +98,13 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 			return fmt.Errorf("parse env_json: %w", err)
 		}
 	}
-	// The script, the clone token and the job's named secrets come from the payload. The secrets
-	// join the job's environment here, in memory: they were never in dispatch meta, and leave
-	// only inside the bundle streamed into the sealed VM.
+	// Reject legacy secret payloads before doing any other work.
 	if err := req.ApplyPayload(payload); err != nil {
 		return fmt.Errorf("read payload: %w", err)
 	}
 	if raw := os.Getenv("NOMAD_META_timeout_seconds"); raw != "" {
 		secs, err := strconv.ParseFloat(raw, 64)
-		if err != nil || secs <= 0 {
+		if err != nil || math.IsNaN(secs) || secs < 1 || secs >= float64(math.MaxInt64)/float64(time.Second) {
 			return fmt.Errorf("invalid timeout_seconds %q", raw)
 		}
 		req.Timeout = time.Duration(secs * float64(time.Second))
@@ -102,6 +112,16 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 
 	cfg, cfgPath, err := loadConfig()
 	if err != nil {
+		return err
+	}
+	if err := requireNomadSecurity(cfg.Nomad); err != nil {
+		return err
+	}
+	pools, err := poolConfigs(cfg)
+	if err != nil {
+		return err
+	}
+	if err := validateSandboxPool(f, pools); err != nil {
 		return err
 	}
 	oc, err := newOrchardClient(cfg)
@@ -118,7 +138,7 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 	runner := &sandbox.Runner{
 		Orchard:     oc,
 		Uploader:    uploader,
-		Slots:       sandbox.Slots{Dir: sandboxStateDir("sandbox-slots"), PerVM: sandboxSlots(f)},
+		Slots:       sandbox.Slots{Dir: sandboxStateDir("sandbox-slots"), PerVM: 1},
 		Queue:       sandbox.Queue{Dir: sandboxStateDir("sandbox-queue")},
 		AttemptsDir: dispatch.DefaultAttemptsDir(),
 		PausesPath:  filepath.Join(filepath.Dir(cfgPath), "pauses.json"),
@@ -138,12 +158,16 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 	return nil
 }
 
-// sandboxSlots is the per-VM slot count: a macOS VM runs one job and is then deleted.
-func sandboxSlots(f sandboxRunFlags) int {
-	if f.os == sandbox.OSDarwin {
-		return 1
+// Recheck the current fleet at execution time. A queued task may carry a
+// template from before a pool was removed, resized, or changed modes.
+func validateSandboxPool(f sandboxRunFlags, pools []dispatch.PoolConfig) error {
+	for _, p := range pools {
+		if p.Name == f.pool && p.Isolated && p.GPU == "" && f.slots == 1 && p.Slots == 1 &&
+			f.os == p.OS && f.image == p.RunnerImage && f.cpu == p.CPU && f.memory == p.Memory {
+			return nil
+		}
 	}
-	return f.slots
+	return fmt.Errorf("sandbox: dispatch does not match an active offline pool")
 }
 
 // sandboxStateDir is a directory every `grove sandbox run` on this machine shares: the per-VM slot

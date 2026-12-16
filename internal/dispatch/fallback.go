@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/gm2211/grove/internal/nomad"
@@ -56,6 +57,15 @@ func (s *service) fallbackTarget(rec *record, evals []nomad.Evaluation, now time
 		return "", ""
 	}
 	tpc := s.pools[target]
+	// Never downgrade isolation, including jobs whose pool was selected automatically.
+	if s.pools[req.Pool].Isolated && !tpc.Isolated {
+		return "", ""
+	}
+	candidate := req
+	candidate.Pool = target
+	if s.validateBuildPolicy(candidate) != nil || tpc.refuses(candidate) != "" {
+		return "", ""
+	}
 	if spc := s.pools[req.Pool]; spc.OS != "" && tpc.OS != "" && spc.OS != tpc.OS {
 		// A job runs on its own pool's OS or not at all: a Linux job that "succeeds" on macOS
 		// hides that its pool had no VM. fleet.Spec.FallbackFor never names such a pool either.
@@ -148,6 +158,27 @@ func (s *service) fallBack(ctx context.Context, rec *record, target, reason stri
 // left (a failed stop also removes the new copy). The new dispatch carries nothing about where the
 // old one ran: the pool's workers are fungible and any of them may take it.
 func (s *service) redispatch(ctx context.Context, rec *record, pool string) error {
+	candidate := rec.Request
+	candidate.Pool = pool
+	if err := s.validateBuildPolicy(candidate); err != nil {
+		return err
+	}
+	pc, ok := s.pools[pool]
+	if !ok {
+		return fmt.Errorf("dispatch: redispatch target pool %s is not configured", pool)
+	}
+	if s.pools[runPool(rec)].Isolated && !pc.Isolated {
+		return fmt.Errorf("dispatch: redispatch cannot downgrade an isolated job to a shared pool")
+	}
+	if why := pc.refuses(candidate); why != "" {
+		return fmt.Errorf("dispatch: redispatch pool %s: %s", pool, why)
+	}
+	if err := s.validateXcode(candidate); err != nil {
+		return err
+	}
+	if err := s.validateGPU(candidate); err != nil {
+		return err
+	}
 	inputs, ok := nomad.AsDispatchInputs(s.nomad)
 	if !ok {
 		return errors.New("nomad client can't read dispatch inputs back")
@@ -178,7 +209,27 @@ func (s *service) redispatch(ctx context.Context, rec *record, pool string) erro
 	if env := rec.Request.Environment; env != nil && env.Toolchain != nil && (meta["toolchain_json"] == "" || meta["toolchain_hash"] == "") {
 		return fmt.Errorf("job %s asked for a toolchain but its dispatch carries no toolchain_json and toolchain_hash", rec.ID)
 	}
-	name := jobNameFor(rec.Request, pool)
+	if pc.Isolated && (candidate.Kind == KindBuild || candidate.Kind == KindAgent) {
+		if meta["repo"] != candidate.Repo {
+			return fmt.Errorf("dispatch: redispatch repository metadata differs from the admitted repository")
+		}
+	}
+	if pc.Isolated {
+		meta = withMeta(meta, "retry_lost", strconv.FormatBool(candidate.retryLost()))
+	}
+	if candidate.Kind == KindBuild || !s.opts.allowLegacyShared {
+		decoded, err := DecodePayload(string(candidate.Kind), payload)
+		if err != nil {
+			return err
+		}
+		if len(decoded.Secrets) > 0 {
+			return fmt.Errorf("dispatch: isolated policy cannot redispatch payloads containing named secrets")
+		}
+		if len(rec.Placeholders) > 0 {
+			return fmt.Errorf("dispatch: isolated policy cannot redispatch broker credentials")
+		}
+	}
+	name := s.dispatchJobName(rec.Request, pool)
 	res, err := s.nomad.Dispatch(ctx, name, meta, payload)
 	if err != nil {
 		return fmt.Errorf("dispatch %s: %w", name, err)

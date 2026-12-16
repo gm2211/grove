@@ -22,6 +22,22 @@ var poolNameRE = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
 
 var hostXcodeBuildVersionRE = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
+// UnmarshalYAML makes every pool read from fleet.yaml isolated unless the
+// operator explicitly retained a legacy shared pool. Even an empty value is
+// sealed. Incompatible options must fail validation, never downgrade a pool.
+func (p *Pool) UnmarshalYAML(node *yaml.Node) error {
+	type rawPool Pool
+	var raw rawPool
+	if err := node.Decode(&raw); err != nil {
+		return err
+	}
+	if raw.Network == "" {
+		raw.Network = NetworkIsolated
+	}
+	*p = Pool(raw)
+	return nil
+}
+
 // Load reads and validates a fleet.yaml spec from path.
 func Load(path string) (*Spec, error) {
 	data, err := os.ReadFile(path)
@@ -157,6 +173,12 @@ func (s *Spec) Validate() error {
 		}
 		seen[p.Name] = true
 
+		switch p.Network {
+		case "", NetworkShared, NetworkIsolated:
+		default:
+			return fmt.Errorf("pool %q: network must be %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, p.Network)
+		}
+
 		if p.Nodes() {
 			// A GPU node pool: no VMs, so no image or VM sizing; its members join as GPU nodes.
 			if err := validatePoolGPU(p); err != nil {
@@ -231,17 +253,15 @@ func (s *Spec) Validate() error {
 			if err := validateHostXcode(*p.HostXcode); err != nil {
 				return fmt.Errorf("pool %q: %w", p.Name, err)
 			}
+			if p.Isolated() {
+				return fmt.Errorf("pool %q: hostXcode is incompatible with isolation, bake Xcode into the VM image", p.Name)
+			}
 		}
 
 		if p.AllowDockerSocket {
 			// The docker socket gave every job root on the guest, past the in-guest fence that
 			// keeps jobs off home networks.
 			return fmt.Errorf("pool %q: allowDockerSocket is no longer supported (it gave jobs root on the VM, past the network fence); remove it from fleet.yaml", p.Name)
-		}
-		switch p.Network {
-		case "", NetworkShared, NetworkIsolated:
-		default:
-			return fmt.Errorf("pool %q: network must be %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, p.Network)
 		}
 	}
 

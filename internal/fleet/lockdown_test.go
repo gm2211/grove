@@ -116,7 +116,7 @@ func TestMacOSLockdownScript(t *testing.T) {
 // Every macOS guest, shared or sealed, locks down before Nomad (or the sealed job runner) can
 // start a job, and keeps its job users off SSH; Linux guests have no admin to protect this way.
 func TestBuildStartupScript_MacOSLocksDownBeforeJobs(t *testing.T) {
-	for _, pool := range []Pool{{Name: "macos"}, {Name: "macos", Network: NetworkIsolated}} {
+	for _, pool := range []Pool{{Name: "macos", Network: NetworkShared}, {Name: "macos", Network: NetworkIsolated}} {
 		script := buildStartupScript(pool, "mac1", "macos-mac1-0", Options{})
 		lockAt := strings.Index(script, "# --- the job user can't become admin ---")
 		userAt := strings.Index(script, "dscl . -create /Users/"+MacOSJobUser+" UniqueID")
@@ -129,6 +129,9 @@ func TestBuildStartupScript_MacOSLocksDownBeforeJobs(t *testing.T) {
 			}
 		}
 		ssh := "block return out quick proto tcp from any to any port 22 user { " + MacOSJobUser
+		if pool.Isolated() {
+			ssh = "block return out quick proto { tcp, udp } from any to any user " + MacOSJobUser
+		}
 		if !strings.Contains(script, ssh) {
 			t.Errorf("%s: job user not kept off SSH:\n%s", pool.Network, script)
 		}

@@ -236,6 +236,12 @@ func vmFromV1(vm v1.VM) VM {
 		ShutdownScript:  scriptContent(vm.ShutdownScript),
 		ShutdownTimeout: time.Duration(vm.ShutdownScriptTimeoutSeconds) * time.Second,
 		HostDirs:        hostDirsFromV1(vm.HostDirs),
+		Headless:        vm.Headless,
+		NoClipboard:     vm.NoClipboard,
+		NoAudio:         vm.NoAudio,
+		Nested:          vm.Nested,
+		Bridged:         vm.NetBridged,
+		SoftnetAllow:    slices.Clone(vm.NetSoftnetAllow),
 		Softnet:         vm.SoftnetEnabled(),
 		SoftnetBlock:    slices.Clone(vm.NetSoftnetBlock),
 	}
@@ -287,6 +293,10 @@ func vmToV1(spec VMSpec) *v1.VM {
 		Memory:        spec.Memory,
 		DiskSize:      spec.DiskSize,
 		Headless:      spec.Headless,
+		NoClipboard:   spec.NoClipboard,
+		NoAudio:       spec.NoAudio,
+		Nested:        spec.Nested,
+		NetBridged:    spec.Bridged,
 		Username:      spec.Username,
 		Password:      spec.Password,
 		RestartPolicy: v1.RestartPolicy(spec.RestartPolicy),
@@ -295,6 +305,7 @@ func vmToV1(spec VMSpec) *v1.VM {
 		HostDirs:      hostDirsToV1(spec.HostDirs),
 	}
 	vm.NetSoftnet = spec.Softnet
+	vm.NetSoftnetAllow = slices.Clone(spec.SoftnetAllow)
 	vm.NetSoftnetBlock = slices.Clone(spec.SoftnetBlock)
 
 	if spec.StartupScript != "" {

@@ -53,19 +53,19 @@ func (h *handlers) compute(ctx context.Context, _ *mcpsdk.CallToolRequest, _ com
 // --- grove_run -----------------------------------------------------------------------------
 
 type runArgs struct {
-	Pool           string            `json:"pool,omitempty" jsonschema:"optional: leave empty and grove places the job from its description; name a pool only for a sealed one (see grove_fleet)"`
+	Pool           string            `json:"pool,omitempty" jsonschema:"optional isolated pool, automatically selected if omitted"`
 	Script         string            `json:"script" jsonschema:"bash script to run with bash -eo pipefail"`
-	Repo           string            `json:"repo,omitempty" jsonschema:"git URL to clone before running the script; omit for a bare shell job"`
+	Repo           string            `json:"repo,omitempty" jsonschema:"GitHub HTTPS URL for a build or agent, omit for a shell job"`
 	Ref            string            `json:"ref,omitempty" jsonschema:"commit SHA, branch, or tag to check out (used with repo)"`
-	Env            map[string]string `json:"env,omitempty" jsonschema:"environment variables to inject into the job"`
+	Env            map[string]string `json:"env,omitempty" jsonschema:"non-secret environment values visible to all build dependencies"`
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty" jsonschema:"job timeout in seconds; 0 uses the server default"`
 	Kind           string            `json:"kind,omitempty" jsonschema:"job kind: shell (default), build, or agent"`
 	Wait           *bool             `json:"wait,omitempty" jsonschema:"poll until the job reaches a terminal state and return its result; default true"`
-	Xcode          bool              `json:"xcode,omitempty" jsonschema:"run in a macOS VM that has Xcode; only on a pool that shares one (fleet.yaml hostXcode)"`
+	Xcode          bool              `json:"xcode,omitempty" jsonschema:"legacy host Xcode request, unavailable offline"`
 	TailLines      int               `json:"tail_lines,omitempty" jsonschema:"trailing log lines to include in the result when wait is true; default 200"`
-	GPU            string            `json:"gpu,omitempty" jsonschema:"run on a GPU: cuda, metal or any; call grove_compute first to see which GPUs exist and how much memory each can use"`
-	GPUMemoryGiB   float64           `json:"gpu_memory_gib,omitempty" jsonschema:"least GPU memory the job needs in GiB (implies gpu any); refused with the largest available when nothing fits"`
-	GPUPrefer      string            `json:"gpu_prefer,omitempty" jsonschema:"when several GPUs fit: fast (default: a dedicated NVIDIA card before Apple unified memory) or big (most memory)"`
+	GPU            string            `json:"gpu,omitempty" jsonschema:"legacy GPU request, unavailable offline"`
+	GPUMemoryGiB   float64           `json:"gpu_memory_gib,omitempty" jsonschema:"unavailable offline"`
+	GPUPrefer      string            `json:"gpu_prefer,omitempty" jsonschema:"unavailable offline"`
 }
 
 type runResult struct {

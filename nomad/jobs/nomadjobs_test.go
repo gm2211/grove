@@ -859,7 +859,7 @@ func TestSandboxTemplate(t *testing.T) {
 				if err != nil {
 					t.Fatalf("parse: %v\n%s", err, hcl)
 				}
-				if *job.ID != "grove-"+kind+"-linux" {
+				if *job.ID != "grove-sealed-v1-"+kind+"-linux" {
 					t.Errorf("job.ID = %q", *job.ID)
 				}
 				if len(job.Constraints) != 1 || job.Constraints[0].LTarget != "${meta.grove_sandbox_host}" || job.Constraints[0].RTarget != "true" {

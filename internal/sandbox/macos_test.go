@@ -138,7 +138,7 @@ exit 7
 	if !strings.Contains(log, "-n -u _grovejob -H /usr/bin/env -i /bin/bash /") || !strings.Contains(log, "/private/var/grove-job/runs/alloc1/grove/run.sh") {
 		t.Errorf("sudo calls:\n%s\nwant run.sh started as _grovejob", log)
 	}
-	if !strings.Contains(log, "-n -u _grovejob /bin/bash -c tar -x -f - -C ") {
+	if !strings.Contains(log, "-n -u _grovejob /bin/bash -c COPYFILE_DISABLE=1 tar -x -f - -C ") {
 		t.Errorf("sudo calls:\n%s\nwant the bundle unpacked as _grovejob", log)
 	}
 
@@ -249,6 +249,9 @@ ln -s /etc/passwd artifacts/link
 	if code := h.runner.Run(context.Background(), req); code != 0 {
 		t.Fatalf("Run = %d; stderr:\n%s", code, h.stderr.String())
 	}
+	if !h.vm.ran("export COPYFILE_DISABLE=1\nexec tar -c") {
+		t.Fatal("artifact tar must disable AppleDouble metadata")
+	}
 	want := map[string]string{"jobs/j1/out.txt": "hello", "jobs/j1/sub/b.json": "{}"}
 	if len(h.uploader.objects) != len(want) {
 		t.Fatalf("uploaded %v, want %v", h.uploader.objects, want)
@@ -298,8 +301,8 @@ func TestRunMacOS_SkipsDrainingVM(t *testing.T) {
 	if _, err := os.Stat(draining.path("private/var/grove-sandbox")); !os.IsNotExist(err) {
 		t.Errorf("the draining VM was touched (%v)", err)
 	}
-	if len(draining.commands) != 1 || h.orchard.wasDeleted("macos-mac0-0") {
-		t.Errorf("draining VM: commands %v, deleted %v; want only the refused create", draining.commands, h.orchard.deleted)
+	if len(draining.commands) != 2 || h.orchard.wasDeleted("macos-mac0-0") {
+		t.Errorf("draining VM: commands %v, deleted %v; want readiness check and refused create", draining.commands, h.orchard.deleted)
 	}
 	if !strings.Contains(h.stderr.String(), "macos-mac0-0 is shutting down; picking another VM") || h.stdout.String() != "ok\n" {
 		t.Errorf("stdout = %q, stderr = %q", h.stdout.String(), h.stderr.String())

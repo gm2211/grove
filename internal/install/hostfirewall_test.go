@@ -501,3 +501,48 @@ func TestHostFirewallSteps_UnresolvableControlPlaneFailsClosed(t *testing.T) {
 		t.Errorf("doctor = %+v, want the unresolved name reported", got)
 	}
 }
+
+func TestOfflineWorkerReadiness(t *testing.T) {
+	opts := testWorkerOptions(t.TempDir())
+	opts.LookPath = lookPathOnly("softnet")
+	opts.GroveBin = filepath.Join(opts.Home, "grove")
+	r := NewFakeRunner()
+	scriptControlPlaneDNS(r)
+	r.Script("/usr/bin/softnet --version", FakeResult{Stdout: "softnet 0.26.0-816f07a\n"})
+	r.Script("stat -L -f %u %p /usr/bin/softnet", FakeResult{Stdout: "0 104755\n"})
+	r.Script("launchctl print system/com.grove.pf-vm", FakeResult{Stdout: "last exit code = 0\n"})
+	check := func(ok bool) {
+		t.Helper()
+		if err := CheckOfflineWorker(context.Background(), r, opts); (err == nil) != ok {
+			t.Fatalf("want readiness %v, got %v", ok, err)
+		}
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(false)
+	write(groveTartShimPath(opts), groveTartShim(opts))
+	check(false)
+	_, installed := hostFirewallPaths(opts)
+	write(installed, hostFirewallPlist(netip.MustParseAddr("192.168.64.1"), testNomad))
+	check(true)
+	write(groveTartShimPath(opts), "old")
+	check(false)
+	write(groveTartShimPath(opts), groveTartShim(opts))
+	opts.LookPath = lookPathOnly("tart")
+	check(false)
+}
+
+func TestSoftnetDirectionalPolicySupport(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "softnet development": false, "softnet 0.21.99": false, "softnet 0.22.0": true, "softnet 0.26.0-816f07a": true} {
+		if supportsOfflinePolicy(value) != want {
+			t.Errorf("wrong version admission for %q", value)
+		}
+	}
+}

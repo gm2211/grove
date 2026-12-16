@@ -76,7 +76,7 @@ func writeVersionPlist(t *testing.T, build string) string {
 // A Mac with Xcode advertises its build as a second --labels beside the configured ones.
 func TestWorkerWrapper_AdvertisesTheXcodeBuild(t *testing.T) {
 	args, _ := xcodeWrapperRun(t, writeVersionPlist(t, "17A400"))
-	for _, want := range []string{"--labels host=test-worker,arch=arm64,rack=2 ", "--labels xcode=17A400 "} {
+	for _, want := range []string{"--labels host=test-worker,arch=arm64,rack=2 ", "--labels xcode=17A400 ", "--labels grove-offline=v1 "} {
 		if !strings.Contains(args, want) {
 			t.Errorf("orchard was started without %q:\n%s", want, args)
 		}
@@ -88,7 +88,7 @@ func TestWorkerWrapper_NoXcodeNoLabel(t *testing.T) {
 	for name, plist := range map[string]string{"missing": "", "odd build": writeVersionPlist(t, "17A 400;x")} {
 		args, _ := xcodeWrapperRun(t, plist)
 		// The GPU label (Apple silicon) is its own --labels and not the subject here.
-		if strings.Contains(args, "xcode") || strings.Count(args, "--labels")-strings.Count(args, "--labels gpu=") != 1 {
+		if strings.Contains(args, "xcode") || strings.Count(args, "--labels")-strings.Count(args, "--labels gpu=")-strings.Count(args, "--labels grove-offline=v1") != 1 {
 			t.Errorf("%s: orchard must get only the configured labels:\n%s", name, args)
 		}
 	}

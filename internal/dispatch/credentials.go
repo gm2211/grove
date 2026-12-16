@@ -107,6 +107,9 @@ func (s *service) UpdateCredentials(ctx context.Context, id string, creds []Cred
 	if !ok {
 		return ErrNotFound
 	}
+	if !s.opts.allowLegacyShared || rec.Request.Kind == KindBuild || s.pools[runPool(rec)].Isolated {
+		return fmt.Errorf("dispatch: builds and isolated jobs cannot update broker credentials")
+	}
 	job, err := s.reconcile(ctx, rec)
 	if err != nil {
 		return err
@@ -156,6 +159,9 @@ func (s *service) UpdateCredentials(ctx context.Context, id string, creds []Cred
 }
 
 func (s *service) BrokerEntries(ctx context.Context, worker string) ([]broker.Entry, error) {
+	if !s.opts.allowLegacyShared {
+		return nil, nil
+	}
 	now := time.Now()
 	var out []broker.Entry
 	for _, id := range s.creds.Jobs() {

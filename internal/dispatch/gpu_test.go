@@ -16,7 +16,7 @@ func gpuService(offers []compute.Offer, err error, pools ...PoolConfig) *service
 }
 
 var (
-	gpuMacos  = PoolConfig{Name: "macos", OS: "darwin"}
+	gpuMacos  = PoolConfig{Name: "macos", OS: "darwin", Isolated: true}
 	gpuLinux  = PoolConfig{Name: "linux", OS: "linux"}
 	gpuMetal  = PoolConfig{Name: "metal", OS: "darwin", GPU: compute.BackendMetal}
 	gpuMetal2 = PoolConfig{Name: "metalsmall", OS: "darwin", GPU: compute.BackendMetal}
@@ -50,7 +50,7 @@ func TestPlaceGPU(t *testing.T) {
 		{"too big says the largest", compute.Request{MinMemoryGiB: 100}, "", "largest GPU is 72 GiB (m5 in pool metal)"},
 		{"no cuda anywhere", compute.Request{Backend: "cuda"}, "", "no GPU pool can run this job"},
 	} {
-		got, err := gpuService(offers, nil, pools...).placePool(ctx, JobRequest{GPU: &tc.req})
+		got, err := gpuService(offers, nil, pools...).placeGPU(ctx, JobRequest{GPU: &tc.req})
 		if tc.err != "" {
 			if err == nil || !strings.Contains(err.Error(), tc.err) {
 				t.Errorf("%s: got %q, %v; want error %q", tc.name, got, err, tc.err)
@@ -64,16 +64,16 @@ func TestPlaceGPU(t *testing.T) {
 	// An offline m5 loses to an available air for a job both fit.
 	off := m5Offer
 	off.Online = false
-	if got, _ := gpuService([]compute.Offer{off, airOffer}, nil, pools...).placePool(ctx, JobRequest{GPU: &compute.Request{}}); got != "metalsmall" {
+	if got, _ := gpuService([]compute.Offer{off, airOffer}, nil, pools...).placeGPU(ctx, JobRequest{GPU: &compute.Request{}}); got != "metalsmall" {
 		t.Errorf("offline first: got %q", got)
 	}
 	// The catalog failing is an error, never a guess.
-	if _, err := gpuService(nil, errors.New("orchard down"), pools...).placePool(ctx, JobRequest{GPU: &compute.Request{}}); err == nil || !strings.Contains(err.Error(), "orchard down") {
+	if _, err := gpuService(nil, errors.New("orchard down"), pools...).placeGPU(ctx, JobRequest{GPU: &compute.Request{}}); err == nil || !strings.Contains(err.Error(), "orchard down") {
 		t.Errorf("catalog error: %v", err)
 	}
 	// No catalog: first GPU pool of the backend by name.
 	s := placementService(pools...)
-	if got, err := s.placePool(ctx, JobRequest{GPU: &compute.Request{Backend: "metal"}}); err != nil || got != "metal" {
+	if got, err := s.placeGPU(ctx, JobRequest{GPU: &compute.Request{Backend: "metal"}}); err != nil || got != "metal" {
 		t.Errorf("no catalog: %q %v", got, err)
 	}
 }

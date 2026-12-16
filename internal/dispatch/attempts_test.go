@@ -23,7 +23,7 @@ func TestSubmit_RetryLostMeta(t *testing.T) {
 		{"shared pool", false, JobRequest{Kind: KindShell}, ""},
 	} {
 		nc := &fakeNomad{}
-		svc := newTestServiceWithOpts(t, nc, Options{Pools: []PoolConfig{{Name: "linux", Isolated: tc.isolated}}})
+		svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: []PoolConfig{{Name: "linux", Isolated: tc.isolated}}})
 		tc.req.Pool, tc.req.Script = "linux", "true"
 		if _, _, err := svc.Submit(context.Background(), tc.req); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
@@ -38,7 +38,7 @@ func TestSubmit_RetryLostMeta(t *testing.T) {
 func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	dir := t.TempDir()
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{AttemptsDir: dir, Pools: []PoolConfig{{Name: "linux", Isolated: true}}})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, AttemptsDir: dir, Pools: []PoolConfig{{Name: "linux", Isolated: true}}})
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
 		t.Fatal(err)

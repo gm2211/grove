@@ -59,7 +59,7 @@ func TestExpireArtifacts(t *testing.T) {
 		"jobs/ok-late-upload/a":   now.Add(-1 * time.Minute),
 		"elsewhere/not-a-job.txt": now.Add(-48 * time.Hour),
 	}}
-	svc, err := New(&fakeNomad{}, Options{
+	svc, err := New(&fakeNomad{}, Options{allowLegacyShared: true,
 		StorePath:         filepath.Join(t.TempDir(), "jobs.json"),
 		Artifacts:         store,
 		ArtifactRetention: config.ArtifactRetention{}, // defaults: 15m success, 1h failure
@@ -114,7 +114,7 @@ func TestExpireArtifactsCustomRetention(t *testing.T) {
 	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
 	finished := now.Add(-20 * time.Minute)
 	store := &storeFake{objects: map[string]time.Time{"jobs/j/a": finished}}
-	svc, err := New(&fakeNomad{}, Options{
+	svc, err := New(&fakeNomad{}, Options{allowLegacyShared: true,
 		StorePath:         filepath.Join(t.TempDir(), "jobs.json"),
 		Artifacts:         store,
 		ArtifactRetention: config.ArtifactRetention{Success: time.Hour},
@@ -133,7 +133,7 @@ func TestExpireArtifactsCustomRetention(t *testing.T) {
 }
 
 func TestExpireArtifactsWithoutDeleterIsNoop(t *testing.T) {
-	svc, err := New(&fakeNomad{}, Options{
+	svc, err := New(&fakeNomad{}, Options{allowLegacyShared: true,
 		StorePath: filepath.Join(t.TempDir(), "jobs.json"),
 		Artifacts: &fakeArtifacts{},
 	})
@@ -170,7 +170,7 @@ func TestExpireArtifactsAgainstFSStore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	svc, err := New(&fakeNomad{}, Options{
+	svc, err := New(&fakeNomad{}, Options{allowLegacyShared: true,
 		StorePath: filepath.Join(t.TempDir(), "jobs.json"),
 		Artifacts: fsStore,
 	})

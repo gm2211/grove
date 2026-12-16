@@ -13,7 +13,7 @@ import (
 
 func fallbackService(t *testing.T, nc *fakeNomad) *service {
 	t.Helper()
-	svc := newTestServiceWithOpts(t, nc, Options{
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
 		Pools: []PoolConfig{
 			{Name: "linux", Fallback: "macos"},
 			{Name: "macos"},
@@ -34,12 +34,12 @@ func noLinuxNodes() []nomad.Evaluation {
 func TestFallback_NoLinuxNodes_MovesToMacOS(t *testing.T) {
 	nc := fakeWithReadyPools()
 	svc := fallbackService(t, nc)
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/argos", Ref: "abc", Script: "bash scripts/lint-all.sh", Env: map[string]string{"CI": "1"}})
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/argos", Ref: "abc", Script: "bash scripts/lint-all.sh", Env: map[string]string{"CI": "1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	original := nc.dispatchCalls[0]
-	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-build-linux/dispatch-1": noLinuxNodes()}
+	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-agent-linux/dispatch-1": noLinuxNodes()}
 
 	got, err := svc.Get(context.Background(), job.ID)
 	if err != nil {
@@ -48,17 +48,17 @@ func TestFallback_NoLinuxNodes_MovesToMacOS(t *testing.T) {
 	if got.Fallback == nil || got.Fallback.From != "linux" || got.Fallback.To != "macos" || got.Status != StatusPending {
 		t.Fatalf("want a pending job moved linux -> macos, got status=%s fallback=%+v", got.Status, got.Fallback)
 	}
-	if len(nc.dispatchCalls) != 2 || nc.dispatchCalls[1].jobName != "grove-build-macos" {
-		t.Fatalf("dispatch calls = %+v, want a second one to grove-build-macos", nc.dispatchCalls)
+	if len(nc.dispatchCalls) != 2 || nc.dispatchCalls[1].jobName != "grove-agent-macos" {
+		t.Fatalf("dispatch calls = %+v, want a second one to grove-agent-macos", nc.dispatchCalls)
 	}
 	moved := nc.dispatchCalls[1]
 	if fmt.Sprint(moved.meta) != fmt.Sprint(original.meta) || !bytes.Equal(moved.payload, original.payload) {
 		t.Errorf("the macOS dispatch must carry the original meta and payload unchanged")
 	}
-	if len(nc.stopCalls) != 1 || nc.stopCalls[0].jobID != "grove-build-linux/dispatch-1" || !nc.stopCalls[0].purge {
+	if len(nc.stopCalls) != 1 || nc.stopCalls[0].jobID != "grove-agent-linux/dispatch-1" || !nc.stopCalls[0].purge {
 		t.Errorf("stop calls = %+v, want the Linux copy stopped and purged", nc.stopCalls)
 	}
-	if rec, _ := svc.store.get(job.ID); rec.NomadJobID != "grove-build-macos/dispatch-1" {
+	if rec, _ := svc.store.get(job.ID); rec.NomadJobID != "grove-agent-macos/dispatch-1" {
 		t.Errorf("record still tracks %s, want the macOS job", rec.NomadJobID)
 	}
 
@@ -115,7 +115,7 @@ func TestFallback_PinPoolStays(t *testing.T) {
 func TestFallback_StopsAfterRepeatedFailuresThere(t *testing.T) {
 	nc := fakeWithReadyPools()
 	svc := fallbackService(t, nc)
-	req := JobRequest{Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/argos", Script: "apt-get install -y foo"}
+	req := JobRequest{Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/argos", Script: "apt-get install -y foo"}
 	now := time.Now().UTC()
 	for i := 0; i < fallbackStrikes; i++ {
 		finished := now.Add(-time.Duration(i+1) * time.Hour)
@@ -130,7 +130,7 @@ func TestFallback_StopsAfterRepeatedFailuresThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-build-linux/dispatch-1": noLinuxNodes()}
+	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-agent-linux/dispatch-1": noLinuxNodes()}
 	got, err := svc.Get(context.Background(), job.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -176,11 +176,11 @@ func TestFallback_SkipsAPoolWithNoReadyNode(t *testing.T) {
 				nc.nodes = []nomad.Node{*macos}
 			}
 			svc := fallbackService(t, nc)
-			job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/argos", Ref: "abc", Script: "true"})
+			job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/argos", Ref: "abc", Script: "true"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-build-linux/dispatch-1": noLinuxNodes()}
+			nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-agent-linux/dispatch-1": noLinuxNodes()}
 			got, err := svc.Get(context.Background(), job.ID)
 			if err != nil {
 				t.Fatal(err)
@@ -199,7 +199,7 @@ func TestFallback_SkipsAPoolWithNoReadyNode(t *testing.T) {
 // its own pool (an elastic pool scales up for it), and fails saying why when none can come.
 func TestFallback_NeverAcrossOperatingSystems(t *testing.T) {
 	nc := fakeWithReadyPools()
-	svc := newTestServiceWithOpts(t, nc, Options{
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
 		Pools: []PoolConfig{
 			{Name: "linux", OS: "linux", Fallback: "macos"},
 			{Name: "macos", OS: "darwin"},

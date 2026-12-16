@@ -29,7 +29,7 @@ func busyEvals() []nomad.Evaluation {
 func waitSetup(t *testing.T, w PoolHealth) (*fakeNomad, Service, Job) {
 	t.Helper()
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{PoolHealth: w, UnplaceableGrace: time.Millisecond, PendingTimeout: time.Millisecond})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PoolHealth: w, UnplaceableGrace: time.Millisecond, PendingTimeout: time.Millisecond})
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "macos", Script: "true"})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestSnooze_PastSnoozeDoesNotMoveClockBack(t *testing.T) {
 	until := time.Now().Add(-10 * time.Millisecond) // already over, but later than SubmittedAt
 	w := fakeWaiter{reason: "waiting for a free macos worker (x snoozed until 15:04)", until: until}
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{PoolHealth: w, PendingTimeout: time.Hour})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PoolHealth: w, PendingTimeout: time.Hour})
 	job, _, _ := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "macos", Script: "true"})
 	// SubmittedAt is after `until` here, so PendingSince must not move the clock backwards.
 	got, _ := svc.Get(context.Background(), job.ID)

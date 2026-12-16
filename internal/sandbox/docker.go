@@ -21,9 +21,8 @@ func (dockerBackend) paths() jobPaths { return containerPaths }
 
 func (dockerBackend) place() string { return "its container" }
 
-// create makes the job's container without starting it, pulling the image if the VM lacks it.
-func (dockerBackend) create(ctx context.Context, j *job) int {
-	args := []string{"docker", "create", "--init", "--name", j.name,
+func dockerCreateArgs(j *job) []string {
+	args := []string{"docker", "create", "--init", "--pull", "never", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--name", j.name,
 		"--label", "grove.alloc=" + j.req.AllocID,
 		"--label", "grove.pool=" + j.req.Pool,
 		"--label", "grove.kind=" + j.req.Kind,
@@ -35,10 +34,15 @@ func (dockerBackend) create(ctx context.Context, j *job) int {
 	if j.req.Memory > 0 {
 		args = append(args, "--memory", strconv.Itoa(j.req.Memory)+"m")
 	}
-	args = append(args, j.req.Image, "/grove/run.sh")
+	return append(args, j.req.Image, "/grove/run.sh")
+}
+
+// create claims the disposable VM and creates an offline container from its preloaded image.
+func (dockerBackend) create(ctx context.Context, j *job) int {
+	args := dockerCreateArgs(j)
 
 	// A VM whose shutdown script has started (fleet's sealed shutdown script) takes no new job.
-	cmd := fmt.Sprintf("if [ -e %s ]; then exit %d; fi; %s", drainingMarker, drainingExit, shellJoin(args))
+	cmd := fmt.Sprintf("if [ -e %s ]; then exit %d; fi; %s", drainingMarker, drainingExit, asRoot(claimScript(linuxSpentMarker, drainingMarker))+" && "+shellJoin(args))
 	var errBuf bytes.Buffer
 	code, err := j.exec(ctx, createTimeout, cmd, nil, nil, io.MultiWriter(j.r.stderr(), &errBuf))
 	if err != nil {
@@ -46,6 +50,10 @@ func (dockerBackend) create(ctx context.Context, j *job) int {
 		return ExitLost
 	}
 	if code == drainingExit {
+		return exitDraining
+	}
+	if code == macUsedExit {
+		deleteVM(j)
 		return exitDraining
 	}
 	if code != 0 {
@@ -91,11 +99,12 @@ func (dockerBackend) noArtifacts(stderr string) bool {
 	return strings.Contains(stderr, "Could not find the file")
 }
 
-// remove deletes the container and everything in it.
+// remove deletes the container and its disposable VM. The durable claim is never removed.
 func (dockerBackend) remove(j *job) {
 	if _, err := j.exec(context.Background(), commandTimeout, shellJoin([]string{"docker", "rm", "--force", j.name}), nil, nil, nil); err != nil {
 		j.r.say("could not remove the job's container from %s: %v", j.vm, err)
 	}
+	deleteVM(j)
 }
 
 // dockerLogs follows `docker logs --timestamps`, resuming with --since (see logStream).

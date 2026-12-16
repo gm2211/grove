@@ -6,17 +6,37 @@ Nomad jobs it gets mapped onto (`nomad/jobs/*.nomad.hcl`). Read this if you're i
 writing a script
 meant to run as a grove job (CI builds, agent sessions, `grove exec`).
 
+## Current production contract
+
+`grove serve` requires isolation for **every** kind. Jobs run offline in
+isolated non-GPU pools, one attempt per disposable Linux or macOS VM. Explicitly naming a shared
+pool does not opt out. Omitted pools consider compatible isolated pools only; retries cannot
+fall back to shared execution or old shared Nomad templates.
+
+Requests for broker credentials, named secrets, GPUs, custom job environments/toolchains or
+host Xcode sharing are refused. Required tools, dependencies and the Linux runner image must be
+preloaded in the VM image. Agent jobs cannot call hosted APIs from the guest.
+
+The guest policy is the exact Softnet block list `out @host`, `out 0.0.0.0/0`, with no allow
+rules, plus admission checks on the VM's host-integration settings. Linux containers also use
+`--network none` and `--pull never`. There is no internet, host, LAN, tailnet or control-plane
+access from a job. Orchard carries source, scripts, logs and artifacts from outside the guest.
+
+See [OFFLINE.md](OFFLINE.md) for rollout and verification. Offline tests and these requirements
+do not prove the state of a deployed worker. Sections marked **legacy** retain details for old
+records and templates; they do not enable those execution paths on the current server.
+
 ## The three kinds
 
 | `JobRequest.Kind` | Nomad job | Clones `repo@ref`? | Uploads artifacts? | Notes |
 |---|---|:---:|:---:|---|
-| `build` | `grove-build-<pool>` | yes | `./artifacts/**` (see below) | CI-style: run a script, keep what it produced. A shared pool's VM can't write to the control plane's artifact store, so once the job ends the control plane reads the regular files under the checkout's `./artifacts` out of the allocation's directory through Nomad (at most 2000 files, 512 MiB; symlinks skipped). |
-| `agent` | `grove-agent-<pool>` | yes | `./artifacts/**`, as `build` | Long-running Claude Code / Codex session; `kill_timeout = "10m"` so a cancel lets it shut down cleanly instead of SIGKILL. |
-| `shell` | `grove-shell-<pool>` | no | no | Arbitrary command against whatever's already on disk — what `grove exec` and the MCP `grove_run` tool use. |
+| `build` | `grove-sealed-v1-build-<pool>` | yes | `./artifacts/**` | Offline script against a checkout. |
+| `agent` | `grove-sealed-v1-agent-<pool>` | yes | no | Offline agent/tool work; no hosted API access. |
+| `shell` | `grove-sealed-v1-shell-<pool>` | no | no | Offline command in a disposable VM. |
 
-`<pool>` is whatever `Pool` values exist in `fleet.yaml` (`linux`, `macos`, and any future pool);
-the server registers one job per (kind, pool) pair at startup by rendering
-`nomad/jobs/*.nomad.hcl` (see `nomad/jobs/README.md`).
+The server renders `nomad/jobs/sandbox.nomad.hcl` for each eligible kind/pool. These versioned
+IDs are distinct from `grove-<kind>-<pool>` shared templates that may remain in an old Nomad
+installation. Production registration excludes shared pools. The dispatch service also rejects shared and unknown pools by default.
 
 ## `JobRequest.timeout` wire format
 
@@ -39,6 +59,10 @@ and killed the job instantly (exit 124). Nobody should have to know grove's wire
 nanoseconds — now it can't, because it doesn't.
 
 ## `JobRequest` → dispatch meta
+
+Current jobs use the sandbox template and the restricted request fields above. The mappings
+below also document legacy shared templates; image/toolchain overrides and named-secret or
+broker-credential payloads are not accepted by the production server.
 
 `Service.Submit` should map a `JobRequest` onto `nomad job dispatch` roughly as:
 
@@ -81,7 +105,7 @@ next job with no re-registration. A name that is also an `env` key, a name given
 that isn't a shell variable name is a 400. The values exist only in that dispatch: the stored job
 and every `Job` the API returns keep the names, never the values.
 
-### The dispatch payload
+### The dispatch payload (including legacy formats)
 
 Dispatch meta is in the environment of **every** task of a job (on macOS that includes the root
 `source`, `prepare` and `cleanup` tasks), so nothing secret travels there. The payload reaches
@@ -101,7 +125,7 @@ newlines and quotes included. Version 2 is sent only when a job names a secret; 
 dispatched exactly as before version 2 existed. A shell script may not start with
 `grove-payload/` (400).
 
-Where a named secret goes after that:
+**Legacy named-secret delivery** (current submissions refuse named secrets):
 
 - **build, agent (shared pools).** Only the `source` prestart task receives the payload. It keeps
   the secrets line in a shell variable (never exported, so git and the toolchain installer don't
@@ -114,8 +138,8 @@ Where a named secret goes after that:
   from the frame and runs the script from a copy without it (a temp file; `$0` is that copy), then
   removes the payload file. A frame it can't read ends the job with exit 1. The macOS `prepare`
   and `cleanup` tasks never see the payload.
-- **sealed pools.** `grove sandbox run` on the control plane reads the payload and deletes the
-  file. The secrets join the job's environment in its memory and enter the sealed VM only inside
+- **legacy sealed pools.** Before offline-only admission, `grove sandbox run` read and deleted
+  the payload file. Named secrets entered the sealed VM only inside
   the bundle streamed over Orchard exec (`env.sh`), never argv, a log or a file on the control
   plane.
 - A named secret called `GH_TOKEN` or `GIT_TOKEN` still serves the clone when no token is armed,
@@ -133,7 +157,9 @@ Limits and caveats:
 - On a shared macOS pool, jobs running at the same time share one user (see "Jobs sharing a macOS
   VM"); the secrets file is no better protected from them than the job's environment is.
 
-**Upgrading.** `grove serve` registers the templates it dispatches to, so the two change together:
+**Legacy payload-v2 migration (not the offline rollout).** Current worker/image upgrades are
+required as described in [OFFLINE.md](OFFLINE.md). The older migration below changed only payload
+encoding: `grove serve` registers the templates it dispatches to, so the two change together:
 upgrade the control plane and restart `grove serve`; workers need nothing. A job dispatched before
 the upgrade runs from the job spec it was dispatched with and still reads its secrets from
 `env_json`. If such a job is redispatched afterwards (an eviction, a fallback), its named secrets
@@ -144,6 +170,11 @@ its first line (exit 127) without running anything.
 
 `env` values go to Nomad with the dispatch and nowhere else: the stored job, and every `Job` the
 API returns, keeps each key with the value `[redacted]`.
+
+### Legacy broker credentials
+
+Production admission rejects this field, disables credential updates and serves no job broker
+entries. The following describes older shared submissions.
 
 `req.Credentials` are real tokens the submitter hands grove for this one job, which the job never
 sees (see docs/OPERATIONS.md "The credential broker"):
@@ -186,19 +217,11 @@ operator; 404 for an unknown job, 409 once it has ended):
 
 ## Where a job runs
 
-A job describes what it needs (kind, repo, script, toolchain or image, size) and names no pool:
-`"pool"` is optional, and `Submit` places the job (`internal/dispatch/placement.go`). The job's
-record then carries the pool chosen, and everything else behaves as if the caller had named it.
-
-- A shared macOS pool comes first. A macOS guest runs what a Linux one does once the job names its
-  toolchain, and it is the only one that runs Apple work.
-- A shared Linux pool takes a job whose environment is an image with no toolchain (macOS runs no
-  containers), when its `environments.allow` permits the image; and any job when the fleet has no
-  macOS pool that can run it.
-- A pool whose per-job size is smaller than the job's `resources` is skipped. Ties break by name.
-- A sealed pool is never chosen: it is a decision about how far the job is trusted, so it is the
-  one case where a caller names the pool.
-- When no pool can run the job, the submit fails with a 400 saying why for each pool.
+`pool` is optional. `Submit` chooses only compatible isolated non-GPU pools, preferring macOS
+and then sorting by name within an OS. Resource limits still apply. No compatible pool means
+an admission error; shared capacity is never an automatic fallback. A caller may name an
+isolated pool to require its OS. Production also refuses an explicitly named shared or unknown
+pool, for every kind. The stored job records the selected pool.
 
 ## A job runs on its pool's OS, or not at all
 
@@ -214,39 +237,20 @@ would fail there anyway.
 - **It fails loudly when no VM can come.** When no Mac can host the pool (none online, unpaused,
   matching its `workerSelector` and able to get its image), every one is paused, enrolment fails or
   its VMs boot-loop, the job fails after 3 minutes with `failureReason` saying which.
-- **Falling back within the same OS.** fleet.yaml `fallback: <pool>` moves a job its pool can't
-  place to another shared pool of the same OS, 20 seconds after submit when Nomad reports no node
-  of the pool, or after 3 minutes unplaced when they are all busy. grove reads the job's meta and
-  payload back from Nomad, dispatches them to the other pool, then stops and purges the first
-  copy; `job.fallback` says `{from, to, at, reason}`. Nothing falls back by default. A `fallback`
-  naming a pool of the other OS (an earlier grove moved Linux jobs to `macos` by default) is
-  ignored, with a warning. `"pinPool": true` keeps a job in its pool; a job with `resources` never
-  moves to a pool whose per-job size is smaller; sealed (`network: isolated`) pools never fall back
-  or take fallback jobs. When the last 3 fallback runs of a kind, pool and repo all failed, that
-  group stops falling back for 7 days and waits for its own pool, with `pendingReason` saying why.
+- **No isolation downgrade.** Production placement, fallback and redispatch reject shared or
+  unknown pools. Old shared jobs cannot be retried onto a shared template, including a Nomad
+  replacement after loss. Any supported move must preserve the OS, isolation and job capabilities.
+  `pinPool` keeps the job in its selected pool. Legacy shared fallback behavior is not available
+  to current submissions.
 
-## Jobs that need a GPU
+## GPUs and host Xcode
 
-`JobRequest.gpu: {backend: cuda|metal|any, minMemoryGiB, prefer: fast|big}` asks for a GPU. Leave
-`pool` empty: grove places the job in the GPU pool whose worker ranks first, or answers 400 naming
-the largest GPU there is. A job without `gpu` is never placed in a GPU pool. `GET /compute` and
-`grove compute` list what exists. See [GPU.md](GPU.md).
+Production submissions cannot request a GPU or run in a GPU pool. `GET /compute` and
+`grove compute` remain inventory views; automatic GPU placement is not available.
 
-## Jobs that need Xcode
-
-A `macos` pool with `hostXcode` in fleet.yaml (docs/IMAGES.md "Optional host Xcode sharing") shares
-each Mac's own Xcode with that Mac's VMs; a Mac without one still runs the pool's VMs. A job that
-needs Xcode sets `"xcode": true` on its `JobRequest` (`grove dispatch --xcode`, MCP `grove_run`'s
-`xcode`):
-
-- It is dispatched to the pool's Xcode variant of its kind, `grove-<kind>-macos-xcode`, which
-  constrains on the Nomad client meta `xcode = "true"` that VMs with the shared Xcode write (Nomad
-  fixes a parameterized job's constraints at registration, so the request picks a job rather than a
-  dispatch-time constraint). Other jobs of the pool run on any of its VMs.
-- With no pool named, the job is placed on a shared macOS pool that shares Xcode.
-- Submit refuses it with a 400 on a Linux pool, a sealed pool, or a macOS pool with no `hostXcode`.
-- It stays in its pool like `pinPool` and waits for a VM with Xcode if none is up. There is no
-  request for one particular build; the node's `xcode_build` meta names it.
+`hostXcode` sharing and `JobRequest.xcode` are refused for isolated jobs. A macOS VM image may
+contain its own offline toolchain; it cannot mount the host's Xcode. Retained [GPU.md](GPU.md)
+and shared-Xcode examples describe legacy execution, not a production opt-out.
 
 ## Per-job resource sizing
 
@@ -307,6 +311,11 @@ boot) — every `--follow` invocation would race the scheduler and usually lose.
 
 ## Private repositories
 
+Current source retrieval accepts only canonical `https://github.com/<owner>/<repo>[.git]`
+URLs. It runs on the control plane, pins a validated public destination for the connection and
+refuses redirects. The clone token is never copied into the guest. Private-source authorization
+remains required; broker-based sourcing descriptions below are legacy shared-pool behavior.
+
 A `build`/`agent` job clones `repo@ref` with whatever credentials the allocation has, which by
 default is none: **public repositories only**. Cloning a private one requires an operator to arm a
 GitHub credential on the control plane first. It is off on a fresh install, there is no
@@ -366,7 +375,7 @@ Where the token does and doesn't go:
 - It goes into that one job's Nomad **dispatch payload**, and into the control plane's own
   `github.json` (mode 0600, beside `devices.json`). Never `env_json` or any dispatch meta: Nomad
   exports those to every task, including the one running the caller's script.
-- Inside the allocation only the `source` prestart task gets the payload. It closes its own task
+- **Legacy shared allocation:** only the `source` prestart task gets the payload. It closes its own task
   directory (0700), hands the token to git through its environment and an inline credential
   helper (never argv, never a config file, never the checkout's `.git/config`), and deletes the
   payload before `main` starts. The helper is set only for the repo URL's own host
@@ -390,6 +399,9 @@ With no TTL it stays armed until `grove github disable`.
 
 ## What runs inside the allocation
 
+**Legacy shared-template reference.** Current allocations run the sandbox driver on the control
+plane; see “Sealed pools” below. No production job executes through these shared templates.
+
 1. Nomad places the allocation on a node whose `meta.pool` (set in the image's `grove-meta.hcl`,
    see docs/IMAGES.md) matches the job's constraint.
 2. shell: the dispatch payload (`req.Script`, framed when the job names secrets) is written to
@@ -412,6 +424,9 @@ With no TTL it stays armed until `grove github disable`.
    next section). It always exits 0; the job's exit code is still `main`'s.
 
 ### Jobs sharing a macOS VM
+
+**Legacy only.** Current Linux and macOS job VMs both have one slot and are deleted after
+each attempt. They are never shared between jobs.
 
 A shared macOS pool has no containers: every job of every kind (shell included) runs as a plain
 process of the one unprivileged user `_grovejob`, never root, in a VM that is reused until its
@@ -464,19 +479,21 @@ first new job's sweep would kill its processes.
 
 ### Sealed pools: the job runs from the control plane
 
-A pool with `network: isolated` registers every kind from `nomad/jobs/sandbox.nomad.hcl` instead.
+Every production job runs through `nomad/jobs/sandbox.nomad.hcl`, under the distinct
+`grove-sealed-v1-<kind>-<pool>` ID, for a pool with `network: isolated`.
 Its VMs run no Nomad client (they can't reach home), so the allocation is a single raw_exec task
 `main` on the control plane's own Nomad client (constraint `${meta.grove_sandbox_host} = "true"`),
 running `grove sandbox run` (`internal/sandbox`). The meta and payload contract above is
 unchanged; what differs is where each step happens:
 
 - the payload (with any clone token) is read and deleted by `grove sandbox run`, which fetches the
-  repository on the control plane with the same rules and exit codes as the `source` task, but
-  with `--no-checkout`: no file of the repository is written there;
-- that `.git`, `script.sh`, an `env.sh` built from `env_json` and the payload's named secrets
+  repository on the control plane using canonical GitHub URLs, a validated public address pinned
+  for the connection and no redirects. `--no-checkout` keeps repository working-tree files from
+  being written there; the token is excluded from the bundle sent to the guest;
+- that `.git`, `script.sh`, an `env.sh` built from non-secret `env_json`
   (minus `GH_TOKEN`/`GIT_TOKEN`) and a
-  `run.sh` wrapper are copied into a fresh container (`docker create --init`, the pool's runner
-  image, `--cpus`/`--memory` from the pool's job sizing) in one of the pool's sealed VMs, through
+  `run.sh` wrapper are copied into a fresh container (`docker create --init --network none
+  --pull never`, the preloaded pool runner image, `--cpus`/`--memory` from the pool's job sizing) in one of the pool's sealed VMs, through
   Orchard exec; the container checks out `ref` in `/workspace` (exit 1 if it can't), then runs
   `script.sh` there under `timeout $T`;
 - its stdout and stderr stream into the task's own (`docker logs --follow --timestamps`, resumed
@@ -488,6 +505,9 @@ unchanged; what differs is where each step happens:
   `<artifact_prefix>/` in its artifact store, a directory on its own disk (`artifacts.dir` in
   `config.yaml`, default `~/.local/state/grove/artifacts`; files 0600, written by atomic rename).
   Only regular files are taken, at paths that stay inside `artifacts/`; at most 2 GiB per job.
+
+Both Linux and macOS VMs have exactly one slot and are deleted after the attempt, including
+failure and cancellation. A VM marked as previously used is discarded instead of reused.
 
 A sealed **macOS** pool (`--os darwin`) has no container runtime, so the same steps run as plain
 processes, through `sudo` over the same Orchard exec:
@@ -554,6 +574,9 @@ from `queuedUntil`. A shared-pool job moved off a snoozed worker by `--now` list
 `evictions` (`worker`, `at`, `reason`).
 
 ### When a shared pool's VM or Mac goes away: reruns and poison pills
+
+**Legacy record handling.** Shared submissions are disabled in production. On a strict server,
+a lost shared job and its replacement are stopped rather than allowed to run another attempt.
 
 Macs come and go: a laptop sleeps, a Mac reboots or is unplugged, a worker leaves the fleet. A
 shared pool's job on such a Mac is rerun on the pool's other VMs by the same rules as a sealed
@@ -669,6 +692,10 @@ otherwise).
    contained inside the job template and invisible to callers.
 
 ## Job environments
+
+**Legacy capability reference.** Current offline submissions reject `JobRequest.environment`,
+including custom images and native toolchain requests. Bake the required runtime into the
+VM image. The validators and tests below are retained for older records and templates.
 
 A `build` job can name the image its script runs in, so a project brings its own toolchain
 instead of the pool's `grove-runner`:

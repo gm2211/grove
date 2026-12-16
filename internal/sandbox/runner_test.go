@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/artifacts"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/orchard"
 )
 
 func sealedVM(name string) orchard.VM {
-	return orchard.VM{Name: name, Status: "running", Softnet: true, SoftnetBlock: []string{"out @host"}}
+	return orchard.VM{Name: name, UID: "uid-" + name, Labels: map[string]string{fleet.WorkerLabelOffline: fleet.WorkerOfflineVersion}, Headless: true, NoAudio: true, NoClipboard: true, Status: "running", Softnet: true, SoftnetBlock: []string{"out @host", "out 0.0.0.0/0"}}
 }
 
 type harness struct {
@@ -117,12 +118,12 @@ func TestRun_ShellJobInSealedVM(t *testing.T) {
 			create = c
 		}
 	}
-	for _, want := range []string{"--init", "--name grove-alloc1", "--cpus 0.50", "--memory 512m", "--label grove.pool=linux", "ghcr.io/gm2211/grove-runner:latest /grove/run.sh"} {
+	for _, want := range []string{"--init", "--pull never", "--network none", "--cap-drop ALL", "--security-opt no-new-privileges", "--name grove-alloc1", "--cpus 0.50", "--memory 512m", "--label grove.pool=linux", "ghcr.io/gm2211/grove-runner:latest /grove/run.sh"} {
 		if !strings.Contains(create, want) {
 			t.Errorf("docker create = %q, missing %q", create, want)
 		}
 	}
-	if !strings.HasPrefix(create, "if [ -e /run/grove-draining ]; then exit 75; fi; docker create ") {
+	if !strings.HasPrefix(create, "if [ -e /run/grove-draining ]; then exit 75; fi; ") {
 		t.Errorf("docker create = %q, want it refused by a draining VM", create)
 	}
 	if strings.Contains(create, "docker.sock") {

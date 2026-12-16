@@ -55,8 +55,8 @@ type Options struct {
 	RegistryToken string
 
 	// Softnet adds Softnet to a worker's plan: the VM network filter fleet.yaml pools with
-	// network: isolated run on, plus the one-time step that lets it become root. Off by default,
-	// so a Mac that never runs an isolated pool doesn't get a root-capable binary.
+	// network: isolated run on, plus the one-time step that lets it become root. The CLI enables it
+	// for worker setup. Workers without it cannot advertise offline capacity.
 	Softnet bool
 
 	// Rootless installs the worker with no root at all: per-user LaunchAgents instead of

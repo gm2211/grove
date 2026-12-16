@@ -137,6 +137,10 @@ build {
   }
   provisioner "shell" {
     inline = [
+      "set -eu",
+      # Keep RPC in the login user's agent. The root daemon only resizes the disk.
+      "/opt/homebrew/bin/tart-guest-agent --help | grep -q -- --run-rpc",
+      "rm -f /Users/admin/Library/LaunchAgents/org.cirruslabs.tart-guest-agent.plist",
       "sudo install -o root -g wheel -m 0644 /tmp/tart-guest-daemon.plist /Library/LaunchDaemons/org.cirruslabs.tart-guest-daemon.plist",
       "sudo install -o root -g wheel -m 0644 /tmp/tart-guest-agent.plist /Library/LaunchAgents/org.cirruslabs.tart-guest-agent.plist",
       "rm /tmp/tart-guest-daemon.plist /tmp/tart-guest-agent.plist",

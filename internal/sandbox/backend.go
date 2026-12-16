@@ -1,8 +1,13 @@
 package sandbox
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -58,4 +63,186 @@ type jobLogs interface {
 	reset()
 	// flush writes out a final line that had no newline, once the job is over.
 	flush()
+}
+
+// These root-owned claims live on persistent guest storage, outside job directories.
+// mkdir is atomic across runners; sync must succeed before any workload is prepared.
+const linuxSpentMarker = "/var/lib/grove-sandbox-spent"
+const macSpentMarker = "/private/var/grove-sandbox-spent"
+
+func claimScript(marker, draining string) string {
+	return fmt.Sprintf(`set -e
+umask 077
+if ! mkdir -m 0700 %s; then
+  if [ -e %s ]; then touch %s; exit %d; fi
+  exit 1
+fi
+sync`, marker, marker, draining, macUsedExit)
+}
+
+// readiness uses trusted system binaries and reads the effective guest policy before
+// any user payload is copied. It never loads rules or enables guest services.
+func (j *job) readiness(ctx context.Context) int {
+	script := linuxReadinessScript
+	if j.req.OS == OSDarwin {
+		script = macReadinessScript
+	}
+	readyCtx, cancel := context.WithTimeout(ctx, j.r.ReadinessTimeout)
+	defer cancel()
+	result := ExitSetup
+	for {
+		var out bytes.Buffer
+		code, err := j.exec(readyCtx, commandTimeout, "/usr/bin/sudo -n /usr/bin/env -i /bin/bash --noprofile --norc -c "+shQuote(script), nil, &out, nil)
+		if err == nil && code == 0 && readyOutput(j.req.OS, out.String()) {
+			return 0
+		}
+		if err != nil {
+			result = ExitLost
+		}
+		timer := time.NewTimer(j.r.ReadinessPollInterval)
+		select {
+		case <-readyCtx.Done():
+			timer.Stop()
+			j.r.say("guest offline policy did not become ready in %s", j.vm)
+			return result
+		case <-timer.C:
+		}
+	}
+}
+
+const readinessPrelude = `set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+LC_ALL=C
+export LC_ALL
+[ "$(/usr/bin/id -u)" = 0 ]
+printf 'grove-readiness-v1\n'
+`
+
+const linuxReadinessScript = readinessPrelude + `for grove_process in nomad tailscaled; do
+  if /usr/bin/pgrep -x "$grove_process" >/dev/null; then exit 1; else [ "$?" -eq 1 ]; fi
+done
+/usr/bin/systemctl is-active --quiet docker.service
+printf 'FORWARD\n'
+/usr/sbin/iptables -w -S FORWARD
+printf 'DOCKERUSER\n'
+/usr/sbin/iptables -w -S DOCKER-USER
+printf 'EGRESS\n'
+/usr/sbin/iptables -w -S GROVE-EGRESS
+`
+
+const macReadinessScript = readinessPrelude + `printf 'JOBUID\n'
+/usr/bin/id -u _grovejob
+printf 'PFINFO\n'
+/sbin/pfctl -s info 2>/dev/null
+printf 'PFROOT\n'
+/sbin/pfctl -s rules 2>/dev/null
+printf 'PFRULES\n'
+/sbin/pfctl -a com.apple/grove-jobs -s rules 2>/dev/null
+`
+
+func readyOutput(guestOS, output string) bool {
+	sections := map[string][]string{}
+	current := ""
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.Join(strings.Fields(raw), " ")
+		if line == "" {
+			continue
+		}
+		switch line {
+		case "grove-readiness-v1", "FORWARD", "DOCKERUSER", "EGRESS", "JOBUID", "PFINFO", "PFROOT", "PFRULES":
+			if _, exists := sections[line]; exists {
+				return false
+			}
+			current = line
+			sections[current] = nil
+		default:
+			if current == "" {
+				return false
+			}
+			sections[current] = append(sections[current], line)
+		}
+	}
+	if _, ok := sections["grove-readiness-v1"]; !ok {
+		return false
+	}
+	if guestOS != OSDarwin {
+		firstRule := func(lines []string) string {
+			for _, line := range lines {
+				if strings.HasPrefix(line, "-A ") {
+					return line
+				}
+			}
+			return ""
+		}
+		if firstRule(sections["FORWARD"]) != "-A FORWARD -j DOCKER-USER" || firstRule(sections["DOCKERUSER"]) != "-A DOCKER-USER -j GROVE-EGRESS" {
+			return false
+		}
+		var rules []string
+		for _, line := range sections["EGRESS"] {
+			if strings.HasPrefix(line, "-A ") {
+				rules = append(rules, line)
+			}
+		}
+		prefix := []string{
+			"-A GROVE-EGRESS -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN",
+			"-A GROVE-EGRESS -o docker0 -j DROP",
+			"-A GROVE-EGRESS -o br-+ -j DROP",
+			"-A GROVE-EGRESS -j DROP",
+		}
+		if len(rules) < len(prefix) {
+			return false
+		}
+		// iptables versions emit conntrack states in either canonical order.
+		rules[0] = strings.ReplaceAll(rules[0], "ESTABLISHED,RELATED", "RELATED,ESTABLISHED")
+		return slices.Equal(rules[:len(prefix)], prefix)
+	}
+	uidLines := sections["JOBUID"]
+	if len(uidLines) != 1 {
+		return false
+	}
+	uid, err := strconv.ParseUint(uidLines[0], 10, 32)
+	if err != nil || uid == 0 {
+		return false
+	}
+	enabled := false
+	for _, line := range sections["PFINFO"] {
+		if line == "Status: Enabled" || strings.HasPrefix(line, "Status: Enabled ") {
+			enabled = true
+		}
+	}
+	if !enabled || !slices.Equal(sections["PFROOT"], []string{`anchor "com.apple/*" all`}) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, line := range sections["PFRULES"] {
+		line = strings.ReplaceAll(line, "from any to any", "all")
+		line = strings.ReplaceAll(line, "user = ", "user ")
+		line = strings.ReplaceAll(line, "user "+uidLines[0], "user "+macJobUser)
+		switch line {
+		case "block return out quick proto tcp all user " + macJobUser:
+			if seen["tcp"] {
+				return false
+			}
+			seen["tcp"] = true
+		case "block return out quick proto udp all user " + macJobUser:
+			if seen["udp"] {
+				return false
+			}
+			seen["udp"] = true
+		case "block return out quick proto { tcp, udp } all user " + macJobUser:
+			if seen["tcp"] || seen["udp"] {
+				return false
+			}
+			seen["tcp"], seen["udp"] = true, true
+		case "block drop out quick on ! lo0 all":
+			if seen["offvm"] {
+				return false
+			}
+			seen["offvm"] = true
+		default:
+			return false
+		}
+	}
+	return seen["tcp"] && seen["udp"] && seen["offvm"]
 }

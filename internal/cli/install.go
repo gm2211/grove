@@ -84,7 +84,7 @@ func init() {
 	installCmd.Flags().StringVar(&installFlags.registry, "registry", "ghcr.io", "container registry a worker authenticates to for private image pulls (worker role; see docs/INSTALL.md)")
 	installCmd.Flags().StringVar(&installFlags.registryUser, "registry-user", "", "registry username for `tart login` (worker role)")
 	installCmd.Flags().StringVar(&installFlags.registryToken, "registry-token", "", "registry password/PAT for `tart login` (worker role); also read from $GROVE_REGISTRY_TOKEN so it needn't be in shell history")
-	installCmd.Flags().BoolVar(&installFlags.softnet, "softnet", false, "also install Softnet and print its one-time root step (worker role; needed on Macs that run fleet.yaml pools with network: isolated)")
+	installCmd.Flags().BoolVar(&installFlags.softnet, "softnet", true, "install Softnet and print its one-time root step (required to run jobs on a Mac worker)")
 	installCmd.Flags().StringVar(&installFlags.name, "name", "", "this worker's Orchard name, which fleet.yaml's workerSelector matches (worker role; default: the name it is already installed under, else the hostname)")
 	installCmd.Flags().StringVar(&installFlags.labels, "labels", "", "this worker's Orchard labels, k=v,k=v, which fleet.yaml's workerSelector matches (worker role; default: the labels it is already installed with, else host=<name>,arch=arm64)")
 	installCmd.Flags().BoolVar(&installFlags.force, "force", false, "rename a worker on a host that is not the control plane: print the fleet.yaml change it needs instead of refusing (worker role)")
