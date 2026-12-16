@@ -87,7 +87,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
 
       config {
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
+        args    = ["${NOMAD_TASK_DIR}/source.sh"]
       }
 {{else}}
       driver = "docker"
@@ -95,7 +95,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
       config {
         image   = "{{.RunnerImage}}"
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
+        args    = ["${NOMAD_TASK_DIR}/source.sh"]
 
         # Public resolvers, never the VM's own: a shared VM's resolver is its host Mac, and the
         # egress fence lets a container reach no private address at all.
@@ -481,7 +481,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
 
       config {
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"]
+        args    = ["${NOMAD_TASK_DIR}/run.sh"]
       }
 {{else}}
       driver = "docker"
@@ -500,7 +500,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
         # is bash and there is no `command` (the docker driver would put it after the entrypoint).
         # A large image may take a while to pull on a fresh VM.
         entrypoint         = ["/bin/bash"]
-        args               = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"{{if eq .GPU "cuda"}}, "${NVIDIA_VISIBLE_DEVICES}"{{end}}]
+        args               = ["${NOMAD_TASK_DIR}/run.sh"{{if eq .GPU "cuda"}}, "${NVIDIA_VISIBLE_DEVICES}"{{end}}]
         image_pull_timeout = "15m"
 
         # Public resolvers, never the VM's own: a shared VM's resolver is its host Mac, and the
@@ -792,7 +792,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
 
       config {
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/cleanup.sh"]
+        args    = ["${NOMAD_TASK_DIR}/cleanup.sh"]
       }
 
       template {

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/artifacts"
-	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/nomad"
 )
 
@@ -39,9 +38,6 @@ const (
 // above. It is best effort: the job already ended on its own, so a failure is logged, never
 // turned into a different job result.
 func (s *service) collectSharedArtifacts(ctx context.Context, rec *record, job *Job) {
-	if !joboutput.Allowed() {
-		return
-	}
 	if job.AllocID == "" || (job.Status != StatusSuccess && job.Status != StatusFailed) {
 		return
 	}

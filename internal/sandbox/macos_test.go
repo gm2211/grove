@@ -91,8 +91,19 @@ exit 7
 	if code != 7 {
 		t.Fatalf("Run = %d, want the job's own 7; stderr:\n%s", code, h.stderr.String())
 	}
-	if h.stdout.Len() != 0 || strings.Contains(h.stderr.String(), "warn\n") {
-		t.Fatal("job output escaped quarantine")
+	out := h.stdout.String()
+	if !strings.HasPrefix(out, "one\ncwd=") || !strings.HasSuffix(out, "\nlast") || strings.Count(out, "one\n") != 1 {
+		t.Errorf("stdout = %q, want each line once and the final unterminated line", out)
+	}
+	if !strings.Contains(out, "/private/var/grove-job/runs/alloc1/workspace\n") {
+		t.Errorf("stdout = %q, want the job to run in its run directory's workspace", out)
+	}
+	if !strings.Contains(out, "env=it's token=none/none home=/private/var/grove-job user=_grovejob tmp=") ||
+		!strings.Contains(out, "/private/var/grove-job/runs/alloc1/tmp\n") {
+		t.Errorf("stdout = %q, want the caller's env without clone credentials, and the job user's HOME/USER/TMPDIR", out)
+	}
+	if strings.Count(h.stderr.String(), "warn\n") != 1 {
+		t.Errorf("stderr = %q, want the job's stderr line once", h.stderr.String())
 	}
 	for _, want := range []string{"running in sealed VM macos-mac1-0 (pool macos)", "GH_TOKEN and GIT_TOKEN served only the checkout",
 		"deleted macos-mac1-0"} {
@@ -127,7 +138,7 @@ exit 7
 	if !strings.Contains(log, "-n -u _grovejob -H /usr/bin/env -i /bin/bash /") || !strings.Contains(log, "/private/var/grove-job/runs/alloc1/grove/run.sh") {
 		t.Errorf("sudo calls:\n%s\nwant run.sh started as _grovejob", log)
 	}
-	if !strings.Contains(log, "-n -u _grovejob /bin/bash -c COPYFILE_DISABLE=1 tar -x -f - -C ") {
+	if !strings.Contains(log, "-n -u _grovejob /bin/bash -c tar -x -f - -C ") {
 		t.Errorf("sudo calls:\n%s\nwant the bundle unpacked as _grovejob", log)
 	}
 
@@ -158,10 +169,10 @@ func TestRunMacOS_LogsResumeAfterDrop(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("Run = %d; stderr:\n%s", code, h.stderr.String())
 	}
-	if got := h.stdout.String(); got != "" {
+	if got := h.stdout.String(); got != "first-line\nsecond-line\nthird-line\n" {
 		t.Errorf("stdout = %q", got)
 	}
-	if h.vm.follows != 0 {
+	if h.vm.follows < 2 {
 		t.Errorf("follows = %d, want a reattach", h.vm.follows)
 	}
 }
@@ -238,8 +249,17 @@ ln -s /etc/passwd artifacts/link
 	if code := h.runner.Run(context.Background(), req); code != 0 {
 		t.Fatalf("Run = %d; stderr:\n%s", code, h.stderr.String())
 	}
-	if len(h.uploader.objects) != 0 || h.vm.ran("export COPYFILE_DISABLE=1") {
-		t.Fatal("artifact collection must not run")
+	want := map[string]string{"jobs/j1/out.txt": "hello", "jobs/j1/sub/b.json": "{}"}
+	if len(h.uploader.objects) != len(want) {
+		t.Fatalf("uploaded %v, want %v", h.uploader.objects, want)
+	}
+	for k, v := range want {
+		if h.uploader.objects[k] != v {
+			t.Errorf("object %s = %q, want %q", k, h.uploader.objects[k], v)
+		}
+	}
+	if !strings.Contains(h.vm.sudoLog(), "-n -u _grovejob /bin/bash -c if [ ! -d ") {
+		t.Errorf("artifacts must be read as the job user:\n%s", h.vm.sudoLog())
 	}
 }
 
@@ -278,10 +298,10 @@ func TestRunMacOS_SkipsDrainingVM(t *testing.T) {
 	if _, err := os.Stat(draining.path("private/var/grove-sandbox")); !os.IsNotExist(err) {
 		t.Errorf("the draining VM was touched (%v)", err)
 	}
-	if len(draining.commands) != 2 || h.orchard.wasDeleted("macos-mac0-0") {
-		t.Errorf("draining VM: commands %v, deleted %v; want readiness check and refused create", draining.commands, h.orchard.deleted)
+	if len(draining.commands) != 1 || h.orchard.wasDeleted("macos-mac0-0") {
+		t.Errorf("draining VM: commands %v, deleted %v; want only the refused create", draining.commands, h.orchard.deleted)
 	}
-	if !strings.Contains(h.stderr.String(), "macos-mac0-0 is shutting down; picking another VM") || h.stdout.String() != "" {
+	if !strings.Contains(h.stderr.String(), "macos-mac0-0 is shutting down; picking another VM") || h.stdout.String() != "ok\n" {
 		t.Errorf("stdout = %q, stderr = %q", h.stdout.String(), h.stderr.String())
 	}
 	if !h.orchard.wasDeleted("macos-mac1-0") {
@@ -385,7 +405,7 @@ func TestRunMacOS_UsedVMIsDeletedNotReused(t *testing.T) {
 	if _, err := os.Stat(used.path("private/var/grove-sandbox/alloc1")); !os.IsNotExist(err) {
 		t.Errorf("the job was prepared in the used VM (%v)", err)
 	}
-	if !strings.Contains(h.stderr.String(), "macos-mac0-0 already ran an earlier job") || h.stdout.String() != "" {
+	if !strings.Contains(h.stderr.String(), "macos-mac0-0 already ran an earlier job") || h.stdout.String() != "ok\n" {
 		t.Errorf("stdout = %q, stderr = %q", h.stdout.String(), h.stderr.String())
 	}
 }

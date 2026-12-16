@@ -385,7 +385,7 @@ func hostFirewallInstalled(ctx context.Context, r Runner, opts Options, render f
 	if err != nil {
 		return false, hostFirewallLabel + " is not loaded", nil
 	}
-	if !regexp.MustCompile(`(?m)^\s*last exit code = 0\s*$`).MatchString(stdout) {
+	if !strings.Contains(stdout, "last exit code = 0") {
 		return false, hostFirewallLabel + "'s last run failed to load the anchor (see `sudo launchctl print system/" + hostFirewallLabel + "`)", nil
 	}
 	return true, "anchor " + hostFirewallAnchor + " loaded by " + hostFirewallLabel, nil
@@ -418,41 +418,6 @@ func checkHostFirewall(ctx context.Context, r Runner, opts Options) CheckResult 
 		result.Remediation = RootHelperNeededHint
 	}
 	return result
-}
-
-// CheckOfflineWorker checks the enforcement shim, Softnet and the firewall
-// loader's record before advertising capacity and again at every VM launch.
-// Loader success is configuration evidence, not a live packet capture.
-func CheckOfflineWorker(ctx context.Context, r Runner, opts Options) error {
-	if ok, detail := softnetReady(ctx, r, opts.lookPath()); !ok {
-		return fmt.Errorf("offline worker: Softnet: %s", detail)
-	}
-	bin, err := opts.lookPath()("softnet")
-	if err != nil {
-		return fmt.Errorf("offline worker: cannot locate Softnet")
-	}
-	version, _, err := r.Run(ctx, bin, "--version")
-	if err != nil || !supportsOfflinePolicy(version) {
-		return fmt.Errorf("offline worker: Softnet 0.22.0 or newer is required for directional policy")
-	}
-	got, err := os.ReadFile(groveTartShimPath(opts))
-	if err != nil || string(got) != groveTartShim(opts) {
-		return fmt.Errorf("offline worker: install the current Grove Tart shim")
-	}
-	if result := checkHostFirewall(ctx, r, opts); !result.OK || result.Warn {
-		return fmt.Errorf("offline worker: host firewall: %s", result.Detail)
-	}
-	return nil
-}
-
-func supportsOfflinePolicy(output string) bool {
-	words := strings.Fields(output)
-	if len(words) != 2 || words[0] != "softnet" {
-		return false
-	}
-	release, _, _ := strings.Cut(words[1], "-")
-	_, valid := parseVersion(release)
-	return valid && !NewerVersion("0.22.0", release)
 }
 
 // VMFirewallState says whether this worker Mac's VM firewall is live right now: "loaded",

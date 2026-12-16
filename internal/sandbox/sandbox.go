@@ -1,6 +1,6 @@
 // Package sandbox runs grove jobs inside sealed VMs: VMs of a fleet.yaml pool with
-// `network: isolated`, which cannot initiate external connections. Both guest OSes consume
-// an entire VM for a single job.
+// `network: isolated`, which can reach the public internet and nothing at home (not the host Mac,
+// the LAN, the tailnet, Nomad, Orchard or the artifact store).
 //
 // Because such a VM can't reach home, it runs no Nomad client and holds no credential that works
 // against home. Instead every exchange is opened from home: a `grove sandbox run` process (one per
@@ -79,7 +79,8 @@ type Request struct {
 	Ref  string
 	// CloneToken is the control plane's armed private-repo credential, from the dispatch payload.
 	CloneToken string
-	// Env is the job's environment: the caller's non-sensitive env (dispatch meta env_json). It reaches the VM only inside the bundle the
+	// Env is the job's environment: the caller's env (dispatch meta env_json) and the job's named
+	// secrets (from the payload, see ParsePayload). It reaches the VM only inside the bundle the
 	// runner streams in (env.sh), never argv, a log or a file on the control plane.
 	Env     map[string]string
 	Script  string
@@ -146,7 +147,9 @@ var cloneCredentialEnv = []string{"GH_TOKEN", "GIT_TOKEN"}
 
 // ParsePayload splits a Nomad dispatch payload into the clone token, the job's named secrets and
 // the caller's script (the forms are in internal/dispatch payload.go). A sealed pool has no
-// "source" task: `grove sandbox run` is the payload's only reader, on the control plane, and legacy secrets are decoded only to reject them before execution.
+// "source" task: `grove sandbox run` is the payload's only reader, on the control plane, and the
+// secrets go on into the job's environment in the VM with the rest of Request.Env (push), never
+// through dispatch meta. A payload whose secrets can't be read is an error.
 func ParsePayload(kind string, payload []byte) (token string, secrets map[string]string, script string, err error) {
 	p, err := dispatch.DecodePayload(kind, payload)
 	if err != nil {
@@ -155,17 +158,21 @@ func ParsePayload(kind string, payload []byte) (token string, secrets map[string
 	return p.CloneToken, p.Secrets, p.Script, nil
 }
 
-// ApplyPayload also protects against legacy Nomad submissions still in
-// the queue. Only a clone credential for use on the control plane is accepted.
+// ApplyPayload fills r from the job's dispatch payload: the clone token, the script, and the
+// job's named secrets, which join r.Env in memory (a secret's name is never also a caller's env
+// key or a credential's, see dispatch's validation). Call it after setting r.Kind and r.Env.
 func (r *Request) ApplyPayload(payload []byte) error {
 	token, secrets, script, err := ParsePayload(r.Kind, payload)
 	if err != nil {
 		return err
 	}
-	if len(secrets) != 0 {
-		return fmt.Errorf("offline jobs cannot receive named secrets")
-	}
 	r.CloneToken, r.Script = token, script
+	if len(secrets) > 0 && r.Env == nil {
+		r.Env = make(map[string]string, len(secrets))
+	}
+	for name, value := range secrets {
+		r.Env[name] = value
+	}
 	return nil
 }
 

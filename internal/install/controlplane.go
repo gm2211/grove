@@ -467,6 +467,7 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 	nomadDataDir := filepath.Join(cfgDir, "nomad", "data")
 	orchardHome := controlPlaneOrchardHome(cfgDir)
 	orchardAddr := hostPortOrDefault(opts.Controller, resolvedTailnetHost(r, opts), defaultOrchardControllerPort)
+	fleetPath := filepath.Join(cfgDir, "fleet.yaml")
 
 	units := []struct {
 		name        string
@@ -475,8 +476,11 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 		// program is an absolute path, or a bare name resolved by supervisorProgram when the
 		// unit is rendered: launchd and systemd --user start jobs with a minimal PATH that
 		// holds neither ~/.local/bin nor Homebrew, so a bare name never starts.
-		program    string
-		args       []string
+		program string
+		args    []string
+		// argsFn, when set, computes args at render time (the controller's host-dirs flag follows
+		// fleet.yaml, which an earlier config step may only just have written).
+		argsFn     func() []string
 		env        map[string]string
 		workingDir string
 	}{
@@ -485,8 +489,10 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 			label:       "com.grove.orchard-controller",
 			description: "Orchard controller",
 			program:     destOrchard,
-			args:        OrchardControllerArgs(orchardAddr),
-			env:         map[string]string{"ORCHARD_HOME": orchardHome},
+			argsFn: func() []string {
+				return OrchardControllerArgs(orchardAddr, fleetNeedsHostDirs(fleetPath))
+			},
+			env: map[string]string{"ORCHARD_HOME": orchardHome},
 		},
 		{
 			name:        "nomad",
@@ -515,6 +521,12 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 	var steps []Step
 	for _, u := range units {
 		u := u
+		argv := func() []string {
+			if u.argsFn != nil {
+				return u.argsFn()
+			}
+			return u.args
+		}
 		if isDarwin {
 			plistPath := filepath.Join(opts.LaunchAgentsDir(), u.label+".plist")
 			logDir := opts.LogDir()
@@ -524,7 +536,7 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 				Check: fileHasContent(plistPath, func() (string, error) {
 					program := supervisorProgram(opts, u.program)
 					return RenderLaunchAgent(LaunchAgentSpec{
-						Label: u.label, Program: program, Args: u.args, Env: u.env,
+						Label: u.label, Program: program, Args: argv(), Env: u.env,
 						WorkingDir: u.workingDir, KeepAlive: true, RunAtLoad: true,
 						StdoutPath: filepath.Join(logDir, u.name+".log"),
 						StderrPath: filepath.Join(logDir, u.name+".err.log"),
@@ -533,7 +545,7 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 				Apply: func(ctx context.Context) error {
 					program := supervisorProgram(opts, u.program)
 					content, err := RenderLaunchAgent(LaunchAgentSpec{
-						Label: u.label, Program: program, Args: u.args, Env: u.env,
+						Label: u.label, Program: program, Args: argv(), Env: u.env,
 						WorkingDir: u.workingDir, KeepAlive: true, RunAtLoad: true,
 						StdoutPath: filepath.Join(logDir, u.name+".log"),
 						StderrPath: filepath.Join(logDir, u.name+".err.log"),
@@ -558,14 +570,14 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 				Check: fileHasContent(unitPath, func() (string, error) {
 					program := supervisorProgram(opts, u.program)
 					return RenderSystemdUnit(SystemdUnitSpec{
-						Description: u.description, Program: program, Args: u.args,
+						Description: u.description, Program: program, Args: argv(),
 						Env: u.env, WorkingDir: u.workingDir,
 					})
 				}),
 				Apply: func(ctx context.Context) error {
 					program := supervisorProgram(opts, u.program)
 					content, err := RenderSystemdUnit(SystemdUnitSpec{
-						Description: u.description, Program: program, Args: u.args,
+						Description: u.description, Program: program, Args: argv(),
 						Env: u.env, WorkingDir: u.workingDir,
 					})
 					if err != nil {
@@ -788,32 +800,35 @@ func updateConfig(dir string, mutate func(*config.Config)) error {
 	return config.Save(filepath.Join(dir, "config.yaml"), cfg)
 }
 
-// The starter provisions one offline VM of each OS per eligible worker.
-// The Nomad-based autoscaler cannot measure jobs inside sealed VMs.
+// starterFleetYAML names what jobs can ask for, never where they run: VMs of both pools are made
+// on whichever Macs have that pool's jobs waiting and removed once idle (elastic from zero), so an
+// idle fleet holds no VM and no memory. No pool selects a worker (no Labels, no WorkerSelector):
+// workers advertise only host and arch, so a selector here would leave the pool's VMs pending.
 func starterFleetYAML() string {
 	return renderFleetYAML(starterFleetSpec())
 }
 
 func starterFleetSpec() fleet.Spec {
+	zero, one, two := 0, 1, 2
 	return fleet.Spec{
 		Pools: []fleet.Pool{
 			{
-				Name:      "linux",
-				Image:     "ghcr.io/gm2211/grove-linux-worker:latest",
-				Network:   fleet.NetworkIsolated,
-				PerWorker: 1,
-				CPU:       4,
-				Memory:    8192,
-				TTL:       fleet.Duration(12 * hour),
+				Name:         "linux",
+				Image:        "ghcr.io/gm2211/grove-linux-worker:latest",
+				MinPerWorker: &zero,
+				MaxPerWorker: &two,
+				CPU:          4,
+				Memory:       8192,
+				TTL:          fleet.Duration(12 * hour),
 			},
 			{
-				Name:      "macos",
-				Network:   fleet.NetworkIsolated,
-				Image:     "ghcr.io/gm2211/grove-macos-worker:latest",
-				PerWorker: 1,
-				CPU:       4,
-				Memory:    8192,
-				TTL:       fleet.Duration(12 * hour),
+				Name:         "macos",
+				Image:        "ghcr.io/gm2211/grove-macos-worker:latest",
+				MinPerWorker: &zero,
+				MaxPerWorker: &one,
+				CPU:          4,
+				Memory:       8192,
+				TTL:          fleet.Duration(12 * hour),
 			},
 		},
 	}

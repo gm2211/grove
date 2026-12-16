@@ -223,17 +223,12 @@ func rendezvous(n int, d time.Duration) func() {
 	}
 }
 
-func newLCService(t *testing.T, nc *lcNomad, pools ...dispatch.PoolConfig) dispatch.Service {
+func newLCService(t *testing.T, nc *lcNomad) dispatch.Service {
 	t.Helper()
-	if len(pools) == 0 {
-		pools = []dispatch.PoolConfig{{Name: "linux", Isolated: true}}
-	}
 	svc, err := dispatch.New(nc, dispatch.Options{
-		Pools:         pools,
-		FallbackAfter: time.Nanosecond,
-		StorePath:     filepath.Join(t.TempDir(), "jobs.json"),
-		AttemptsDir:   t.TempDir(),
-		StatusTTL:     time.Nanosecond,
+		StorePath:   filepath.Join(t.TempDir(), "jobs.json"),
+		AttemptsDir: t.TempDir(),
+		StatusTTL:   time.Nanosecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -254,16 +249,18 @@ func submitLC(t *testing.T, svc dispatch.Service, nc *lcNomad) (*dispatch.Job, s
 	return job, live[0]
 }
 
-// lifecycleBefore, oneLiveCopy: concurrent reconciles both read a job that needs
-// redispatch, and can create two copies, one unwatched. Strict admission now uses
-// isolated pools; a pending fallback exercises the same control-plane transition.
+// lifecycleBefore, oneLiveCopy: the sweep and an API Get both reconcile a job whose allocation was
+// lost. Both read the record, both see the loss, both read the copy's dispatch back, and both
+// redispatch: two copies run, one of them unwatched.
 func TestS24_ConcurrentReconcilesRerunALostJobOnce(t *testing.T) {
 	nc := newLCNomad()
-	svc := newLCService(t, nc, dispatch.PoolConfig{Name: "linux", Isolated: true, Fallback: "backup"}, dispatch.PoolConfig{Name: "backup", Isolated: true})
-	job, _ := submitLC(t, svc, nc)
-	// The historical test name is used by spec/mutants.py. Current strict services
-	// rerun guest losses inside sandbox; use pending sealed-to-sealed fallback to
-	// exercise this same control-plane redispatch race and one-watched-copy invariant.
+	svc := newLCService(t, nc)
+	job, first := submitLC(t, svc, nc)
+	nc.set(first, "running")
+	if _, err := svc.Get(context.Background(), job.ID); err != nil {
+		t.Fatal(err)
+	}
+	nc.set(first, "lost")
 	nc.onDispatchInput = rendezvous(2, 300*time.Millisecond)
 
 	var wg sync.WaitGroup
