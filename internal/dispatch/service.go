@@ -763,7 +763,7 @@ func (s *service) notDispatched(ctx context.Context, id string, req JobRequest, 
 		},
 		NotDispatched: true,
 		SweepUntil:    &until,
-		GPUMinMiB: gpuMinMiB,
+		GPUMinMiB:     gpuMinMiB,
 	}
 	if err := s.store.put(rec); err != nil {
 		slog.Warn("dispatch: could not record a refused dispatch", "id", id, "err", err)
