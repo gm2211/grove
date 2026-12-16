@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A release doesn't have to wait for GitHub's CI.** `scripts/release.sh` checks `main` on one Mac and
+  pushes the next version tag. GitHub still builds and signs the release.
+
 - **grove has its own check, `scripts/check.sh`.** It runs the formatting, UI, build, vet and test
   checks on one Mac, so a merge doesn't wait for GitHub's runners. A release now writes its Homebrew
   formula to the branch `formula-update` instead of pushing it to `main`.
