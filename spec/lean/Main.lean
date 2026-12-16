@@ -5,6 +5,9 @@ tests. Each input line is `<command> <args...>` (tab-separated); each output lin
 
   scope <METHOD> <path>     → the scope requiredScope demands (Scope.encode)
   artifact <path>           → "ok" or "refused" (safeArtifactPath)
+  admit <kind> <7 bits>     → production validateBuildPolicy
+  vm <label> <8 bits> [block rules...] → fleet.IsolatedVM
+  pf <enabled> <hook> [rules...] / iptables <forward> <user> [rules...] → guest readiness
 -/
 
 open Grove
@@ -12,11 +15,37 @@ open Grove
 def methodOf : String → Auth.Method
   | "GET" => .GET | "POST" => .POST | "PUT" => .PUT | "DELETE" => .DELETE | _ => .other
 
+def kindOf : String → Option Offline.Kind
+  | "build" => some .build
+  | "agent" => some .agent
+  | "shell" => some .shell
+  | _ => none
+
+def bit : String → Option Bool
+  | "0" => some false
+  | "1" => some true
+  | _ => none
+
+def offlineQuery : List String → Option Bool
+  | "pf" :: e :: h :: rules => do
+    return Firewall.macReady (← bit e) (← bit h) rules
+  | "iptables" :: f :: u :: rules => do
+    return Firewall.linuxReady (← bit f) (← bit u) rules
+  | ["admit", k, p, i, g, q, c, s, r] => do
+    return Offline.admit ⟨← kindOf k, ← bit p, ← bit i, ← bit g, ← bit q, ← bit c, ← bit s, ← bit r⟩
+  | "vm" :: l :: h :: c :: a :: n :: d :: b :: w :: s :: rules => do
+    return Offline.isolatedVM ⟨l, ← bit h, ← bit c, ← bit a, ← bit n, ← bit d, ← bit b,
+                                ← bit w, ← bit s, rules⟩
+  | _ => none
+
 def answer (line : String) : String :=
   match line.splitOn "\t" with
   | ["scope", m, p] => String.ofList (Auth.requiredScope (methodOf m) p.toList).encode
   | ["artifact", p] => if ArtifactPath.safe p.toList then "ok" else "refused"
-  | _ => "error"
+  | fields => match offlineQuery fields with
+    | some true => "ok"
+    | some false => "refused"
+    | none => "error"
 
 partial def loop (stdin : IO.FS.Stream) (stdout : IO.FS.Stream) : IO Unit := do
   let line ← stdin.getLine
