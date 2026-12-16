@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Going back to the previous release can't fail on files the newer one wrote.** Every check now saves
+  each of the control plane's files with the new code and loads it with the previous release's.
+
 - **grove has its own check, `scripts/check.sh`.** It runs the formatting, UI, build, vet and test
   checks on one Mac, so a merge doesn't wait for GitHub's runners. A release now writes its Homebrew
   formula to the branch `formula-update` instead of pushing it to `main`.
