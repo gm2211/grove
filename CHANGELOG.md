@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **grove records which sites jobs use.** Each worker's broker lists the sites jobs reached beyond
+  GitHub, the model APIs and the package registries, for operators, in `GET /fleet`. Nothing is
+  refused: this is what a list of allowed sites will be made from (docs/STRICT-JOBS.md).
+
 - **Going back can't reopen a closed hole.** Each release names the oldest version a machine may go
   back to from it. A Mac that went back is listed as a `went-back` problem.
 

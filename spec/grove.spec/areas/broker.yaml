@@ -25,3 +25,9 @@ behaviors:
       - tool: lean
         file: ../lean/Grove/Broker.lean
         property: Grove.Broker.S8_other_headers_untouched
+  - id: job-sites-recorded
+    description: >-
+      A worker's broker records the names of the sites that jobs reached beyond the base list, and
+      refuses none of them. Only an operator sees them, never a path, a job or a count.
+    details: Pinned by broker's TestProxyRecordsOtherSites and server's TestFleet_OtherSitesAreForOperators.
+    tags: [security]
