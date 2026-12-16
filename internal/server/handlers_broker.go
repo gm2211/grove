@@ -31,6 +31,11 @@ type BrokerEntriesResponse struct {
 	// must wait its turn, or "" from a control plane that orders no updates. It can only hold an
 	// update back: the worker still installs nothing but the latest verified release.
 	GroveRollout string `json:"groveRollout,omitempty"`
+	// JobCheck is what the control plane's test jobs say about the grove version this worker just
+	// reported: "passed", "failing" or "" (nomadprobe.Watch.Verdict). On "passed" the worker keeps a
+	// copy of that version; on "failing" it goes back to the copy it kept before, if any
+	// (install.GoBack). It names no version: which one that is, only the worker knows.
+	JobCheck string `json:"jobCheck,omitempty"`
 	// UpdateTailscale asks the worker to update its Mac's Tailscale now: an operator asked for it
 	// (POST /workers/{name}/tailscale/update or /fleet/tailscale/update) and the worker has not
 	// answered yet. It names no version; the worker's root helper picks the latest itself
@@ -147,6 +152,9 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	s.observeVMFirewall(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	resp.GroveRollout = s.groveRollout(p.Name)
+	if rep, ok := ParseGroveReport(r.Header); ok && s.opts.JobCheck != nil {
+		resp.JobCheck = s.opts.JobCheck(p.Name, rep.Version)
+	}
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	resp.NotJoined = s.notJoinedFor(p.Name)
 	resp.VMs = s.fleetReconcile.WorkerVMsFor(p.Name)

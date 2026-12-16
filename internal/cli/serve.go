@@ -261,6 +261,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 			Own:     install.InstalledWorkerName(install.Options{}),
 		}
 		serverOpts.Rollout = order
+		serverOpts.JobCheck = jobChecks.Verdict
 	}
 	serverOpts.SSHProbe = newSSHProber()
 	serverOpts.WorkerVMImages = func(ctx context.Context, worker string) ([]string, error) {
@@ -356,7 +357,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 	}
 	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false, hold)
-	go keepLastGood(ctx, filepath.Dir(cfgPath), lastGoodAfter)
+	go keepLastGood(ctx, install.ServerGuardDir(filepath.Dir(cfgPath)), lastGoodAfter)
 	// Restarting this machine's tailscaled cuts every worker off the control plane for a moment.
 	go runTailscaleUpdates(ctx, idle, tailscaleSelf)
 	// The controller reload pauses scheduling for seconds, so it waits for idle too.
@@ -1042,7 +1043,7 @@ func newNomadProber(cfg *config.Config, nc nomad.Client, orch orchard.Client, se
 const lastGoodAfter = 10 * time.Minute
 
 // keepLastGood records this grove for the guard (install/serverguard.go) once it has stayed up.
-func keepLastGood(ctx context.Context, cfgDir string, after time.Duration) {
+func keepLastGood(ctx context.Context, dir string, after time.Duration) {
 	select {
 	case <-ctx.Done():
 		return
@@ -1050,7 +1051,7 @@ func keepLastGood(ctx context.Context, cfgDir string, after time.Duration) {
 	}
 	u, err := newUpdater()
 	if err == nil {
-		err = install.KeepLastGood(ctx, u.runner, cfgDir, u.exe, Version)
+		err = install.KeepLastGood(ctx, u.runner, dir, u.exe, Version)
 	}
 	if err != nil {
 		slog.Warn("serve: this grove is not kept as one to go back to", "err", err)

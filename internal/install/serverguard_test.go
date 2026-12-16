@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,7 +38,7 @@ func (w *guardWorld) write(path, text string) {
 
 func (w *guardWorld) keep(version string) {
 	w.t.Helper()
-	if err := KeepLastGood(context.Background(), ExecRunner{}, w.cfg, w.bin, version); err != nil {
+	if err := KeepLastGood(context.Background(), ExecRunner{}, ServerGuardDir(w.cfg), w.bin, version); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -71,7 +72,7 @@ func TestServerGuard_GoesBackAfterThreeCrashes(t *testing.T) {
 	if out := w.run(); !strings.Contains(out, "went back to 0.1.8") || w.version() != "0.1.8" {
 		t.Fatalf("version %s after three crashes: %s", w.version(), out)
 	}
-	if got := RefusedVersion(w.cfg); got != "0.1.9" {
+	if got := RefusedVersion(ServerGuardDir(w.cfg)); got != "0.1.9" {
 		t.Fatalf("refused = %q", got)
 	}
 }
@@ -117,8 +118,8 @@ func TestServerGuard_UsesOnlyTheRecordedCopy(t *testing.T) {
 		for range 4 {
 			w.run()
 		}
-		if got := w.version(); got != before || RefusedVersion(w.cfg) != "" {
-			t.Errorf("%s: version %s, refused %q", name, got, RefusedVersion(w.cfg))
+		if got := w.version(); got != before || RefusedVersion(ServerGuardDir(w.cfg)) != "" {
+			t.Errorf("%s: version %s, refused %q", name, got, RefusedVersion(ServerGuardDir(w.cfg)))
 		}
 	}
 }
@@ -141,7 +142,35 @@ func TestServerGuard_PassesAStopOn(t *testing.T) {
 func TestKeepLastGood_LeavesOutABinaryThatChangedUnderneath(t *testing.T) {
 	w := newGuardWorld(t)
 	w.write(w.bin, fakeGrove("0.1.9", "exit 0"))
-	if err := KeepLastGood(context.Background(), ExecRunner{}, w.cfg, w.bin, "0.1.8"); err == nil {
+	if err := KeepLastGood(context.Background(), ExecRunner{}, ServerGuardDir(w.cfg), w.bin, "0.1.8"); err == nil {
 		t.Fatal("kept a version that is not the one running")
+	}
+}
+
+func TestGoBack_OneStepToTheRecordedCopy(t *testing.T) {
+	w := newGuardWorld(t)
+	dir := ServerGuardDir(w.cfg)
+	back := func(version string) (string, error) {
+		return GoBack(context.Background(), ExecRunner{}, dir, w.bin, version)
+	}
+	w.write(w.bin, fakeGrove("0.1.8", "exit 0"))
+	if _, err := back("0.1.8"); !errors.Is(err, ErrNothingToGoBackTo) {
+		t.Fatalf("nothing kept: %v", err)
+	}
+	w.keep("0.1.8")
+	if _, err := back("0.1.8"); !errors.Is(err, ErrNothingToGoBackTo) || RefusedVersion(dir) != "" {
+		t.Fatalf("a version that worked here was gone back from: %v", err)
+	}
+	w.write(w.bin, fakeGrove("0.1.9", "exit 0"))
+	if old, err := back("0.1.9"); err != nil || old != "0.1.8" || w.version() != "0.1.8" || RefusedVersion(dir) != "0.1.9" {
+		t.Fatalf("went back to %q (%v), runs %s, refused %q", old, err, w.version(), RefusedVersion(dir))
+	}
+	if _, err := back("0.1.8"); !errors.Is(err, ErrNothingToGoBackTo) {
+		t.Fatalf("a second step back: %v", err)
+	}
+	w.write(w.bin, fakeGrove("0.1.10", "exit 0"))
+	w.write(filepath.Join(dir, "last-good"), fakeGrove("0.1.7", "exit 0"))
+	if _, err := back("0.1.10"); err == nil || w.version() != "0.1.10" {
+		t.Fatalf("used a changed copy: %v", err)
 	}
 }

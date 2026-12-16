@@ -263,6 +263,14 @@ again with the first worker. The log of `grove serve` says what a rollout waits 
 
 The order can only hold an update back. Each machine still installs only the latest verified release.
 
+**A worker goes back by itself.** Once the test job has run on a worker, it keeps a copy of the grove
+it runs, in `worker-guard/` in its config directory. If no test job runs for 30 minutes after a
+later update, the worker waits until it is idle, puts that copy back, re-runs its own worker install
+(which rewrites the setup files the failed version wrote) and restarts. It then skips the failed
+version, and so does the rollout, until a newer release. The control plane only says whether jobs
+run there: the worker alone knows which version it goes back to. A worker whose grove is Homebrew's
+is left as it is.
+
 ### Updating workers from the control plane (no SSH)
 
 Each worker's broker reports which grove it runs on its 30-second poll of the control plane. The

@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A Mac that runs no job after an update goes back by itself.** It returns to the last grove it ran
+  jobs on, with that version's setup files, and no other Mac gets the version it left.
+
 - **Updates go to one Mac first and to the control plane last.** A new grove goes to the next Mac
   only after the control plane's test job has run on the one before. A version that stops a Mac from
   running jobs stays on that Mac. `grove worker update <name>` still updates one worker at once;
