@@ -22,3 +22,8 @@ spec/quint/tmp/
 spec/quint/*.tla
 spec/quint/states/
 spec/__pycache__/
+
+# Specify: test reports the gate reads (spec/check.sh writes them) and its result cache
+/reports/
+/.specify/
+/_apalache-out/
