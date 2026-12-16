@@ -26,8 +26,8 @@ func TestSpec_OfflineFirewall(t *testing.T) {
 			if os == OSDarwin {
 				tool = "pf"
 				rules = map[string]string{
-					"tcp":   "block return out quick proto tcp all user = 7462",
-					"udp":   "block return out quick proto udp all user = 7462",
+					"tcp":   "block return out quick proto tcp all user = 7460",
+					"udp":   "block return out quick proto udp all user = 7460",
 					"both":  "block return out quick proto { tcp, udp } from any to any user _grovejob",
 					"off":   "block drop out quick on ! lo0 all",
 					"other": "pass out quick all",
