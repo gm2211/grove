@@ -360,6 +360,7 @@ func (p *Proxy) injectHandler(host string, src netip.Addr) http.Handler {
 			http.Error(w, "broker: protocol upgrades to "+host+" are not relayed", http.StatusNotImplemented)
 			return
 		}
+		stripMethodOverrides(r.Header)
 		tokens, err := inject(r, host, src, func(ph, host string, src netip.Addr) (Entry, error) {
 			e, err := p.Store.Lookup(ph, host, src)
 			if errors.Is(err, ErrUnknownPlaceholder) && p.Resync != nil {
@@ -368,6 +369,11 @@ func (p *Proxy) injectHandler(host string, src netip.Addr) http.Handler {
 			}
 			if err == nil && e.CloneRepo != "" && !cloneRequestAllowed(r, host, e.CloneRepo) {
 				return Entry{}, ErrCloneOnly
+			}
+			if err == nil {
+				if perr := kindRouteRefused(r, e.Kind, host); perr != nil {
+					return Entry{}, perr
+				}
 			}
 			return e, err
 		})
