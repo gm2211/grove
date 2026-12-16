@@ -240,7 +240,7 @@ also closes the ways a job user could use it (`macosLockdownScript`, `internal/f
   root still su's) and `/etc/pam.d/login`. `sudo`, which Orchard and grove use as admin, has its
   own PAM file and is untouched.
 - **SSH**: the job users' pf anchor (`com.apple/grove-jobs`) refuses their TCP connections to port
-  22 anywhere, the VM itself included. A sealed guest gets an anchor with just that rule.
+  22 anywhere, the VM itself included. Sealed guests also block job TCP and UDP on loopback and all outbound traffic off the VM.
 - **Privilege prompts**: the `system.privilege.admin` authorization right (`osascript ... with
   administrator privileges`, `AuthorizationExecuteWithPrivileges`) is set to `deny`.
 

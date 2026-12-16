@@ -19,7 +19,9 @@ remain observable, so never send secrets to a job.
    preloads the default runner by digest. A custom runner must be preloaded under the
    exact reference in the pool. Bake dependencies into the runner or vendor them in
    source. The macOS [image build](../images/macos-worker/macos-worker.pkr.hcl) uses
-   RPC without clipboard support. Include Xcode in the guest when needed. Keep
+   RPC without clipboard support. Rebuild macOS images with the PAM gates for
+   su and login. Isolated startup verifies them and refuses older images with a
+   missing or misplaced rule. Include Xcode in the guest when needed. Keep
    credentials, user data and previous build state out of both images.
 3. Upgrade the control plane and worker binaries together. Rerender the Orchard
    controller, Nomad and worker services with the matching installer. The controller
@@ -118,6 +120,21 @@ missing control fails the test. No other tailnet node is contacted.
 This tests live Linux job containers inside Tart. It does not submit through
 Nomad or Orchard, exercise Softnet, verify a macOS guest or contact a real peer.
 Keep the full worker admission and consented endpoint checks above as rollout gates.
+
+## Disposable macOS firewall check
+
+Set GROVE_OFFLINE_MACOS_IMAGE to a trusted, locally cached macOS worker
+digest and run the following on Apple silicon with capacity for one more VM.
+
+    go test -timeout 9m -count=1 -v ./internal/sandbox -run '^TestTartMacOfflinePF$'
+
+The test installs only the generated account and network configuration in a
+disconnected clone. It checks the job UID against a local TCP control before
+and after loading the PF rules. A privileged client must still reach it.
+It checks the live PF listing and verifies that a missing PAM gate prevents
+full admission even with PF enabled. It never sends a job payload. Run full
+startup and admission on the provisioned image separately, including password
+rotation and the authorization database check.
 
 ## Repeatable checks
 
