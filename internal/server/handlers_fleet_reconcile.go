@@ -114,6 +114,16 @@ func (s *FleetReconcileStatus) Report(plan fleet.Plan, err error, at time.Time) 
 	s.lastErr = err
 }
 
+// imageMissing is the workers the last plan kept each pool off because they can't get its image.
+func (s *FleetReconcileStatus) imageMissing() []fleet.ImageMissing {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]fleet.ImageMissing(nil), s.lastPlan.ImageMissing...)
+}
+
 // FleetReconcilePlanNames is the create/delete VM names from the reconciler's most recent Plan —
 // enough for an operator or the UI to see what happened without the full orchard.VMSpec payload.
 type FleetReconcilePlanNames struct {

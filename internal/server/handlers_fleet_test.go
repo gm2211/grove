@@ -216,3 +216,31 @@ func TestHandleFleet_NotJoinedCarriesGroveFixAndReason(t *testing.T) {
 		t.Errorf("offline worker must carry no fix: %+v", off)
 	}
 }
+
+// A Mac grove keeps off its pools because it can't get their images has no VM to speak for it: it
+// must still be listed, and must not offer slots nothing can fill.
+func TestHandleFleet_AWorkerHeldForItsImageIsAProblemWithNoSlots(t *testing.T) {
+	slots := map[string]uint64{"org.cirruslabs.tart-vms": 2}
+	oc := &fakeOrchard{workers: []orchard.Worker{{Name: "studio", Resources: slots}, {Name: "mbp", Resources: slots}}}
+	srv := newTestServer(oc, &fakeNomad{}, nil, Options{})
+	srv.FleetReconcile().Report(fleet.Plan{ImageMissing: []fleet.ImageMissing{
+		{Pool: "linux", Worker: "studio", Image: "ghcr.io/x/linux@sha256:2", Reason: "failed to clone the VM"},
+	}}, nil, time.Now())
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/fleet", nil))
+	var resp FleetResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("status %d: %v", rec.Code, err)
+	}
+	if len(resp.Problems) != 1 || resp.Problems[0].Kind != fleet.ProblemImageUnavailable || resp.Problems[0].Worker != "studio" {
+		t.Errorf("problems = %+v, want the studio's missing image", resp.Problems)
+	}
+	got := map[string]int{}
+	for _, w := range resp.Workers {
+		got[w.Name] = w.Capacity.VMSlots
+	}
+	if got["studio"] != 0 || got["mbp"] != 2 {
+		t.Errorf("slots = %v, want studio 0 and mbp 2", got)
+	}
+}
