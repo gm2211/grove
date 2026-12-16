@@ -211,11 +211,15 @@ func TestMacOSJobsGetTheirOwnHomeAndACleanupTask(t *testing.T) {
 		}
 
 		runSH := taskScript(t, job, file, "main")
+		// Xcode ignores $HOME: only this keeps its DerivedData out of the account's shared home.
+		if !strings.Contains(runSH, "export CFFIXED_USER_HOME=\"$HOME\"\n") {
+			t.Errorf("%s: run.sh leaves Xcode on the account's shared home", kind)
+		}
 		if !strings.Contains(runSH, "export HOME=\"$state/home\" USER=_grovejob LOGNAME=_grovejob\n") ||
 			!strings.Contains(runSH, "state=\"$NOMAD_ALLOC_DIR/data/grove\"\n") {
 			t.Errorf("%s/macos run.sh does not take its HOME from its own allocation:\n%s", kind, runSH)
 		}
-		if strings.Count(runSH, "HOME=") != 1+strings.Count(runSH, "CARGO_HOME=")+strings.Count(runSH, "RUSTUP_HOME=") {
+		if strings.Count(runSH, "HOME=") != 1+strings.Count(runSH, "CFFIXED_USER_HOME=")+strings.Count(runSH, "CARGO_HOME=")+strings.Count(runSH, "RUSTUP_HOME=") {
 			t.Errorf("%s/macos run.sh sets HOME more than once", kind)
 		}
 
