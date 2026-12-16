@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"testing"
 )
 
 // Runner executes external commands. The real implementation shells out; tests use FakeRunner.
@@ -38,8 +39,25 @@ type Runner interface {
 	RunStreaming(ctx context.Context, stdin string, name string, args ...string) error
 }
 
-// ExecRunner is the real Runner, shelling out via os/exec.
+// ExecRunner is the real Runner, shelling out via os/exec. In a test binary it refuses the
+// programs in hostControl, so a test that reaches it can't touch the machine it runs on.
 type ExecRunner struct{}
+
+// hostControl is what starts, stops or reconfigures this machine's own services. A developer's Mac
+// is often a live worker too: on 2026-12-15 `go test ./internal/cli ./internal/install` sent its
+// Orchard worker a SIGTERM through restartDaemon on every run, which lost that Mac's VMs.
+var hostControl = map[string]bool{
+	"launchctl": true, "systemctl": true, "kill": true, "pkill": true, "killall": true,
+	"sudo": true, "su": true, "pmset": true, "pfctl": true, "brew": true,
+}
+
+// refuseInTest is the error for a hostControl program asked for from a test binary, else nil.
+func refuseInTest(name string) error {
+	if testing.Testing() && hostControl[filepath.Base(name)] {
+		return fmt.Errorf("%s: refused, a test must not control this machine's services (use FakeRunner)", name)
+	}
+	return nil
+}
 
 var _ Runner = ExecRunner{}
 
@@ -52,6 +70,9 @@ func (ExecRunner) RunWithStdin(ctx context.Context, stdin string, name string, a
 }
 
 func (ExecRunner) RunWithStdinAttached(ctx context.Context, stdin string, name string, args ...string) (string, string, error) {
+	if err := refuseInTest(name); err != nil {
+		return "", "", err
+	}
 	// Keychain Authorization Services requires the child to remain attached to a real terminal.
 	// expect disables child output before receiving stdin, so attaching its output to /dev/tty
 	// cannot echo the supplied secret. This path is intentionally separate from captured runners.
@@ -71,6 +92,9 @@ func (ExecRunner) RunWithStdinAttached(ctx context.Context, stdin string, name s
 }
 
 func (ExecRunner) RunAttached(ctx context.Context, name string, args ...string) error {
+	if err := refuseInTest(name); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -80,6 +104,9 @@ func (ExecRunner) RunAttached(ctx context.Context, name string, args ...string) 
 }
 
 func (ExecRunner) RunStreaming(ctx context.Context, stdin string, name string, args ...string) error {
+	if err := refuseInTest(name); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -90,6 +117,9 @@ func (ExecRunner) RunStreaming(ctx context.Context, stdin string, name string, a
 }
 
 func execRun(ctx context.Context, stdin string, detach bool, name string, args ...string) (string, string, error) {
+	if err := refuseInTest(name); err != nil {
+		return "", "", err
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	if env, ok := tailscaleCLIEnv(runtime.GOOS, name, os.Environ()); ok {
 		cmd.Env = env

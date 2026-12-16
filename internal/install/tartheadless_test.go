@@ -58,7 +58,7 @@ func TestTartHeadlessStep_CopiesVerifiesAndResigns(t *testing.T) {
 		t.Errorf("provenance %q, %v", prov, err)
 	}
 	shim, _ := os.ReadFile(groveTartShimPath(opts))
-	if !strings.HasPrefix(string(shim), "#!/bin/sh\nset -eu\n") || !strings.Contains(string(shim), groveTartExecutable(opts)+`" "$@"`) {
+	if !strings.HasPrefix(string(shim), "#!/bin/sh\nset -eu\n") || string(shim) != groveTartShim(opts) || !strings.Contains(string(shim), `tart="`+groveTartExecutable(opts)+`"`) || !strings.HasSuffix(string(shim), "exec \"$tart\" \"$@\"\n") {
 		t.Errorf("shim: %s", shim)
 	}
 	if fi, _ := os.Stat(groveTartShimPath(opts)); fi == nil || fi.Mode().Perm() != 0o755 {
@@ -448,6 +448,9 @@ func TestOfflineTartLaunch(t *testing.T) {
 		if out, err := run("1", bad...); err == nil || out != "" {
 			t.Fatalf("accepted invalid field %d", i)
 		}
+	}
+	if out, err := run("1", "run", "--no-graphics", "vm"); err == nil || out != "" {
+		t.Fatal("allowed a VM launch without Softnet")
 	}
 	if out, err := run("1", append(safe, "--dir=untrusted")...); err == nil || out != "" {
 		t.Fatal("allowed extra flags")
