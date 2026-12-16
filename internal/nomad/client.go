@@ -2,11 +2,14 @@ package nomad
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"time"
 
 	nomadapi "github.com/hashicorp/nomad/api"
@@ -421,6 +424,14 @@ func allocFromFull(a *nomadapi.Allocation) Allocation {
 	}
 }
 
+// Logs and ReadAllocFile ask the Nomad SERVER for an allocation's files, never the node that runs
+// it. The api package's AllocFS().Logs/ReadAt/Cat/Stream first dial the node's self-reported
+// HTTPAddr with this client's ACL token (grove's management token) and TLS name
+// client.<region>.nomad, which every node certificate grove issues carries: a node whose root is
+// hostile (a GPU node, a VM after a container escape, a cloud node) could advertise an address it
+// listens on and collect the token. The server reaches the node over the node's own RPC
+// connection instead (Nomad's forwardClientRPC), so nothing grove holds is sent to a node. Never
+// call those AllocFS methods or GetNodeClient*: client_nodedial_test.go asserts it.
 func (c *client) Logs(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
 	alloc, _, err := c.raw.Allocations().Info(allocID, qOpts(ctx))
 	if err != nil {
@@ -428,7 +439,7 @@ func (c *client) Logs(ctx context.Context, allocID, task, stream string, follow 
 	}
 
 	cancelCh := make(chan struct{})
-	frames, errCh := c.raw.AllocFS().Logs(alloc, follow, task, stream, "start", 0, cancelCh, qOpts(ctx))
+	frames, errCh := c.serverLogs(ctx, alloc.ID, follow, task, stream, cancelCh)
 
 	pr, pw := io.Pipe()
 
@@ -438,6 +449,57 @@ func (c *client) Logs(ctx context.Context, allocID, task, stream string, follow 
 	}()
 
 	return pr, nil
+}
+
+// serverLogs streams /v1/client/fs/logs from the server only (see Logs), decoding Nomad's
+// StreamFrames the way the api package's AllocFS().Logs does and dropping heartbeats.
+func (c *client) serverLogs(ctx context.Context, allocID string, follow bool, task, stream string, cancel <-chan struct{}) (<-chan *nomadapi.StreamFrame, <-chan error) {
+	errCh := make(chan error, 1)
+	q := qOpts(ctx)
+	q.Params = map[string]string{
+		"follow": strconv.FormatBool(follow),
+		"task":   task,
+		"type":   stream,
+		"origin": "start",
+		"offset": "0",
+	}
+	r, err := c.raw.Raw().Response("/v1/client/fs/logs/"+url.PathEscape(allocID), q)
+	if err != nil {
+		errCh <- err
+		return nil, errCh
+	}
+	frames := make(chan *nomadapi.StreamFrame, 10)
+	go func() {
+		defer r.Close()
+		dec := json.NewDecoder(r)
+		for {
+			select {
+			case <-cancel:
+				close(frames)
+				return
+			default:
+			}
+			var frame nomadapi.StreamFrame
+			if err := dec.Decode(&frame); err != nil {
+				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) {
+					close(frames)
+				} else {
+					errCh <- fmt.Errorf("decode log stream: %w", err)
+				}
+				return
+			}
+			if frame.IsHeartbeat() {
+				continue
+			}
+			select {
+			case frames <- &frame:
+			case <-cancel:
+				close(frames)
+				return
+			}
+		}
+	}()
+	return frames, errCh
 }
 
 var _ AllocFiles = (*client)(nil)
@@ -466,7 +528,9 @@ func (c *client) ReadAllocFile(ctx context.Context, allocID, path string, limit 
 	if err != nil {
 		return nil, fmt.Errorf("get allocation %s: %w", allocID, wrapNotFound(err))
 	}
-	rc, err := c.raw.AllocFS().ReadAt(alloc, path, 0, limit, qOpts(ctx))
+	q := qOpts(ctx)
+	q.Params = map[string]string{"path": path, "offset": "0", "limit": strconv.FormatInt(limit, 10)}
+	rc, err := c.raw.Raw().Response("/v1/client/fs/readat/"+url.PathEscape(alloc.ID), q)
 	if err != nil {
 		return nil, fmt.Errorf("read %s of allocation %s: %w", path, allocID, err)
 	}
