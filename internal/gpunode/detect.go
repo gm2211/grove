@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,24 +31,25 @@ type Runner interface {
 
 // Detect asks nvidia-smi (the first of NvidiaSMIPaths that exists, per exists) what GPUs this
 // machine has.
-func Detect(ctx context.Context, r Runner, exists func(string) bool) (compute.GPU, error) {
+func Detect(ctx context.Context, r Runner, exists func(string) bool) ([]compute.GPU, error) {
 	for _, p := range NvidiaSMIPaths {
 		if exists != nil && !exists(p) {
 			continue
 		}
 		out, stderr, err := r.Run(ctx, p, NvidiaSMIArgs...)
 		if err != nil {
-			return compute.GPU{}, fmt.Errorf("nvidia-smi: %v %s", err, strings.TrimSpace(stderr))
+			return nil, fmt.Errorf("nvidia-smi: %v %s", err, strings.TrimSpace(stderr))
 		}
 		return ParseNvidiaSMI(out)
 	}
-	return compute.GPU{}, errors.New("no nvidia-smi: the NVIDIA driver is not installed (on Windows, install the GeForce/Studio driver; WSL2 then sees the card)")
+	return nil, errors.New("no nvidia-smi: the NVIDIA driver is not installed (on Windows, install the GeForce/Studio driver; WSL2 then sees the card)")
 }
 
-// ParseNvidiaSMI reads NvidiaSMIArgs' output. Several GPUs count as one offer of the smallest
-// one's memory: a job asks for one GPU, and must fit whichever it gets.
-func ParseNvidiaSMI(out string) (compute.GPU, error) {
-	var g compute.GPU
+// ParseNvidiaSMI reads NvidiaSMIArgs' output: one GPU per kind of card, most memory first, with how
+// many of that kind there are. Cards of different kinds stay apart, so each is offered with its own
+// memory.
+func ParseNvidiaSMI(out string) ([]compute.GPU, error) {
+	var gpus []compute.GPU
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -55,24 +57,28 @@ func ParseNvidiaSMI(out string) (compute.GPU, error) {
 		}
 		f := strings.Split(line, ",")
 		if len(f) < 2 {
-			return compute.GPU{}, fmt.Errorf("nvidia-smi: unexpected line %q", line)
+			return nil, fmt.Errorf("nvidia-smi: unexpected line %q", line)
 		}
 		mem, err := strconv.Atoi(strings.TrimSpace(f[1]))
 		if err != nil || mem <= 0 {
-			return compute.GPU{}, fmt.Errorf("nvidia-smi: unreadable memory in %q", line)
+			return nil, fmt.Errorf("nvidia-smi: unreadable memory in %q", line)
 		}
-		capability := ""
+		g := compute.GPU{Backend: compute.BackendCUDA, Vendor: "nvidia", Model: compute.Slug(strings.TrimSpace(f[0])), MemoryMiB: mem, Count: 1}
 		if len(f) > 2 {
-			capability = strings.TrimSpace(f[2])
+			g.ComputeCapability = strings.TrimSpace(f[2])
 		}
-		if g.Count == 0 || mem < g.MemoryMiB {
-			g.Model, g.MemoryMiB, g.ComputeCapability = compute.Slug(strings.TrimSpace(f[0])), mem, capability
+		same := slices.IndexFunc(gpus, func(o compute.GPU) bool {
+			return o.Model == g.Model && o.MemoryMiB == g.MemoryMiB && o.ComputeCapability == g.ComputeCapability
+		})
+		if same >= 0 {
+			gpus[same].Count++
+			continue
 		}
-		g.Count++
+		gpus = append(gpus, g)
 	}
-	if g.Count == 0 {
-		return compute.GPU{}, errors.New("nvidia-smi lists no GPU")
+	if len(gpus) == 0 {
+		return nil, errors.New("nvidia-smi lists no GPU")
 	}
-	g.Backend, g.Vendor = compute.BackendCUDA, "nvidia"
-	return g, nil
+	slices.SortStableFunc(gpus, func(a, b compute.GPU) int { return b.MemoryMiB - a.MemoryMiB })
+	return gpus, nil
 }

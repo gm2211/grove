@@ -527,9 +527,13 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 	if err := s.validateGPU(req); err != nil {
 		return nil, false, err
 	}
+	gpuMinMiB, err := s.gpuMinMiB(ctx, req)
+	if err != nil {
+		return nil, false, err
+	}
 	// A tag becomes a digest here, before anything else looks at the image: from this line on the
 	// job carries only the pinned reference (record, meta and task_image alike).
-	req, err := s.pinEnvironment(ctx, req)
+	req, err = s.pinEnvironment(ctx, req)
 	if err != nil {
 		return nil, false, err
 	}
@@ -676,11 +680,17 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		meta["toolchain_hash"] = req.Environment.Toolchain.hash()
 	}
 
-	name := jobNameFor(req, req.Pool)
+	name := gpuJobName(jobNameFor(req, req.Pool), gpuMinMiB)
+	if gpuMinMiB > 0 {
+		if err := s.registerGPUVariant(ctx, req, gpuMinMiB); err != nil {
+			s.creds.RemoveJob(id)
+			return nil, false, err
+		}
+	}
 	res, err := s.dispatchNew(ctx, name, meta, payload, id)
 	if err != nil {
 		s.creds.RemoveJob(id)
-		s.notDispatched(ctx, id, req, name, err)
+		s.notDispatched(ctx, id, req, name, gpuMinMiB, err)
 		return nil, false, fmt.Errorf("dispatch %s: %w", name, err)
 	}
 
@@ -697,6 +707,7 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		},
 		NomadJobID:   res.DispatchedJobID,
 		Placeholders: recPlaceholders,
+		GPUMinMiB:    gpuMinMiB,
 	}
 	if err := s.store.put(rec); err != nil {
 		s.creds.RemoveJob(id)
@@ -727,7 +738,7 @@ func (s *service) dispatchNew(ctx context.Context, name string, meta map[string]
 // keeps a record of the refused submit (failed, never returned by an idempotency key lookup) that
 // the reconcile sweep uses to look again until dispatchCommitWindow has passed (sweepNotDispatched).
 // Without a token there is nothing to look for, and nothing is kept, as before.
-func (s *service) notDispatched(ctx context.Context, id string, req JobRequest, name string, dispatchErr error) {
+func (s *service) notDispatched(ctx context.Context, id string, req JobRequest, name string, gpuMinMiB int, dispatchErr error) {
 	td, ok := nomad.AsTokenDispatcher(s.nomad)
 	if !ok {
 		return
@@ -752,6 +763,7 @@ func (s *service) notDispatched(ctx context.Context, id string, req JobRequest, 
 		},
 		NotDispatched: true,
 		SweepUntil:    &until,
+		GPUMinMiB: gpuMinMiB,
 	}
 	if err := s.store.put(rec); err != nil {
 		slog.Warn("dispatch: could not record a refused dispatch", "id", id, "err", err)
@@ -775,7 +787,7 @@ func (s *service) sweepNotDispatched(ctx context.Context, now time.Time) {
 			if !ok || rec.SweepUntil == nil {
 				return
 			}
-			name := jobNameFor(rec.Request, rec.Request.Pool)
+			name := gpuJobName(jobNameFor(rec.Request, rec.Request.Pool), rec.GPUMinMiB)
 			n, err := td.StopDispatched(ctx, name, rec.ID)
 			if err != nil {
 				slog.Warn("dispatch: checking for a copy of a refused dispatch failed", "id", rec.ID, "job", name, "err", err)

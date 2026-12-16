@@ -13,7 +13,7 @@ import (
 
 // Poller is the node's broker poll (apiclient.Client.GPUNodePoll).
 type Poller interface {
-	GPUNodePoll(ctx context.Context, gpu *compute.GPU, report *server.GroveReport, wantIdentity bool) (*server.BrokerEntriesResponse, error)
+	GPUNodePoll(ctx context.Context, gpus []compute.GPU, report *server.GroveReport, wantIdentity bool) (*server.BrokerEntriesResponse, error)
 }
 
 // Agent keeps a GPU node's Nomad client enrolled: each Tick it reports its GPU, and asks for a new
@@ -23,7 +23,7 @@ type Agent struct {
 	Poll   Poller
 	Run    Runner
 	Paths  Paths
-	Detect func(ctx context.Context) (compute.GPU, error)
+	Detect func(ctx context.Context) ([]compute.GPU, error)
 	// Report and Update connect grove's self-update (cli selfUpdateState); either may be nil.
 	Report func() server.GroveReport
 	Update func()
@@ -74,10 +74,10 @@ func (a *Agent) needIdentity(now time.Time) bool {
 // Tick runs one poll.
 func (a *Agent) Tick(ctx context.Context) error {
 	log := a.log()
-	var gpu *compute.GPU
+	var gpus []compute.GPU
 	if a.Detect != nil {
 		if g, err := a.Detect(ctx); err == nil {
-			gpu = &g
+			gpus = g
 		} else {
 			log.Warn("gpu node: cannot read the GPU; reporting none", "err", err)
 		}
@@ -92,7 +92,7 @@ func (a *Agent) Tick(ctx context.Context) error {
 	if ask {
 		a.lastAsk = now
 	}
-	resp, err := a.Poll.GPUNodePoll(ctx, gpu, report, ask)
+	resp, err := a.Poll.GPUNodePoll(ctx, gpus, report, ask)
 	if err != nil {
 		return err
 	}

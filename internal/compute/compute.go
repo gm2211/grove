@@ -168,8 +168,8 @@ func (r Request) WantsBackend(b Backend) bool {
 	return r.Backend == "" || r.Backend == BackendAny || r.Backend == b
 }
 
-// minMiB is r.MinMemoryGiB in MiB, rounded up.
-func (r Request) minMiB() int { return int(math.Ceil(r.MinMemoryGiB * 1024)) }
+// MinMiB is r.MinMemoryGiB in MiB, rounded up.
+func (r Request) MinMiB() int { return int(math.Ceil(r.MinMemoryGiB * 1024)) }
 
 // Offer is one place a GPU job can run: a pool's VM (or node) on one worker with a GPU.
 type Offer struct {
@@ -202,8 +202,8 @@ func (o Offer) Fits(r Request) (bool, string) {
 	if !r.WantsBackend(o.GPU.Backend) {
 		return false, fmt.Sprintf("it has %s, the job asks for %s", o.GPU.Backend, r.Backend)
 	}
-	if o.UsableMemoryMiB < r.minMiB() {
-		return false, fmt.Sprintf("its GPU can use %s, the job needs %s", GiB(o.UsableMemoryMiB), GiB(r.minMiB()))
+	if o.UsableMemoryMiB < r.MinMiB() {
+		return false, fmt.Sprintf("its GPU can use %s, the job needs %s", GiB(o.UsableMemoryMiB), GiB(r.MinMiB()))
 	}
 	return true, ""
 }
@@ -273,5 +273,5 @@ func WhyNone(offers []Offer, r Request) string {
 		}
 	}
 	return fmt.Sprintf("the job needs %s of GPU memory and the largest %s is %s (%s in pool %s)",
-		GiB(r.minMiB()), want, GiB(best.UsableMemoryMiB), best.Worker, best.Pool)
+		GiB(r.MinMiB()), want, GiB(best.UsableMemoryMiB), best.Worker, best.Pool)
 }

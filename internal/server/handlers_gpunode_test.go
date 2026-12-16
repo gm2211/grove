@@ -42,7 +42,7 @@ func gpuPoll(t *testing.T, srv *Server, token, query string, gpu *compute.GPU) B
 	req.RemoteAddr = "127.0.0.1:1"
 	req.Header.Set("Authorization", "Bearer "+token)
 	if gpu != nil {
-		SetGPUReport(req.Header, *gpu)
+		SetGPUReport(req.Header, []compute.GPU{*gpu})
 	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -114,7 +114,7 @@ func TestParseGPUReport(t *testing.T) {
 	}
 	h.Set(GPUReportHeader, `{"backend":"cuda","memoryMiB":16303,"vendor":"evil","unified":true,"computeCapability":"12.0; rm","count":999}`)
 	g, ok := ParseGPUReport(h)
-	if !ok || g.Vendor != "nvidia" || g.Unified || g.ComputeCapability != "" || g.Count != 64 {
+	if !ok || len(g) != 1 || g[0].Vendor != "nvidia" || g[0].Unified || g[0].ComputeCapability != "" || g[0].Count != 64 {
 		t.Errorf("got %+v %v", g, ok)
 	}
 	h.Set(GPUReportHeader, strings.Repeat("x", 2000))
@@ -143,5 +143,38 @@ func TestJoin_GPUNodeRequestIsBrokerOnlyAndRecorded(t *testing.T) {
 	}
 	if !access.GPUNodeNames()["g-windows"] {
 		t.Fatal("approved GPU node has no RoleGPUNode credential")
+	}
+}
+
+// Each kind of card is offered with its own memory, while the report's top level still says what a
+// control plane from before Cards reads: the smallest card and how many there are.
+func TestGPUReport_MixedCards(t *testing.T) {
+	big := compute.GPU{Backend: compute.BackendCUDA, Vendor: "nvidia", Model: "nvidia-geforce-rtx-5080", MemoryMiB: 16303, ComputeCapability: "12.0", Count: 1}
+	small := compute.GPU{Backend: compute.BackendCUDA, Vendor: "nvidia", Model: "nvidia-geforce-rtx-3070", MemoryMiB: 8192, ComputeCapability: "8.6", Count: 1}
+	h := http.Header{}
+	SetGPUReport(h, []compute.GPU{big, small})
+	got, ok := ParseGPUReport(h)
+	if !ok || len(got) != 2 || got[0] != big || got[1] != small {
+		t.Fatalf("got %+v %v", got, ok)
+	}
+	var legacy compute.GPU
+	if err := json.Unmarshal([]byte(h.Get(GPUReportHeader)), &legacy); err != nil || legacy.MemoryMiB != 8192 || legacy.Count != 2 {
+		t.Fatalf("legacy view %+v %v", legacy, err)
+	}
+	// An older node sends no cards.
+	h.Set(GPUReportHeader, `{"backend":"cuda","model":"nvidia-geforce-rtx-3070","memoryMiB":8192,"count":2}`)
+	if got, ok := ParseGPUReport(h); !ok || len(got) != 1 || got[0].Count != 2 {
+		t.Fatalf("older node: %+v %v", got, ok)
+	}
+	// Too many kinds for the header: the summary still goes out.
+	var many []compute.GPU
+	for i := range 20 {
+		g := big
+		g.MemoryMiB += i
+		many = append(many, g)
+	}
+	SetGPUReport(h, many)
+	if got, ok := ParseGPUReport(h); !ok || len(got) != 1 || got[0].Count != 20 {
+		t.Fatalf("many kinds: %+v %v", got, ok)
 	}
 }
