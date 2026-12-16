@@ -1640,6 +1640,11 @@ and one per 10 minutes (30 seconds after a run that failed). The probe job is ne
 the result per VM is in `~/.config/grove/not-joined.json` under `probe`. A control plane older than
 this feature never answers, and verify says so; `--no-test-job` skips the test.
 
+The control plane also runs this test by itself, on every worker that should have VMs: five minutes
+after the worker reports a new grove version, and every 6 hours. A failed test is repeated every 10
+minutes. After 30 minutes of failures the worker is a `job-check-failed` problem in `GET /fleet`,
+with the reason, until a test passes. Offline, paused and snoozed workers are left alone.
+
 **Can the control plane `tailscale ssh` to this Mac?** `grove worker verify`, `grove setup` and
 `grove doctor --fix` also ask the control plane (`Grove-Worker-Request: ssh=<id>`, the same poll, no
 new route) to run `tailscale ssh <account>@<this Mac's tailnet address> -o BatchMode=yes -o

@@ -1,0 +1,122 @@
+package nomadprobe
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gm2211/grove/internal/orchard"
+)
+
+// watchWorld is a Watch whose test jobs answer whatever the test says.
+type watchWorld struct {
+	*Watch
+	mu      sync.Mutex
+	now     time.Time
+	version string
+	workers []orchard.Worker
+	answer  Result
+	runs    int
+}
+
+func (f *watchWorld) Run(_ context.Context, _, _ string) Result {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.runs++
+	return f.answer
+}
+
+var (
+	passed = Result{Done: true, VMs: []VMResult{{VM: "macos-a-0", Status: StatusOK}}}
+	noVM   = Result{Done: true, Note: noteNoVM}
+)
+
+func newWatchWorld() *watchWorld {
+	f := &watchWorld{now: time.Unix(1_800_000_000, 0), version: "0.1.8", workers: []orchard.Worker{{Name: "a"}}, answer: passed}
+	f.Watch = &Watch{Prober: f, Now: func() time.Time { return f.now },
+		Version: func(string) string { return f.version },
+		Workers: func(context.Context) ([]orchard.Worker, error) { return f.workers, nil }}
+	return f
+}
+
+// pass ticks every minute for d.
+func (f *watchWorld) pass(d time.Duration) {
+	for end := f.now.Add(d); f.now.Before(end); f.now = f.now.Add(time.Minute) {
+		f.Tick(context.Background())
+	}
+}
+
+func TestWatch_ChecksAfterAnUpdateAndOnSchedule(t *testing.T) {
+	f := newWatchWorld()
+	f.pass(time.Hour)
+	if f.runs != 1 {
+		t.Fatalf("%d checks in the first hour, want 1", f.runs)
+	}
+	f.version = "0.1.9"
+	f.pass(CheckAfterUpdate + 2*time.Minute)
+	if f.runs != 2 {
+		t.Fatalf("%d checks after an update, want 2", f.runs)
+	}
+	f.pass(CheckEvery + time.Minute)
+	if f.runs != 3 {
+		t.Fatalf("%d checks six hours later, want 3", f.runs)
+	}
+}
+
+// 2026-12-16: every worker updated to a version that could start no VM.
+func TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns(t *testing.T) {
+	f := newWatchWorld()
+	f.pass(time.Hour)
+	f.version, f.answer = "0.1.9", noVM
+	f.pass(20 * time.Minute)
+	if p := f.Problems(); len(p) != 0 {
+		t.Fatalf("a problem while new VMs may still be booting: %+v", p)
+	}
+	f.pass(30 * time.Minute)
+	p := f.Problems()
+	if len(p) != 1 || p[0].Worker != "a" || p[0].Grove != "0.1.9" || !strings.Contains(p[0].Detail, "no running VM") {
+		t.Fatalf("problems = %+v", p)
+	}
+	f.answer = passed
+	f.pass(CheckRetry + time.Minute)
+	if p := f.Problems(); len(p) != 0 {
+		t.Fatalf("still a problem after a job ran: %+v", p)
+	}
+}
+
+// What says nothing about the worker is never held against it.
+func TestWatch_OnlyTheWorkersOwnFailuresCount(t *testing.T) {
+	for name, res := range map[string]Result{
+		"refused":                {Done: true, Refused: true, Note: "already running"},
+		"cut off":                {},
+		"control plane's Nomad":  {Done: true, VMs: []VMResult{{VM: "v", Status: StatusFailed, Detail: noteNoNodes + "refused"}}},
+		"unreadable fleet":       {Done: true, Note: "cannot read the fleet spec: x"},
+		"only sealed or GPU VMs": {Done: true, Note: noteUntested},
+	} {
+		f := newWatchWorld()
+		f.answer = res
+		f.pass(2 * time.Hour)
+		if p := f.Problems(); len(p) != 0 || f.runs == 0 {
+			t.Errorf("%s: %d checks, problems %+v", name, f.runs, p)
+		}
+	}
+}
+
+func TestWatch_LeavesOfflineAndPausedWorkersAlone(t *testing.T) {
+	for _, w := range []orchard.Worker{{Name: "a", Offline: true}, {Name: "a", SchedulingPaused: true}} {
+		f := newWatchWorld()
+		f.answer = noVM
+		f.pass(time.Hour)
+		if len(f.Problems()) != 1 {
+			t.Fatal("not a problem before it left")
+		}
+		runs := f.runs
+		f.workers = []orchard.Worker{w}
+		f.pass(time.Hour)
+		if f.runs != runs || len(f.Problems()) != 0 {
+			t.Errorf("%+v: checked %d more times, problems %+v", w, f.runs-runs, f.Problems())
+		}
+	}
+}

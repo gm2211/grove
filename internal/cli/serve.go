@@ -245,8 +245,13 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts.VMFirewalls = vmFirewalls
 	rejoins := &fleet.RejoinRequests{}
 	serverOpts.Rejoins = rejoins
+	var jobChecks *nomadprobe.Watch
 	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
 		serverOpts.NomadProbe = prober // never a typed nil in the interface
+		jobChecks = &nomadprobe.Watch{Prober: prober, Workers: func(ctx context.Context) ([]orchard.Worker, error) {
+			return workersWithVMs(ctx, cfg.Fleet, gated)
+		}}
+		serverOpts.JobChecks = jobChecks.Problems
 	}
 	serverOpts.SSHProbe = newSSHProber()
 	serverOpts.WorkerVMImages = func(ctx context.Context, worker string) ([]string, error) {
@@ -300,6 +305,10 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		serverOpts.CloudNodes = cloudNodes
 	}
 	srv := server.New(oc, nc, ds, ac, serverOpts)
+	if jobChecks != nil {
+		jobChecks.Version = srv.WorkerGroveVersion
+		go jobChecks.Run(ctx, time.Minute)
+	}
 	if cloudNodes != nil {
 		go cloudNodes.RunLoop(ctx, cloudNodeTick)
 	}
@@ -945,6 +954,29 @@ func newSSHProber() *sshprobe.Prober {
 			return ok
 		},
 	}
+}
+
+// workersWithVMs lists the workers that some pool of the fleet makes VMs on.
+func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client) ([]orchard.Worker, error) {
+	spec, err := fleet.Load(fleetPath)
+	if err != nil {
+		return nil, err
+	}
+	all, err := orch.ListWorkers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []orchard.Worker
+	for _, w := range all {
+		labels := w.Labels
+		if labels == nil {
+			labels = map[string]string{} // nil means "unknown" to VMImagesFor
+		}
+		if len(spec.VMImagesFor(labels)) > 0 {
+			out = append(out, w)
+		}
+	}
+	return out, nil
 }
 
 // newNomadProber builds the control plane's test-job runner (internal/nomadprobe) from the

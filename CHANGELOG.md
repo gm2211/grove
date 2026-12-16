@@ -4,6 +4,11 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **The control plane checks that each Mac really runs jobs.** It runs its test job on every worker
+  soon after the worker updates grove and every 6 hours, and lists a worker where the job has not
+  run for 30 minutes as a `job-check-failed` problem. Until now an update that broke a worker's VMs
+  showed only as jobs that never started.
+
 - **App builds in a VM that shares the Mac's Xcode no longer fail at random.** Once a guest had
   opened enough files, the share gave Xcode's own headers new file IDs, sometimes in the middle of
   a build, and clang then failed with `redefinition of module 'SwiftShims'` (exit 65, or exit 1

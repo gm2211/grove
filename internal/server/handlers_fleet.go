@@ -218,6 +218,18 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	resp.Problems = append(fleet.Problems(vms, nodes, now), fleet.HeldProblems(missing, vms)...)
 	resp.Problems = append(resp.Problems,
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
+	if s.opts.JobChecks != nil {
+		// A worker whose problem is listed already says why no job runs there.
+		listed := map[string]bool{}
+		for _, p := range resp.Problems {
+			listed[p.Worker] = true
+		}
+		for _, p := range s.opts.JobChecks() {
+			if !listed[p.Worker] && !snoozed[p.Worker] {
+				resp.Problems = append(resp.Problems, p)
+			}
+		}
+	}
 	if resp.Problems == nil {
 		resp.Problems = []fleet.Problem{}
 	}
