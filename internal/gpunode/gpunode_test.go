@@ -185,12 +185,12 @@ func TestConfigsParseAndFence(t *testing.T) {
 type fakePoller struct {
 	asked []bool
 	resp  func(want bool) *server.BrokerEntriesResponse
-	gpu   *compute.GPU
+	gpus  []compute.GPU
 }
 
 func (f *fakePoller) GPUNodePoll(_ context.Context, gpus []compute.GPU, _ *server.GroveReport, want bool) (*server.BrokerEntriesResponse, error) {
 	f.asked = append(f.asked, want)
-	f.gpu = gpu
+	f.gpus = gpus
 	return f.resp(want), nil
 }
 
@@ -212,8 +212,8 @@ func TestAgentEnrolsThenOnlyRenews(t *testing.T) {
 	if err := a.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !poll.asked[0] || poll.gpu == nil || poll.gpu.MemoryMiB != 16303 {
-		t.Fatalf("first tick: asked %v gpu %+v", poll.asked, poll.gpu)
+	if !poll.asked[0] || len(poll.gpus) != 1 || poll.gpus[0].MemoryMiB != 16303 {
+		t.Fatalf("first tick: asked %v gpu %+v", poll.asked, poll.gpus)
 	}
 	if !strings.Contains(strings.Join(run.calls, "\n"), "systemctl restart nomad") {
 		t.Fatalf("nomad not restarted: %v", run.calls)
