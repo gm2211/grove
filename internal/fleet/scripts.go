@@ -357,6 +357,15 @@ if [ ! -d "$grove_macos_sdk" ]; then
   echo "grove: shared Xcode did not provide a usable macOS SDK" >&2
   exit 1
 fi
+# The share numbers a file when the guest looks it up, and numbers it anew once the guest's vnode
+# table has let go of it. Xcode reaches one SDK by two names (MacOSX.sdk, MacOSX27.3.sdk), so a
+# header renumbered during a build looks like two files to clang: "redefinition of module
+# 'SwiftShims'". The default table (about 195,000) fills up in use; make room for far more.
+grove_vnodes=600000
+if [ "$(sysctl -n kern.maxvnodes)" -lt "$grove_vnodes" ]; then
+  grove_priv sysctl -w "kern.maxvnodes=$grove_vnodes" ||
+    echo "grove: could not raise kern.maxvnodes; Xcode builds may fail with redefined modules" >&2
+fi
 `
 
 // BuildShutdownScript renders the default guest ShutdownScript (for a Nomad without ACLs): drain
