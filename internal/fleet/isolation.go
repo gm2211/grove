@@ -75,7 +75,7 @@ func sealedMacOSStartupScript() string {
 		"@GROVE_PRIV@", strings.TrimSuffix(grovePrivFunc, "\n"),
 		"@PUBLIC_DNS@", strings.TrimSuffix(macosDNSScript("127.0.0.1"), "\n"),
 		"@JOB_USER@", strings.TrimSuffix(macosJobUserScript, "\n"),
-		"@LOCKDOWN@", strings.TrimSuffix(macosLockdownScript, "\n"),
+		"@LOCKDOWN@", strings.TrimSuffix(MacOSPAMCheck+macosAuthorizationScript, "\n"),
 		"@SSH_FENCE@", strings.TrimSuffix(macosPFInstall(sealedMacOSFenceRules, macosFenceLoader(false)), "\n"),
 	).Replace(sealedMacOSStartupScriptTemplate)
 }
