@@ -106,6 +106,18 @@ func (e *GPUNodeEnroller) Identity(ctx context.Context, name string) (*NodeIdent
 	if pool == "" {
 		return nil, errors.New("fleet.yaml has no GPU node pool (a pool with gpu: {backend: cuda}); add one (docs/GPU.md)")
 	}
+	return e.IdentityIn(ctx, name, pool)
+}
+
+// IdentityIn is Identity for the node pool pool, which the caller has chosen: a cloud node's pool
+// (internal/cloudnode) is the one its operator added it to.
+func (e *GPUNodeEnroller) IdentityIn(ctx context.Context, name, pool string) (*NodeIdentity, error) {
+	if e == nil || e.Certs == nil || e.Intros == nil || e.Pools == nil || e.Nodes == nil {
+		return nil, errors.New("this control plane runs Nomad without mutual TLS, so it has no identity to give a node")
+	}
+	if strings.TrimSpace(e.RPCAddress) == "" {
+		return nil, errors.New("this control plane does not know its Nomad RPC address")
+	}
 	now := time.Now()
 	if e.Now != nil {
 		now = e.Now()
@@ -120,7 +132,7 @@ func (e *GPUNodeEnroller) Identity(ctx context.Context, name string) (*NodeIdent
 		return nil, err
 	}
 	if !registered {
-		if err := e.Pools.EnsureNodePool(ctx, pool, "grove GPU node pool "+pool); err != nil {
+		if err := e.Pools.EnsureNodePool(ctx, pool, "grove node pool "+pool); err != nil {
 			return nil, err
 		}
 		if id.IntroToken, err = e.Intros.CreateIntroToken(ctx, name, pool, introTokenTTL); err != nil {
@@ -128,4 +140,26 @@ func (e *GPUNodeEnroller) Identity(ctx context.Context, name string) (*NodeIdent
 		}
 	}
 	return id, nil
+}
+
+// CloudIdentity is IdentityIn for a cloud node (internal/cloudnode): only when pool is, in
+// fleet.yaml as it is now, a cloud pool (Pool.Cloud), so an operator's typo or a changed fleet.yaml
+// can never put an untrusted machine into a pool whose jobs trust their machine.
+func (e *GPUNodeEnroller) CloudIdentity(ctx context.Context, name, pool string) (*NodeIdentity, error) {
+	if e == nil || e.Spec == nil {
+		return nil, errors.New("this control plane runs Nomad without mutual TLS, so it has no identity to give a cloud node")
+	}
+	spec, err := e.Spec()
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range spec.Pools {
+		if p.Name == pool {
+			if !p.CloudNodes() {
+				return nil, fmt.Errorf("pool %q is not a cloud pool (cloud: {} in fleet.yaml); a cloud node joins only a cloud pool", pool)
+			}
+			return e.IdentityIn(ctx, name, pool)
+		}
+	}
+	return nil, fmt.Errorf("fleet.yaml has no pool %q", pool)
 }

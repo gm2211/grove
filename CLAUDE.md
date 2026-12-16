@@ -37,6 +37,7 @@ internal/registryauth/        operator-armed registry pull login for Linux pools
 internal/broker/              per-worker credential broker: placeholders in, real tokens out (see below)
 internal/cutoff/              emergency kill switch: the cutoff record and the reconciler's gate (see below)
 internal/compute/             GPU shape: what a worker advertises (labels), what a job asks (JobRequest.GPU), ranking offers (docs/GPU.md)
+internal/cloudnode/           cloud nodes (docs/CLOUD.md): the control plane's outbound SSH tunnels, the node store (see below)
 internal/gpunode/             a GPU node's own side (WSL2/Linux + NVIDIA): nvidia-smi report, Nomad identity checks and files (see below)
 internal/nomadprobe/           the control plane's one-line test job on one VM's Nomad node, asked for by that VM's worker (see below)
 internal/sshprobe/             the control plane's `tailscale ssh <account>@<worker Mac> true`, asked for by that worker (see below)
@@ -285,6 +286,32 @@ route) carries the GPU report in and the Nomad identity out (`?nomadNode=1`,
 - The Windows keep-alive is a logon scheduled task: never a stored password or auto-login.
   Every download is pinned (Ubuntu rootfs by SHA256SUMS, Nomad and the plugin by SHA-256, the
   NVIDIA apt key by fingerprint).
+
+## Cloud nodes — zero trust, keep it that way
+
+A cloud pool (`cloud: {}`, docs/CLOUD.md) has no VMs: rented Linux machines run its jobs and grove
+trusts them with nothing. `grove cloud add` (control plane, edits `cloud-nodes.json` under a flock)
+pins a node's SSH host key by the fingerprint the node printed; `grove serve` (`internal/cloudnode`
+`Manager`, `internal/cli/serve_cloud.go`) dials OUT to each over SSH as `grove`, pushes its Nomad
+identity on the session's stdin (`fleet.GPUNodeEnroller.CloudIdentity`: only into a pool that is a
+cloud pool in fleet.yaml now) and asks its sshd to listen on the control plane's Nomad RPC address,
+which `grove cloud-node apply` aliases on the node's lo.
+
+- Never ingress: nothing on a cloud node may open a connection toward the operator's machines, and
+  a node never joins the tailnet. The tunnel carries a connection home only when its first byte is
+  Nomad's RpcTLS (0x04), and only to the configured Nomad RPC address. Never widen it (no broker,
+  no HTTP, no Orchard, no address the node picks). `internal/cloudnode/tunnel_test.go` asserts it.
+- The node's `grove` account: no password (`*`, never a stored or set one), root-owned home and
+  `authorized_keys` (`restrict,port-forwarding,permitlisten="*:4647",command=...`), sshd `Match User
+  grove` with `AllowTcpForwarding remote` and no TTY, sudoers for exactly
+  `/usr/local/bin/grove cloud-node apply` (checked with `visudo -cf`). `apply` reads at most 64 KiB
+  of identity JSON from stdin, never argv, and aliases only plain unicast IPv4.
+- A cloud pool is `PoolConfig.Untrusted` (and `NoBroker`): never placed or fallen back into, its
+  jobs never fall back out, `credentials` and named `secrets` are refused at submit, no clone token
+  is asked for, and the record carries `Untrusted`. `internal/dispatch/untrusted_test.go` asserts it.
+- The cutoff closes every tunnel and marks every node severed (`Options.CloudNodes`, first after
+  the record) and drains nodes by name or `grove_cloud_node` meta; only `grove cloud add` brings one
+  back. The roll call keeps one node per live cloud node name in its pool (`machineNodePool`).
 
 ## macOS guest admin password
 

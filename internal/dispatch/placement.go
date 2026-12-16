@@ -41,7 +41,8 @@ func (s *service) placePool(ctx context.Context, req JobRequest) (string, error)
 	var refused []string
 	for _, name := range names {
 		pc := s.pools[name]
-		if pc.Isolated || pc.GPU != "" {
+		if pc.Isolated || pc.GPU != "" || pc.Untrusted {
+			// A cloud node pool runs a job only when the job names it.
 			continue
 		}
 		if why := pc.refuses(req); why != "" {
