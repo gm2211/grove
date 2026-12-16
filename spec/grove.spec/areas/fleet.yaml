@@ -40,3 +40,12 @@ behaviors:
     description: A failed or boot-looping VM is rebuilt.
     details: L10. Temporal property (unhealthyIsRebuilt in fleet.qnt), checked by TLC.
     tags: [liveness, l10]
+  - id: each-worker-proven-to-run-jobs
+    description: >-
+      The control plane runs its own test job on every worker that should have VMs, soon after the
+      worker reports a new grove version and every six hours. A worker where it has not run for 30
+      minutes is listed as a problem until it does.
+    details: >-
+      Only failures of the worker count: a test the control plane could not run says nothing about
+      it. Offline, paused and snoozed workers are left alone. Pinned by nomadprobe's Watch tests.
+    tags: [liveness]

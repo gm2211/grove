@@ -245,6 +245,14 @@ func (g *workerGroves) status(worker string) *WorkerGrove {
 	}
 }
 
+// WorkerGroveVersion is the grove version worker's broker last reported, or "".
+func (s *Server) WorkerGroveVersion(worker string) string {
+	if g := s.workerGroves.status(worker); g != nil {
+		return g.Version
+	}
+	return ""
+}
+
 // observeGroveReport records the report a bound broker credential's sync carries and says
 // whether its worker should update now.
 func (s *Server) observeGroveReport(r *http.Request, worker string) bool {

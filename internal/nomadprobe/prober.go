@@ -244,7 +244,7 @@ func (p *Prober) begin(worker, id string) (*run, bool) {
 }
 
 func (p *Prober) execute(r *run, worker, id string) {
-	slog.Info("nomad probe: a worker asked for a test job on each of its VMs", "worker", worker)
+	slog.Info("nomad probe: running a test job on each VM of a worker", "worker", worker)
 	// Bounded: every VM's wait is AllocTimeout and they run side by side.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*p.allocTimeout()+time.Minute)
 	defer cancel()
@@ -269,6 +269,13 @@ func (p *Prober) execute(r *run, worker, id string) {
 	close(r.done)
 }
 
+// Notes and details that say who is at fault, for Watch.
+const (
+	noteNoVM     = "no running VM of this worker is in a pool that takes test jobs"
+	noteUntested = "this worker's running VMs are all in pools that take no test jobs"
+	noteNoNodes  = "cannot list Nomad's nodes: "
+)
+
 type target struct {
 	vm   orchard.VM
 	pool string
@@ -288,6 +295,7 @@ func (p *Prober) runAll(ctx context.Context, worker, id string) ([]VMResult, str
 		return nil, "cannot list this worker's VMs: " + capDetail(err.Error())
 	}
 	var targets []target
+	untested := false
 	for _, vm := range vms {
 		pool, host := fleet.PoolAndHost(vm)
 		w := vm.Worker
@@ -299,18 +307,22 @@ func (p *Prober) runAll(ctx context.Context, worker, id string) ([]VMResult, str
 		}
 		pc, ok := pools[pool]
 		if !ok || pc.Isolated || pc.GPU != "" || pc.NoBroker {
+			untested = true
 			continue
 		}
 		targets = append(targets, target{vm: vm, pool: pool, pc: pc})
 	}
 	if len(targets) == 0 {
-		return nil, "no running VM of this worker is in a pool that takes test jobs"
+		if untested {
+			return nil, noteUntested
+		}
+		return nil, noteNoVM
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].vm.Name < targets[j].vm.Name })
 
 	nodes, err := p.Nodes.ListNodeSummaries(ctx)
 	if err != nil {
-		note := "cannot list Nomad's nodes: " + capDetail(err.Error())
+		note := noteNoNodes + capDetail(err.Error())
 		out := make([]VMResult, len(targets))
 		for i, t := range targets {
 			out[i] = VMResult{VM: t.vm.Name, Pool: t.pool, Status: StatusFailed, Detail: note}

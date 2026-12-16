@@ -74,6 +74,9 @@ type Options struct {
 	// NomadProbe runs the test job a worker asks for (WorkerRequestHeader `probe=`). Nil answers
 	// every such request as refused.
 	NomadProbe NomadProber
+	// JobChecks lists the workers on which the control plane's scheduled test job keeps failing
+	// (nomadprobe.Watch.Problems). Nil when nothing checks.
+	JobChecks func() []fleet.Problem
 	// SSHProbe tries `tailscale ssh` to a worker when it asks (WorkerRequestHeader `ssh=`) and
 	// keeps the latest verdict for GET /fleet. Nil answers every such request as unavailable.
 	SSHProbe SSHProber
