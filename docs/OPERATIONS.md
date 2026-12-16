@@ -789,8 +789,12 @@ and for deploy jobs ghcr.io, app.terraform.io, api.render.com and api.cloudflare
 - masks that token in the response headers and body (as is, URL- or JSON-escaped, base64), and
   refuses an upstream reply in an encoding it can't read through.
 
-Any other HTTPS is a plain tunnel and plain HTTP is relayed, both to public addresses only: the
-tailnet, the LAN, the host and every other private or special range are refused.
+Any other HTTPS is a plain tunnel and plain HTTP is relayed, both to public IPv4 addresses only:
+the tailnet, the LAN, the host and every other private or special range are refused, and so are the
+Mac's own addresses and the networks its interfaces are on, whatever range they fall in. IPv6 is
+never dialed: the Mac's own global IPv6 address counts as public, and the broker connects from the
+Mac, so it would reach every service the Mac listens on. A host with only IPv6 addresses is
+refused with a message saying so.
 
 Entries live in memory only, on the control plane and on each broker. A control-plane restart
 forgets every token, and running jobs get them back when their submitter sends them again

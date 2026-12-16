@@ -340,7 +340,10 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
   header: anything else lets a job make an upstream store or echo the token.
 - Never follow redirects, never add HTTP/2 or protocol upgrades on intercepted hosts, and never
   pass on a response the stripper can't read (an unrequested `Content-Encoding`).
-- Tunnels and plain HTTP go through `Dialer`, which dials only public addresses it resolved itself.
+- Tunnels and plain HTTP go through `Dialer`, which dials only public IPv4 addresses it resolved
+  itself, and never one of this Mac's own addresses or a network an interface of it is on
+  (`Dialer.Local`; a failure to list them refuses everything). Never IPv6: the Mac's own global
+  IPv6 address is "public", and a job can learn it from any what-is-my-address service.
 - Entries are in memory only, on both sides (`Registry`, `Store`), with a lease. Only a
   credential whose single scope is `broker` reads `GET /broker/entries`, and only its own worker's.
 - A placeholder works only from its job's VM (spec S8). The control plane sends the VM's name;
