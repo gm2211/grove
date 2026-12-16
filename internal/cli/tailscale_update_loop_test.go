@@ -91,7 +91,11 @@ func TestTailscaleBlocked_NamesTheOneFix(t *testing.T) {
 	if got := tailscaleBlocked("darwin", install.TailscaleInfo{Variant: install.TailscaleAppStore}, install.Options{}); got == "" {
 		t.Fatal("App Store build not blocked")
 	}
-	// No root helper on this test machine: the standalone app needs one, named with its fix.
+	// With no root helper, the standalone app needs one, named with its fix.
+	has, lacks := rootHelperUpdatesTailscale, rootHelperLacksTailscale
+	t.Cleanup(func() { rootHelperUpdatesTailscale, rootHelperLacksTailscale = has, lacks })
+	none := func(install.Options) bool { return false }
+	rootHelperUpdatesTailscale, rootHelperLacksTailscale = none, none
 	if got := tailscaleBlocked("darwin", install.TailscaleInfo{Variant: install.TailscaleStandalone}, install.Options{}); got == "" {
 		t.Fatal("standalone with no root helper not blocked")
 	}
