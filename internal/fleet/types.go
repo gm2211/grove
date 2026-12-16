@@ -161,18 +161,30 @@ const FallbackNone = "none"
 // for none. Only a shared pool falls back, only to another shared pool, and only to one with the
 // same guest OS: a Linux pool's job never runs on macOS (or the other way round), it waits for a
 // VM of its own pool (an elastic pool scales up for it) or fails saying why. A sealed pool's jobs
-// run under different isolation and on the control plane's own Nomad client. Nothing falls back
-// by default.
+// run under different isolation and on the control plane's own Nomad client, and a GPU node pool
+// (Nodes) runs no broker and is no VM grove made, so nothing falls back into either. Nothing falls
+// back by default.
 func (s *Spec) FallbackFor(p Pool) string {
 	if p.Isolated() || p.Fallback == "" || p.Fallback == FallbackNone {
 		return ""
 	}
 	for _, q := range s.Pools {
-		if q.Name == p.Fallback && q.Name != p.Name && !q.Isolated() && q.MacOS() == p.MacOS() {
+		if q.Name == p.Fallback && q.Name != p.Name && !q.Isolated() && !q.Nodes() && q.MacOS() == p.MacOS() {
 			return q.Name
 		}
 	}
 	return ""
+}
+
+// nodesFallback reports whether p names a GPU node pool (Nodes) as its fallback, which FallbackFor
+// ignores: a redispatch carries the first dispatch's payload, and that pool runs no broker.
+func (s *Spec) nodesFallback(p Pool) bool {
+	for _, q := range s.Pools {
+		if q.Name == p.Fallback && q.Nodes() {
+			return true
+		}
+	}
+	return false
 }
 
 // crossOSFallback reports whether p names a fallback pool of another guest OS, which FallbackFor

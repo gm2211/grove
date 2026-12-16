@@ -378,11 +378,11 @@ image to fall back to: its VM shows as `image-unavailable` and is retried every 
 
 ## Where pools run: every Mac that is up and can get the image
 
-A pool names what a job asks for (`linux`, `macos`), never a Mac. `grove serve` runs each pool on
-every Mac that is online, unpaused and able to get the pool's image, and that set changes by
-itself as Macs sleep, reboot, leave and come back. A Linux pool is a Linux VM on a Mac: any Mac
-runs one, so with `minPerWorker: 0` (the starter fleet) Linux VMs exist only on the Macs that have
-Linux jobs waiting, and go once idle.
+Offline pools run a fixed number of single-use VMs on each eligible Mac. The updated
+starter uses one Linux VM and one macOS VM per eligible worker. Earlier unedited starter
+files are migrated automatically. For custom files, replace elastic bounds with
+`perWorker` and follow [the offline rollout guide](OFFLINE.md). The legacy autoscaler
+depends on in-guest Nomad clients, which offline VMs do not run.
 
 **grove learns which Macs have a pool's image.** When a Mac fails to get it ("failed to clone",
 "failed to pull") while another Mac runs it, or while it is a local Tart VM (a name with no `/`,
@@ -823,8 +823,12 @@ and for deploy jobs ghcr.io, app.terraform.io, api.render.com and api.cloudflare
 - masks that token in the response headers and body (as is, URL- or JSON-escaped, base64), and
   refuses an upstream reply in an encoding it can't read through.
 
-Any other HTTPS is a plain tunnel and plain HTTP is relayed, both to public addresses only: the
-tailnet, the LAN, the host and every other private or special range are refused.
+Any other HTTPS is a plain tunnel and plain HTTP is relayed, both to public IPv4 addresses only:
+the tailnet, the LAN, the host and every other private or special range are refused, and so are the
+Mac's own addresses and the networks its interfaces are on, whatever range they fall in. IPv6 is
+never dialed: the Mac's own global IPv6 address counts as public, and the broker connects from the
+Mac, so it would reach every service the Mac listens on. A host with only IPv6 addresses is
+refused with a message saying so.
 
 Entries live in memory only, on the control plane and on each broker. A control-plane restart
 forgets every token, and running jobs get them back when their submitter sends them again

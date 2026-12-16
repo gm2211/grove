@@ -220,3 +220,30 @@ func TestFallback_NeverAcrossOperatingSystems(t *testing.T) {
 		t.Fatalf("status=%s fallback=%+v dispatches=%d, want the job still pending on linux", got.Status, got.Fallback, len(nc.dispatchCalls))
 	}
 }
+
+// A redispatch carries the first dispatch's payload (named secrets, and for a host the broker
+// doesn't serve, the clone token itself), so a job never moves into a pool of machines grove
+// didn't make or one that runs no broker.
+func TestFallback_NeverIntoAGPUNodePool(t *testing.T) {
+	nc := fakeWithReadyPools()
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
+		Pools: []PoolConfig{
+			{Name: "linux", OS: "linux", Fallback: "cuda"},
+			{Name: "cuda", OS: "linux", GPU: "cuda", NoBroker: true},
+		},
+		FallbackNoNodesAfter: time.Nanosecond,
+		FallbackAfter:        time.Nanosecond,
+	}).(*service)
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "uname -a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
+	got, err := svc.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Fallback != nil || len(nc.dispatchCalls) != 1 {
+		t.Fatalf("fallback=%+v dispatches=%d, want the job kept on linux", got.Fallback, len(nc.dispatchCalls))
+	}
+}

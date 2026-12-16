@@ -137,7 +137,7 @@ its observed placement (`fleet.PoolAndHost`): pool from parsing the name, host f
 create; extra → delete; spec drift (image/cpu/memory/diskSize/restartPolicy/ttl/scripts/network)
 → delete + recreate.
 
-**Elastic pools.** `maxPerWorker` (with an optional `minPerWorker`, default 0) replaces
+**Legacy shared-pool scaling.** Offline pools have fixed capacity. `maxPerWorker` (with an optional `minPerWorker`, default 0) replaces
 `perWorker` with a range, and `grove serve` sizes the pool from its queue (`internal/fleet/autoscale.go`):
 
 - **Scale up:** while jobs have waited unplaced in the pool for 30s, add one VM on the matching
@@ -148,7 +148,9 @@ create; extra → delete; spec drift (image/cpu/memory/diskSize/restartPolicy/tt
   stays at or above its minimum, and has been idle for 2m. The new VM is created once that one is
   gone. At most one swap per tick, and 15m between swaps on one worker, so pools don't flap.
 - **Scale down:** a VM above its pool's minimum that has had no job for 15m is removed, one per
-  pool per tick.
+  pool per tick. A VM with no ready Nomad node counts as idle from the end of its 10m boot grace
+  (a node that went down under a job still counts as busy), so a VM that never joined can't keep
+  its pool above the minimum.
 
 A job never moves to a pool of another OS (docs/JOBS.md "A job runs on its pool's OS, or not at
 all"), so a Linux job waiting is demand for Linux: a Linux pool scaled to zero comes back for it.

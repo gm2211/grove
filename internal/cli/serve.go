@@ -105,6 +105,13 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 	}
 
+	// Unedited pre-isolation starter fleets need fixed offline capacity.
+	if moved, err := install.MigrateStarterFleet(ctx, cfg.Fleet); err != nil {
+		return fmt.Errorf("serve: migrate starter fleet to offline pools: %w", err)
+	} else if moved {
+		slog.Info("serve: migrated unedited starter fleet to one offline VM per OS per eligible worker", "fleet", cfg.Fleet)
+	}
+
 	pools, perr := poolConfigs(cfg)
 	if perr != nil {
 		return fmt.Errorf("serve: invalid fleet: %w", perr)

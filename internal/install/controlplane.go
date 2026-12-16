@@ -456,6 +456,7 @@ func controlPlaneConfigSteps(r Runner, opts Options, cfgDir, destOrchard string,
 				return writeFile(fleetPath, starterFleetYAML())
 			},
 		},
+		starterFleetMigrationStep(fleetPath),
 	}
 }
 
@@ -787,10 +788,14 @@ func updateConfig(dir string, mutate func(*config.Config)) error {
 	return config.Save(filepath.Join(dir, "config.yaml"), cfg)
 }
 
-// starterFleetYAML provisions one offline VM of each OS per eligible Mac.
-// Sealed pools have no in-guest Nomad client to measure elastic demand.
+// The starter provisions one offline VM of each OS per eligible worker.
+// The Nomad-based autoscaler cannot measure jobs inside sealed VMs.
 func starterFleetYAML() string {
-	spec := fleet.Spec{
+	return renderFleetYAML(starterFleetSpec())
+}
+
+func starterFleetSpec() fleet.Spec {
+	return fleet.Spec{
 		Pools: []fleet.Pool{
 			{
 				Name:      "linux",
@@ -812,6 +817,9 @@ func starterFleetYAML() string {
 			},
 		},
 	}
+}
+
+func renderFleetYAML(spec fleet.Spec) string {
 	out, err := yaml.Marshal(spec)
 	if err != nil {
 		// Spec marshals unconditionally in practice (plain structs); keep Apply infallible-looking

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -64,13 +63,9 @@ func Clone(ctx context.Context, git, repo, ref, token, dir string, log io.Writer
 		fmt.Fprintln(log, "grove: Git with http.curloptResolve is required")
 		return cloneFailed
 	}
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", "github.com.")
-	if err == nil {
-		for _, addr := range addrs {
-			if addr.Is4() && broker.Public(addr) {
-				return clonePinned(ctx, git, slug, ref, token, dir, log, addr)
-			}
-		}
+	addrs, err := (&broker.Dialer{}).ResolvePublicIPv4(ctx, "github.com")
+	if err == nil && len(addrs) > 0 {
+		return clonePinned(ctx, git, slug, ref, token, dir, log, addrs[0])
 	}
 	fmt.Fprintln(log, "grove: no public address for GitHub")
 	return cloneFailed

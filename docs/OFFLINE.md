@@ -32,6 +32,9 @@ or control plane as a verification step.
    `grove-offline=v1` automatically. Never supply this label manually. A rootless
    worker missing a prerequisite has no offline capacity.
 5. Configure fixed-size pools, then start the updated server and reconcile the fleet.
+   Grove automatically migrates byte-for-byte matches of either earlier starter
+   fleet to one Linux VM and one macOS VM per eligible worker. This increases idle
+   memory use compared with scaling from zero. Edited files are never rewritten.
    Missing or empty `network` selects `isolated`. Explicit `shared` entries are ineligible
    for dispatch. Remove elastic sizing, GPU settings, `hostXcode`, custom job
    environments and live toolchain downloads from job pools. A minimal example follows.
