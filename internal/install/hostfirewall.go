@@ -454,3 +454,29 @@ func supportsOfflinePolicy(output string) bool {
 	_, valid := parseVersion(release)
 	return valid && !NewerVersion("0.22.0", release)
 }
+
+// VMFirewallState says whether this worker Mac's VM firewall is live right now: "loaded",
+// "missing", or "" off macOS. The worker's broker reports it to the control plane, which keeps
+// shared VMs off a Mac without one (fleet.VMFirewalls). Unlike the doctor check it does not ask
+// whether the rules are the ones this grove renders: an anchor an older grove loaded still fences
+// the VMs, and calling it missing would empty the fleet after every release that edits a rule.
+// The evidence is the root helper's status (it keeps the last rules that loaded), or the root
+// LaunchDaemon being installed with a last run that succeeded (its loader fails unless the anchor
+// is live and pf is on).
+func VMFirewallState(ctx context.Context, r Runner, opts Options) string {
+	if opts.goos() != "darwin" {
+		return ""
+	}
+	if _, ok := RootHelperFor(opts); ok {
+		if st, err := ReadRootHelperStatus(); err == nil && st.Loaded {
+			return "loaded"
+		}
+	}
+	if _, installed := hostFirewallPaths(opts); fileExists(installed) {
+		if stdout, _, err := r.Run(ctx, "launchctl", "print", "system/"+hostFirewallLabel); err == nil &&
+			strings.Contains(stdout, "last exit code = 0") {
+			return "loaded"
+		}
+	}
+	return "missing"
+}

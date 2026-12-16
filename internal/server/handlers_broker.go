@@ -139,6 +139,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	s.brokerPolls.record(p.Name, time.Now())
 	s.observeBrokerCA(r, p.Name)
+	s.observeVMFirewall(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	resp.NotJoined = s.notJoinedFor(p.Name)

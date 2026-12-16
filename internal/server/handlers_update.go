@@ -1,10 +1,13 @@
 package server
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gm2211/grove/internal/fleet"
 )
 
 // Updating grove on the fleet's Macs from the control plane, with no SSH.
@@ -36,6 +39,9 @@ const (
 	// GroveAccountHeader is the macOS account the worker runs as, so the panel can name whose
 	// login keychain needs unlocking. An account name, never a secret.
 	GroveAccountHeader = "Grove-Account"
+	// GroveVMFirewallHeader carries a worker Mac's VM firewall state (fleet.VMFirewallLoaded or
+	// fleet.VMFirewallMissing); a grove older than this header sends none.
+	GroveVMFirewallHeader = "Grove-Vm-Firewall"
 )
 
 // Update modes: how a grove keeps itself current.
@@ -70,6 +76,9 @@ type GroveReport struct {
 	CheckedAt   time.Time `json:"checkedAt,omitzero"`
 	// Account is the account the reporting grove runs as (a worker's broker: the worker's account).
 	Account string `json:"account,omitempty"`
+	// VMFirewall is whether the reporting worker Mac's VM firewall is loaded ("loaded" or
+	// "missing"; "" from a machine that is no worker Mac, or an older grove).
+	VMFirewall string `json:"vmFirewall,omitempty"`
 }
 
 // SetHeaders writes r into h as the report headers.
@@ -84,6 +93,7 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	set(GroveUpdateStateHeader, r.UpdateState)
 	set(GroveUpdateErrorHeader, r.UpdateError)
 	set(GroveAccountHeader, r.Account)
+	set(GroveVMFirewallHeader, r.VMFirewall)
 	if !r.CheckedAt.IsZero() {
 		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
 	}
@@ -98,6 +108,9 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 		UpdateState: cleanReportField(h.Get(GroveUpdateStateHeader)),
 		UpdateError: cleanReportField(h.Get(GroveUpdateErrorHeader)),
 		Account:     cleanReportField(h.Get(GroveAccountHeader)),
+	}
+	if v := h.Get(GroveVMFirewallHeader); v == fleet.VMFirewallLoaded || v == fleet.VMFirewallMissing {
+		r.VMFirewall = v
 	}
 	if t, err := time.Parse(time.RFC3339, h.Get(GroveUpdateCheckedHeader)); err == nil {
 		r.CheckedAt = t.UTC()
@@ -240,6 +253,18 @@ func (s *Server) observeGroveReport(r *http.Request, worker string) bool {
 		return false
 	}
 	return s.workerGroves.observe(worker, rep)
+}
+
+// observeVMFirewall records what a worker's bound broker credential says about its Mac's VM
+// firewall, for the fleet reconciler (fleet.VMFirewalls). A GPU node's poll is never passed here.
+func (s *Server) observeVMFirewall(r *http.Request, worker string) {
+	rep, ok := ParseGroveReport(r.Header)
+	if !ok || s.opts.VMFirewalls == nil {
+		return
+	}
+	if s.opts.VMFirewalls.Observe(worker, rep.VMFirewall) {
+		slog.Info("server: worker reported its VM firewall", "worker", worker, "state", rep.VMFirewall)
+	}
 }
 
 // WorkerUpdateResponse is what POST /workers/{name}/update answers.
