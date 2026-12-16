@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **grove has its own check, `scripts/check.sh`.** It runs the formatting, UI, build, vet and test
+  checks on one Mac, so a merge doesn't wait for GitHub's runners. A release now writes its Homebrew
+  formula to the branch `formula-update` instead of pushing it to `main`.
+
 - **Updates go to one Mac first and to the control plane last.** A new grove goes to the next Mac
   only after the control plane's test job has run on the one before. A version that stops a Mac from
   running jobs stays on that Mac. `grove worker update <name>` still updates one worker at once;

@@ -200,7 +200,7 @@ func (macBackend) artifacts(j *job) step {
 	ws := runDir(j) + "/workspace"
 	return step{
 		cmd: asJobUser(fmt.Sprintf(`if [ ! -d %[1]s/artifacts ]; then echo %[2]s >&2; exit 3; fi
-exec tar -c -f - -C %[1]s artifacts`, ws, shQuote(macNoArtifacts))),
+exec env COPYFILE_DISABLE=1 tar -c -f - -C %[1]s artifacts`, ws, shQuote(macNoArtifacts))),
 		tool: "tar",
 	}
 }

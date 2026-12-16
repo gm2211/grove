@@ -506,6 +506,9 @@ func TestHostFirewallSteps_UnresolvableControlPlaneFailsClosed(t *testing.T) {
 // installed and its last run, which fails unless the anchor is live, succeeded), whatever rules an
 // older grove put in the plist; missing otherwise; nothing off macOS.
 func TestVMFirewallState(t *testing.T) {
+	old := rootHelperHome
+	t.Cleanup(func() { rootHelperHome = old })
+	rootHelperHome = t.TempDir() // not the root helper of the Mac the test runs on
 	ctx := context.Background()
 	dir := t.TempDir()
 	opts := Options{GOOS: "darwin", Home: t.TempDir(), LaunchDaemons: dir}
