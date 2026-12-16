@@ -34,8 +34,8 @@ func IsolatedSoftnetBlock() []string {
 // dns_servers name the same two for job containers.
 var isolatedDNSServers = []string{"1.1.1.1", "8.8.8.8"}
 
-// Isolated defaults to isolation unless the pool explicitly opts into shared networking.
-func (p Pool) Isolated() bool { return p.Network != NetworkShared }
+// Isolated defaults VM pools to isolation. Cloud machines have no VM boundary.
+func (p Pool) Isolated() bool { return !p.CloudNodes() && p.Network != NetworkShared }
 
 // isolationProblem explains why grove can't build VMs for pool, or returns "" when it can. Every
 // pool can be sealed today: a Linux VM's jobs run in containers, a macOS VM's as plain processes

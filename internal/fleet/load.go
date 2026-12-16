@@ -31,7 +31,8 @@ func (p *Pool) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&raw); err != nil {
 		return err
 	}
-	if raw.Network == "" {
+	// Cloud inventory has no VM network. It is never a dispatch target.
+	if raw.Network == "" && raw.Cloud == nil {
 		raw.Network = NetworkIsolated
 	}
 	*p = Pool(raw)
@@ -183,6 +184,14 @@ func (s *Spec) Validate() error {
 		default:
 			return fmt.Errorf("pool %q: network must be %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, p.Network)
 		}
+		if p.CloudNodes() {
+			// A cloud node pool: no VMs, so no image or VM sizing; its members are added with
+			// `grove cloud add`.
+			if err := validatePoolCloud(p); err != nil {
+				return fmt.Errorf("pool %q: %w", p.Name, err)
+			}
+			continue
+		}
 
 		if p.Nodes() {
 			// A GPU node pool: no VMs, so no image or VM sizing; its members join as GPU nodes.
@@ -318,6 +327,37 @@ func validateHostXcode(config HostXcodeConfig) error {
 // validatePoolGPU checks a pool's gpu block. A macOS VM reaches its Mac's GPU through
 // Virtualization.framework's paravirtualized Metal device, so metal goes with a shared macOS pool.
 // CUDA needs an NVIDIA card no Mac has, so it never goes with a VM pool.
+// validatePoolCloud checks a cloud node pool (Pool.Cloud): Linux containers on machines grove
+// doesn't trust, so nothing that needs a VM, the broker or a trusted host.
+func validatePoolCloud(p Pool) error {
+	switch {
+	case p.MacOS():
+		return fmt.Errorf("cloud pools run Linux cloud nodes, not macOS")
+	case p.GPU != nil:
+		return fmt.Errorf("a cloud pool can't also be a gpu pool")
+	case p.Image != "":
+		return fmt.Errorf("cloud pools have no image: their members are cloud nodes, not VMs")
+	case p.Network == NetworkIsolated:
+		return fmt.Errorf("cloud pools are not sealed pools; leave network unset")
+	case p.PerWorker != 0 || p.MaxPerWorker != nil || p.MinPerWorker != nil:
+		return fmt.Errorf("cloud pools have no VMs, so no perWorker/minPerWorker/maxPerWorker")
+	case p.Toolchains != nil || p.HostXcode != nil:
+		return fmt.Errorf("toolchains and hostXcode are macOS settings")
+	case p.Fallback != "" && p.Fallback != FallbackNone:
+		return fmt.Errorf("a cloud pool's jobs never move to another pool; remove fallback")
+	case len(p.WorkerSelector) > 0:
+		return fmt.Errorf("cloud pools run on cloud nodes, not worker Macs; remove workerSelector")
+	}
+	if p.Environments != nil {
+		for _, entry := range p.Environments.Allow {
+			if err := dispatch.ValidateAllowEntry(entry); err != nil {
+				return fmt.Errorf("environments.%w", err)
+			}
+		}
+	}
+	return nil
+}
+
 func validatePoolGPU(p Pool) error {
 	switch p.GPU.Backend {
 	case compute.BackendMetal:

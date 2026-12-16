@@ -293,7 +293,17 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 	}
 	serverOpts.GPUNodes = gpuNodeEnroller(cfg)
+	cloudNodes, err := newCloudNodeManager(cfg, cfgPath)
+	if err != nil {
+		return fmt.Errorf("cloud nodes: %w", err)
+	}
+	if cloudNodes != nil {
+		serverOpts.CloudNodes = cloudNodes
+	}
 	srv := server.New(oc, nc, ds, ac, serverOpts)
+	if cloudNodes != nil {
+		go cloudNodes.RunLoop(ctx, cloudNodeTick)
+	}
 	gpuNodes = srv.GPUNodes
 	go reloadOperatorTokenOnHangup(ctx, srv, cfg.Server.Token)
 	go runGitHubRenewal(ctx, gitAuthStore)
@@ -341,7 +351,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.brokerCAs = brokerCAs
 		loop.vmFirewalls = vmFirewalls
 		loop.rejoins = rejoins
-		loop.gpuNodes = srv.GPUNodePool
+		loop.gpuNodes = machineNodePool(srv.GPUNodePool, cloudNodes)
 		loop.nomadNodes = nc
 		// Image names and Orchard's messages only; without it the pool just isn't kept on its last
 		// good image, so a broken file must not stop serve.
@@ -806,7 +816,7 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 	pools := make([]dispatch.PoolConfig, 0, len(spec.Pools))
 	for _, p := range spec.Pools {
 		// Legacy pools may still be draining. Never register a shared template.
-		if !p.Isolated() || p.GPU != nil || p.Nodes() {
+		if !p.Isolated() || p.GPU != nil || p.Machines() {
 			continue
 		}
 		runnerImage, err := dispatch.RunnerImageOrDefault(p.RunnerImage)
@@ -877,6 +887,15 @@ func tailscaleAuthenticator(cfg config.ServerTailscaleConfig) *tsauth.Authentica
 // without mutual TLS (then nothing may join anyway, and GPU nodes need it). Built from the same
 // pieces as the fleet reconciler's enrolment (fleetOptions).
 func gpuNodeEnroller(cfg *config.Config) server.GPUNodeEnroller {
+	if e := nodeEnroller(cfg); e != nil {
+		return e
+	}
+	return nil
+}
+
+// nodeEnroller is gpuNodeEnroller's concrete enroller, which also issues cloud nodes' identities
+// (CloudIdentity); nil without mutual TLS.
+func nodeEnroller(cfg *config.Config) *fleet.GPUNodeEnroller {
 	opts, err := fleetOptions(cfg)
 	if err != nil || opts.NodeTLS == nil {
 		return nil
