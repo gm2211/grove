@@ -82,9 +82,15 @@ func TestObeyOwner_OnceAndOnlyTheOwner(t *testing.T) {
 	if err := os.MkdirAll(u.dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	name := install.InstalledWorkerName(u.opts)
-	if name == "" {
-		t.Skip("no worker name on this machine")
+	const name = "mac-1"
+	if err := os.MkdirAll(u.opts.ConfigDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(u.opts.ConfigDir(), "worker-identity.json"), []byte(`{"name":"`+name+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := install.InstalledWorkerName(u.opts); got != name {
+		t.Fatalf("the fixture's worker is %q", got)
 	}
 	pub, sign := testOwner(t)
 	now := time.Now()
