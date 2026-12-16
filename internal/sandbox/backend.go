@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -145,6 +144,11 @@ done
 
 const macPFListing = `printf 'JOBUID\n'
 /usr/bin/id -u _grovejob
+[ "$(/usr/bin/id -g _grovejob)" = 7460 ]
+grove_groups=$(/usr/bin/id -G _grovejob)
+case " $grove_groups " in
+  *" 0 "*|*" 80 "*|*" 10 "*) exit 1 ;;
+esac
 printf 'PFINFO\n'
 /sbin/pfctl -s info 2>/dev/null
 printf 'PFROOT\n'
@@ -210,11 +214,8 @@ func readyOutput(guestOS, output string) bool {
 		return slices.Equal(rules[:len(prefix)], prefix)
 	}
 	uidLines := sections["JOBUID"]
-	if len(uidLines) != 1 {
-		return false
-	}
-	uid, err := strconv.ParseUint(uidLines[0], 10, 32)
-	if err != nil || uid == 0 {
+	// The managed job identity is created with this UID and primary GID.
+	if !slices.Equal(uidLines, []string{"7460"}) {
 		return false
 	}
 	enabled := false
