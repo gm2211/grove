@@ -22,7 +22,7 @@ func (dockerBackend) paths() jobPaths { return containerPaths }
 func (dockerBackend) place() string { return "its container" }
 
 func dockerCreateArgs(j *job) []string {
-	args := []string{"docker", "create", "--init", "--pull", "never", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--name", j.name,
+	args := []string{"docker", "create", "--init", "--log-driver", "none", "--pull", "never", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--name", j.name,
 		"--label", "grove.alloc=" + j.req.AllocID,
 		"--label", "grove.pool=" + j.req.Pool,
 		"--label", "grove.kind=" + j.req.Kind,
@@ -44,7 +44,7 @@ func (dockerBackend) create(ctx context.Context, j *job) int {
 	// A VM whose shutdown script has started (fleet's sealed shutdown script) takes no new job.
 	cmd := fmt.Sprintf("if [ -e %s ]; then exit %d; fi; %s", drainingMarker, drainingExit, asRoot(claimScript(linuxSpentMarker, drainingMarker))+" && "+shellJoin(args))
 	var errBuf bytes.Buffer
-	code, err := j.exec(ctx, createTimeout, cmd, nil, nil, io.MultiWriter(j.r.stderr(), &errBuf))
+	code, err := j.exec(ctx, createTimeout, cmd, nil, nil, &errBuf)
 	if err != nil {
 		j.r.say("could not create the job's container in %s: %v", j.vm, err)
 		return ExitLost

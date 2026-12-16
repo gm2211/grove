@@ -82,7 +82,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
       config {
         command = "/bin/bash"
-        args    = ["${NOMAD_TASK_DIR}/source.sh"]
+        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
       }
 {{else}}
       driver = "docker"
@@ -90,7 +90,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
       config {
         image   = "{{.RunnerImage}}"
         command = "/bin/bash"
-        args    = ["${NOMAD_TASK_DIR}/source.sh"]
+        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
 
         # Public resolvers, never the VM's own: a shared VM's resolver is its host Mac, and the
         # egress fence lets a container reach no private address at all.
@@ -450,7 +450,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
       config {
         command = "/bin/bash"
-        args    = ["${NOMAD_TASK_DIR}/run.sh"]
+        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"]
       }
 {{else}}
       driver = "docker"
@@ -458,7 +458,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
       config {
         image   = "{{.RunnerImage}}"
         command = "/bin/bash"
-        args    = ["${NOMAD_TASK_DIR}/run.sh"]
+        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"]
 
         # Public resolvers, never the VM's own: a shared VM's resolver is its host Mac, and the
         # egress fence lets a container reach no private address at all.
@@ -678,7 +678,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
       config {
         command = "/bin/bash"
-        args    = ["${NOMAD_TASK_DIR}/cleanup.sh"]
+        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/cleanup.sh"]
       }
 
       template {

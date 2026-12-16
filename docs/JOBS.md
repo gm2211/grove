@@ -1,3 +1,21 @@
+> **Output quarantine:** All job logs and artifacts are disabled, including historical
+> jobs, for every pool and job kind. There is no caller, environment, or configuration
+> opt-in. The descriptions of streaming and downloads below describe retired behavior.
+>
+> Sealed Linux containers use Docker's `none` logging driver; sealed macOS processes
+> send stdout/stderr to `/dev/null`. Runners never fetch job logs or artifacts. Shared
+> build, agent and shell task launchers also discard output. The dispatch service refuses log
+> reads and artifact enumeration/collection; HTTP log and artifact routes return 403
+> before consulting a job or backing store. CLI/MCP clients receive this refusal, and
+> the UI displays the quarantine policy instead of requesting output.
+>
+> Job status and exit codes remain visible. Free-form failure/pending messages,
+> runtime metadata, artifact names and attempt/eviction reasons are withheld, including
+> from old persisted records. Typed attempt placement and outcome fields remain for
+> health monitoring. Existing stored files are not deleted by this policy; retention
+> still applies. This prevents arbitrary output from becoming a secret exfiltration
+> channel; it does not claim to remove timing or exit-status channels.
+
 # grove — the job dispatch contract
 
 This is the contract between a `JobRequest` (`internal/dispatch/dispatch.go`) and the parameterized

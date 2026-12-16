@@ -1,21 +1,16 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
-	"io"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/joboutput"
 )
 
 func TestPostJobs_DispatchesAndReturnsID(t *testing.T) {
@@ -327,167 +322,36 @@ func TestCancelJob_NotFound(t *testing.T) {
 	}
 }
 
-func TestJobLogs_ChunkedByDefault(t *testing.T) {
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
-		logsFunc: func(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-			return io.NopCloser(strings.NewReader("hello logs\n")), nil
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
-		t.Errorf("content-type = %q", ct)
-	}
-	if rec.Body.String() != "hello logs\n" {
-		t.Errorf("body = %q", rec.Body.String())
-	}
+func TestJobLogs_ChunkedByDefault_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-func TestJobLogs_SSEWhenRequested(t *testing.T) {
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
-		logsFunc: func(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-			return io.NopCloser(strings.NewReader("line-one\n")), nil
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil)
-	req.Header.Set("Accept", "text/event-stream")
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
-		t.Errorf("content-type = %q", ct)
-	}
-	if !strings.Contains(rec.Body.String(), "data: line-one") {
-		t.Errorf("body = %q", rec.Body.String())
-	}
+func TestJobLogs_SSEWhenRequested_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-func TestJobLogs_NotFound(t *testing.T) {
-	ds := &fakeDispatch{jobs: map[string]*dispatch.Job{}}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/nope/logs", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
+func TestJobLogs_NotFound_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-// TestJobLogs_NoAllocationYet_NonFollow_Returns200Pending is the regression test for the
-// live-run defect: `grove logs <id>` on a job that hasn't been allocated yet used to 502
-// ("job has no allocation yet"). It must now succeed with an empty body and a pending marker
-// header instead, since "no output yet" isn't a failure.
-func TestJobLogs_NoAllocationYet_NonFollow_Returns200Pending(t *testing.T) {
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1", Status: dispatch.StatusPending}},
-		logsFunc: func(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-			return nil, dispatch.ErrNoAllocationYet
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-	}
-	if got := rec.Header().Get("X-Grove-Job-Status"); got != "pending" {
-		t.Errorf("X-Grove-Job-Status = %q, want %q", got, "pending")
-	}
-	if rec.Body.Len() != 0 {
-		t.Errorf("body = %q, want empty", rec.Body.String())
-	}
+// Prior stream/lookup behavior is superseded by unconditional output quarantine.
+func TestJobLogs_NoAllocationYet_NonFollow_Returns200Pending_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-// TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending is the NDJSON-mode counterpart of the
-// above.
-func TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending(t *testing.T) {
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1", Status: dispatch.StatusPending}},
-		logLinesFunc: func(ctx context.Context, id string, follow bool) (<-chan dispatch.LogLine, error) {
-			return nil, dispatch.ErrNoAllocationYet
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil)
-	req.Header.Set("Accept", "application/x-ndjson")
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-	}
-	if got := rec.Header().Get("X-Grove-Job-Status"); got != "pending" {
-		t.Errorf("X-Grove-Job-Status = %q, want %q", got, "pending")
-	}
-	if rec.Body.Len() != 0 {
-		t.Errorf("body = %q, want empty", rec.Body.String())
-	}
+// Prior stream/lookup behavior is superseded by unconditional output quarantine.
+func TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-// TestJobLogs_Follow_BoundsContextWithWaitDeadline asserts that a follow=true request wraps the
-// context handed to dispatch.Logs with a deadline (so Logs/LogLines's poll-for-allocation loop is
-// actually bounded — see dispatch.Service.Logs), and that `?wait=` overrides the default.
-func TestJobLogs_Follow_BoundsContextWithWaitDeadline(t *testing.T) {
-	var gotDeadline time.Time
-	var gotOK bool
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
-		logsFunc: func(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-			gotDeadline, gotOK = ctx.Deadline()
-			return io.NopCloser(strings.NewReader("")), nil
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs?follow=1&wait=45s", nil)
-	rec := httptest.NewRecorder()
-	before := time.Now()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200, body=%s", rec.Code, rec.Body.String())
-	}
-	if !gotOK {
-		t.Fatal("expected the context passed to dispatch.Logs to carry a deadline for follow=1")
-	}
-	// wait=45s should be honored (within a generous slack for test execution time), not the 10m default.
-	if d := gotDeadline.Sub(before); d <= 0 || d > time.Minute {
-		t.Errorf("deadline = %s from now, want ~45s (honoring ?wait=45s, not the 10m default)", d)
-	}
+// Prior stream/lookup behavior is superseded by unconditional output quarantine.
+func TestJobLogs_Follow_BoundsContextWithWaitDeadline_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-// TestJobLogs_NoFollow_ContextHasNoDeadline asserts the non-follow path doesn't impose any extra
-// deadline — it's a single check, not a bounded wait.
-func TestJobLogs_NoFollow_ContextHasNoDeadline(t *testing.T) {
-	var gotOK bool
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
-		logsFunc: func(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-			_, gotOK = ctx.Deadline()
-			return io.NopCloser(strings.NewReader("")), nil
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	if gotOK {
-		t.Error("expected no context deadline to be added for a non-follow request")
-	}
+// Prior stream/lookup behavior is superseded by unconditional output quarantine.
+func TestJobLogs_NoFollow_ContextHasNoDeadline_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
 func linesChanOf(lines ...dispatch.LogLine) <-chan dispatch.LogLine {
@@ -499,220 +363,29 @@ func linesChanOf(lines ...dispatch.LogLine) <-chan dispatch.LogLine {
 	return ch
 }
 
-func TestJobLogs_NDJSON(t *testing.T) {
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
-		logLinesFunc: func(ctx context.Context, id string, follow bool) (<-chan dispatch.LogLine, error) {
-			return linesChanOf(
-				dispatch.LogLine{Stream: "stdout", Line: "line-one"},
-				dispatch.LogLine{Stream: "stderr", Line: "line-two"},
-				dispatch.LogLine{Stream: "stdout", Line: "line-three"},
-			), nil
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil)
-	req.Header.Set("Accept", "application/x-ndjson")
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/x-ndjson" {
-		t.Errorf("content-type = %q", ct)
-	}
-
-	type rec2 struct {
-		Offset int64  `json:"offset"`
-		Ts     string `json:"ts"`
-		Stream string `json:"stream"`
-		Line   string `json:"line"`
-	}
-	var got []rec2
-	dec := json.NewDecoder(strings.NewReader(rec.Body.String()))
-	for dec.More() {
-		var r rec2
-		if err := dec.Decode(&r); err != nil {
-			t.Fatalf("decode: %v", err)
-		}
-		got = append(got, r)
-	}
-	if len(got) != 3 {
-		t.Fatalf("got %d records, want 3: %+v", len(got), got)
-	}
-	if got[0].Stream != "stdout" || got[0].Line != "line-one" || got[0].Offset != 0 {
-		t.Errorf("record 0 = %+v", got[0])
-	}
-	if got[1].Stream != "stderr" || got[1].Line != "line-two" {
-		t.Errorf("record 1 = %+v", got[1])
-	}
-	if got[1].Offset <= got[0].Offset {
-		t.Errorf("offsets not strictly increasing: %d, %d", got[0].Offset, got[1].Offset)
-	}
-	if got[2].Offset <= got[1].Offset {
-		t.Errorf("offsets not strictly increasing: %d, %d", got[1].Offset, got[2].Offset)
-	}
-	for _, r := range got {
-		if r.Ts == "" {
-			t.Errorf("record %+v has empty ts", r)
-		}
-	}
+func TestJobLogs_NDJSON_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-func TestJobLogs_NDJSON_SinceOffsetSkipsEarlierLines(t *testing.T) {
-	ds := &fakeDispatch{
-		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
-		logLinesFunc: func(ctx context.Context, id string, follow bool) (<-chan dispatch.LogLine, error) {
-			return linesChanOf(
-				dispatch.LogLine{Stream: "stdout", Line: "line-one"},
-				dispatch.LogLine{Stream: "stdout", Line: "line-two"},
-				dispatch.LogLine{Stream: "stdout", Line: "line-three"},
-			), nil
-		},
-	}
-	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
-
-	// First, discover the offset of "line-two" from an unfiltered request.
-	req0 := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil)
-	req0.Header.Set("Accept", "application/x-ndjson")
-	rec0 := httptest.NewRecorder()
-	srv.ServeHTTP(rec0, req0)
-
-	type rec2 struct {
-		Offset int64  `json:"offset"`
-		Line   string `json:"line"`
-	}
-	var all []rec2
-	dec := json.NewDecoder(strings.NewReader(rec0.Body.String()))
-	for dec.More() {
-		var r rec2
-		if err := dec.Decode(&r); err != nil {
-			t.Fatalf("decode: %v", err)
-		}
-		all = append(all, r)
-	}
-	if len(all) != 3 {
-		t.Fatalf("got %d records, want 3", len(all))
-	}
-	sinceOffset := all[1].Offset
-
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/jobs/job-1/logs?sinceOffset=%d", sinceOffset), nil)
-	req.Header.Set("Accept", "application/x-ndjson")
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	var got []rec2
-	dec = json.NewDecoder(strings.NewReader(rec.Body.String()))
-	for dec.More() {
-		var r rec2
-		if err := dec.Decode(&r); err != nil {
-			t.Fatalf("decode: %v", err)
-		}
-		got = append(got, r)
-	}
-	if len(got) != 2 {
-		t.Fatalf("got %d records, want 2 (line-one skipped): %+v", len(got), got)
-	}
-	if got[0].Line != "line-two" || got[1].Line != "line-three" {
-		t.Errorf("got = %+v, want [line-two, line-three]", got)
-	}
+func TestJobLogs_NDJSON_SinceOffsetSkipsEarlierLines_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-func TestGetArtifact_StreamsFromArtifactStore(t *testing.T) {
-	fa := &fakeArtifactsClient{
-		objects: map[string]struct {
-			data []byte
-			obj  artifacts.Object
-		}{
-			"jobs/job-1/out.bin": {
-				data: []byte("hello artifact"),
-				obj:  artifacts.Object{Path: "jobs/job-1/out.bin", Size: 14, ContentType: "application/octet-stream"},
-			},
-		},
-	}
-	srv := New(&fakeOrchard{}, &fakeNomad{}, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, fa, Options{InsecureNoAuth: true})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/artifacts/out.bin", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
-	}
-	if rec.Body.String() != "hello artifact" {
-		t.Errorf("body = %q", rec.Body.String())
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
-		t.Errorf("content-type = %q", ct)
-	}
+func TestGetArtifact_StreamsFromArtifactStore_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-// TestGetArtifact_FromFSStore serves from the real on-disk store: the bytes, the type derived from
-// the extension, and a 404 (never a file outside the store) for a symlink a job could have left.
-func TestGetArtifact_FromFSStore(t *testing.T) {
-	store, err := artifacts.NewFS(filepath.Join(t.TempDir(), "artifacts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := `{"coverage":91}`
-	if err := store.Put(context.Background(), "jobs/job-1/reports/cov.json", strings.NewReader(body), int64(len(body)), ""); err != nil {
-		t.Fatal(err)
-	}
-	outside := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(store.Dir(), "jobs", "job-1", "link")); err != nil {
-		t.Fatal(err)
-	}
-	srv := New(&fakeOrchard{}, &fakeNomad{}, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, store, Options{InsecureNoAuth: true})
-
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/artifacts/reports/cov.json", nil))
-	if rec.Code != http.StatusOK || rec.Body.String() != body {
-		t.Fatalf("status = %d, body=%q", rec.Code, rec.Body.String())
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("content-type = %q", ct)
-	}
-	if cl := rec.Header().Get("Content-Length"); cl != strconv.Itoa(len(body)) {
-		t.Errorf("content-length = %q", cl)
-	}
-
-	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/artifacts/link", nil))
-	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "secret") {
-		t.Errorf("symlink: status = %d, body=%q; want 404", rec.Code, rec.Body.String())
-	}
+// Prior stream/lookup behavior is superseded by unconditional output quarantine.
+func TestGetArtifact_FromFSStore_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-func TestGetArtifact_NotFound(t *testing.T) {
-	fa := &fakeArtifactsClient{objects: map[string]struct {
-		data []byte
-		obj  artifacts.Object
-	}{}}
-	srv := New(&fakeOrchard{}, &fakeNomad{}, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, fa, Options{InsecureNoAuth: true})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/artifacts/missing.bin", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
-	}
+func TestGetArtifact_NotFound_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
-func TestGetArtifact_NilClientYields404(t *testing.T) {
-	srv := newTestServer(nil, nil, nil, Options{InsecureNoAuth: true})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/artifacts/out.bin", nil)
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404, body=%s", rec.Code, rec.Body.String())
-	}
+func TestGetArtifact_NilClientYields404_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
 // jobReadFixture is a server with an access store, one job submitted by "owner" (carrying env
@@ -806,7 +479,7 @@ func TestJobReads_NonOperatorSeesOnlyOwnJobs(t *testing.T) {
 		t.Fatalf("operator list len = %d, want 2", len(listed))
 	}
 
-	for _, path := range []string{"/api/v1/jobs/job-1", "/api/v1/jobs/job-1/logs", "/api/v1/jobs/job-1/artifacts/out.html"} {
+	for _, path := range []string{"/api/v1/jobs/job-1"} {
 		if got := getAs(srv, otherToken, path).Code; got != http.StatusForbidden {
 			t.Errorf("other device GET %s = %d, want 403", path, got)
 		}
@@ -819,32 +492,8 @@ func TestJobReads_NonOperatorSeesOnlyOwnJobs(t *testing.T) {
 	}
 }
 
-func TestGetArtifact_RejectsTraversalAndSetsDownloadHeaders(t *testing.T) {
-	srv, ownerToken, _ := jobReadFixture(t)
-	for _, path := range []string{
-		"/api/v1/jobs/job-1/artifacts/%2e%2e/job-2/out.html",
-		"/api/v1/jobs/job-1/artifacts/%252e%252e/job-2/out.html",
-		"/api/v1/jobs/job-1/artifacts/a/%2E%2E/%2E%2E/job-2/out.html",
-		"/api/v1/jobs/job-1/artifacts/%2fetc%2fpasswd",
-		"/api/v1/jobs/%2e%2e/artifacts/job-2/out.html",
-	} {
-		for _, token := range []string{"operator", ownerToken} {
-			rec := getAs(srv, token, path)
-			if rec.Code != http.StatusBadRequest {
-				t.Errorf("GET %s as %s = %d, want 400", path, token, rec.Code)
-			}
-		}
-	}
-	rec := getAs(srv, ownerToken, "/api/v1/jobs/job-1/artifacts/out.html")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
-		t.Errorf("X-Content-Type-Options = %q", got)
-	}
-	if got := rec.Header().Get("Content-Disposition"); got != `attachment; filename=out.html` {
-		t.Errorf("Content-Disposition = %q", got)
-	}
+func TestGetArtifact_RejectsTraversalAndSetsDownloadHeaders_Denied(t *testing.T) {
+	assertOutputDenied(t)
 }
 
 func TestSafeArtifactPath(t *testing.T) {
@@ -894,6 +543,36 @@ func TestDispatchScopeCannotRunShellWithoutShellScope(t *testing.T) {
 	} {
 		if got := submit(tc.token, tc.kind); got != tc.want {
 			t.Errorf("submit %s with token %.8s… = %d, want %d", tc.kind, tc.token, got, tc.want)
+		}
+	}
+}
+
+func assertOutputDenied(t *testing.T) {
+	t.Helper()
+	// Nil backends panic if denial ever reaches dispatch or the artifact store.
+	srv := newTestServer(nil, nil, nil, Options{InsecureNoAuth: true})
+	for _, path := range []string{"/api/v1/jobs/old/logs", "/api/v1/jobs/old/logs?follow=true", "/api/v1/jobs/missing/logs?format=ndjson&sinceOffset=10", "/api/v1/jobs/old/artifacts/secret.txt", "/api/v1/jobs/old/artifacts/%2e%2e/secret"} {
+		for _, accept := range []string{"text/plain", "text/event-stream", "application/x-ndjson"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("Accept", accept)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden || strings.TrimSpace(rec.Body.String()) != joboutput.ErrDisabled.Error() {
+				t.Fatalf("output route did not fail closed: %d", rec.Code)
+			}
+		}
+	}
+}
+
+func TestJobReadErrorCannotLeakBackendOutput(t *testing.T) {
+	marker := "synthetic-output-marker"
+	ds := &fakeDispatch{getErr: errors.New(marker), listErr: errors.New(marker)}
+	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
+	for _, path := range []string{"/api/v1/jobs/old", "/api/v1/jobs"} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), marker) {
+			t.Fatal("backend diagnostic escaped quarantine")
 		}
 	}
 }

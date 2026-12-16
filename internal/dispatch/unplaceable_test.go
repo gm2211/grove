@@ -30,7 +30,7 @@ func TestGet_NoNodeAndEnrolmentFailingFailsFast(t *testing.T) {
 	nc, svc, job := unplaceableSetup(t, fakePoolHealth{"linux": reason})
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestGet_UnplaceableWaitsOutGraceAndNeedsNoNodeEvidence(t *testing.T) {
 	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PoolHealth: health, UnplaceableGrace: time.Hour})
 	job, _, _ := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
-	if got, _ := svc.Get(context.Background(), job.ID); got.Status != StatusPending {
+	if got, _ := getInternalJob(t, svc, job.ID); got.Status != StatusPending {
 		t.Errorf("inside grace: status = %v, want pending", got.Status)
 	}
 
@@ -61,7 +61,7 @@ func TestGet_UnplaceableWaitsOutGraceAndNeedsNoNodeEvidence(t *testing.T) {
 	nc, svc, job2 := unplaceableSetup(t, health)
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": {{Status: "blocked",
 		FailedTGAllocs: map[string]nomad.AllocationMetric{"main": {DimensionExhausted: map[string]int{"memory": 1}, NodesEvaluated: 1}}}}}
-	if got, _ := svc.Get(context.Background(), job2.ID); got.Status != StatusPending {
+	if got, _ := getInternalJob(t, svc, job2.ID); got.Status != StatusPending {
 		t.Errorf("busy fleet: status = %v, want pending", got.Status)
 	}
 }
@@ -69,13 +69,13 @@ func TestGet_UnplaceableWaitsOutGraceAndNeedsNoNodeEvidence(t *testing.T) {
 func TestGet_UnplaceableSkippedWhenNothingKnownOrIsolated(t *testing.T) {
 	nc, svc, job := unplaceableSetup(t, fakePoolHealth{})
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
-	if got, _ := svc.Get(context.Background(), job.ID); got.Status != StatusPending {
+	if got, _ := getInternalJob(t, svc, job.ID); got.Status != StatusPending {
 		t.Errorf("no known cause: status = %v, want pending", got.Status)
 	}
 
 	nc, svc, job = unplaceableSetup(t, fakePoolHealth{"linux": "boom"}, PoolConfig{Name: "linux", Isolated: true})
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
-	got, _ := svc.Get(context.Background(), job.ID)
+	got, _ := getInternalJob(t, svc, job.ID)
 	if got.Status != StatusPending {
 		t.Errorf("isolated pool: status = %v, want pending", got.Status)
 	}

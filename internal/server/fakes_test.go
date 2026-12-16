@@ -182,8 +182,9 @@ type fakeDispatch struct {
 	submitJob   *dispatch.Job
 	submitErr   error
 
-	jobs   map[string]*dispatch.Job
-	getErr error
+	jobs    map[string]*dispatch.Job
+	getErr  error
+	getFunc func(context.Context, string) (*dispatch.Job, error)
 
 	listErr error
 
@@ -228,6 +229,9 @@ func (f *fakeDispatch) Submit(ctx context.Context, req dispatch.JobRequest) (*di
 }
 
 func (f *fakeDispatch) Get(ctx context.Context, id string) (*dispatch.Job, error) {
+	if f.getFunc != nil {
+		return f.getFunc(ctx, id)
+	}
 	if f.getErr != nil {
 		return nil, f.getErr
 	}

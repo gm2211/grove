@@ -26,6 +26,7 @@ import (
 	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/grant"
+	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/nomad"
 )
 
@@ -1118,11 +1119,11 @@ func (s *service) reconcileLocked(ctx context.Context, rec *record) (*Job, error
 	}
 
 	rec.Job = updated
-	if isTerminal(updated.Status) && s.artifacts != nil {
+	if joboutput.Allowed() && isTerminal(updated.Status) && s.artifacts != nil {
 		// Reached once per job: a terminal record returns at the top of reconcile.
 		s.collectSharedArtifacts(ctx, rec, &updated)
 	}
-	if isTerminal(updated.Status) && len(rec.Job.Artifacts) == 0 && s.artifacts != nil {
+	if joboutput.Allowed() && isTerminal(updated.Status) && len(rec.Job.Artifacts) == 0 && s.artifacts != nil {
 		if objs, aerr := s.artifacts.List(ctx, artifactPrefix(rec.ID)); aerr != nil {
 			// Artifact listing is best-effort — a store hiccup shouldn't fail the whole
 			// reconcile, since the running job itself already succeeded or failed on its own.
@@ -1503,7 +1504,12 @@ func (s *service) Get(ctx context.Context, id string) (*Job, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	return s.reconcile(ctx, rec)
+	job, err := s.reconcile(ctx, rec)
+	if job != nil {
+		clean := WithoutOutput(*job)
+		job = &clean
+	}
+	return job, err
 }
 
 func (s *service) List(ctx context.Context) ([]Job, error) {
@@ -1514,10 +1520,10 @@ func (s *service) List(ctx context.Context) ([]Job, error) {
 		if err != nil {
 			// Don't fail the whole list because one job's refresh failed — fall back to its
 			// last known state.
-			out = append(out, recs[i].Job)
+			out = append(out, WithoutOutput(recs[i].Job))
 			continue
 		}
-		out = append(out, *job)
+		out = append(out, WithoutOutput(*job))
 	}
 	return out, nil
 }
@@ -1663,6 +1669,9 @@ func (c *cancelOnCloseReader) Close() error {
 }
 
 func (s *service) Logs(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
+	if !joboutput.Allowed() {
+		return nil, joboutput.ErrDisabled
+	}
 	allocID, err := s.allocIDFor(ctx, id, follow)
 	if err != nil {
 		return nil, err
@@ -1696,6 +1705,9 @@ func (s *service) Logs(ctx context.Context, id string, follow bool) (io.ReadClos
 // watchForTerminal for how a follow=true stream is kept from hanging past its job's terminal
 // status.
 func (s *service) LogLines(ctx context.Context, id string, follow bool) (<-chan LogLine, error) {
+	if !joboutput.Allowed() {
+		return nil, joboutput.ErrDisabled
+	}
 	allocID, err := s.allocIDFor(ctx, id, follow)
 	if err != nil {
 		return nil, err

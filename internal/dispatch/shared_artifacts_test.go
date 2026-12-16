@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -92,27 +91,11 @@ func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	var paths []string
-	for _, a := range got.Artifacts {
-		paths = append(paths, a.Path)
+	if len(got.Artifacts) != 0 || nc.lists != 0 || len(nc.reads) != 0 {
+		t.Fatal("artifact output was accessed")
 	}
-	sort.Strings(paths)
-	if want := []string{"sub/log.txt", "work.bundle.b64", "work.none"}; strings.Join(paths, ",") != strings.Join(want, ",") {
-		t.Fatalf("artifacts = %v, want %v", paths, want)
-	}
-	rc, _, err := store.Get(context.Background(), artifactPrefix(job.ID)+"work.bundle.b64")
-	if err != nil {
-		t.Fatalf("store.Get: %v", err)
-	}
-	b, _ := io.ReadAll(rc)
-	rc.Close()
-	if string(b) != "YnVuZA" {
-		t.Fatalf("stored bundle = %q", b)
-	}
-	for _, r := range nc.reads {
-		if strings.HasSuffix(r, "/escape") || strings.HasSuffix(r, "/fifo") || strings.Contains(r, "..") {
-			t.Fatalf("read %s, which is not a regular file under artifacts", r)
-		}
+	if _, _, err := store.Get(context.Background(), artifactPrefix(job.ID)+"work.bundle.b64"); err == nil {
+		t.Fatal("artifact stored")
 	}
 
 	// Collected once: a terminal job's record is never walked again.

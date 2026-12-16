@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -214,17 +213,13 @@ func TestCutoff_EndsRequestsInFlight(t *testing.T) {
 	f := newCutoffFixture(t)
 	started, ended := make(chan struct{}), make(chan error, 1)
 	// A log stream held open by the worker's own client credential.
-	f.ds.logsFunc = func(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-		pr, pw := io.Pipe()
-		go func() {
-			close(started)
-			<-ctx.Done()
-			ended <- ctx.Err()
-			pw.CloseWithError(ctx.Err())
-		}()
-		return pr, nil
+	f.ds.getFunc = func(ctx context.Context, id string) (*dispatch.Job, error) {
+		close(started)
+		<-ctx.Done()
+		ended <- ctx.Err()
+		return nil, ctx.Err()
 	}
-	go f.do(http.MethodGet, "/api/v1/jobs/run/logs?follow=true", f.client, "")
+	go f.do(http.MethodGet, "/api/v1/jobs/run", f.client, "")
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):

@@ -21,6 +21,7 @@ import (
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/snooze"
 )
@@ -161,6 +162,13 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 }
 
 func (r *Runner) say(format string, args ...any) {
+	// Remote errors can contain guest bytes, paths and credentials. Keep only
+	// the control-plane template and non-error arguments.
+	for i, arg := range args {
+		if _, ok := arg.(error); ok {
+			args[i] = "operation failed"
+		}
+	}
 	msg := fmt.Sprintf(format, args...)
 	r.stderrMu.Lock()
 	r.lastSaid = msg
@@ -192,7 +200,7 @@ func (r *Runner) Run(ctx context.Context, req Request) int {
 		}
 		defer os.RemoveAll(dir)
 		checkout = filepath.Join(dir, "work")
-		if code := Clone(ctx, r.Git, req.Repo, req.Ref, cloneToken(req), checkout, r.stderr()); code != 0 {
+		if code := Clone(ctx, r.Git, req.Repo, req.Ref, cloneToken(req), checkout, io.Discard); code != 0 {
 			if ctx.Err() != nil {
 				return ExitCanceled
 			}
@@ -607,7 +615,7 @@ func (j *job) push(ctx context.Context, checkout string) int {
 		return ExitLost
 	}
 	if code != 0 {
-		j.r.say("could not copy the job's files into %s (%s exited %d): %s", j.b.place(), step.tool, code, strings.TrimSpace(errBuf.String()))
+		j.r.say("could not copy the job's files into %s (%s exited %d): %s", j.b.place(), step.tool, code, "diagnostic output withheld")
 		return ExitSetup
 	}
 	return 0
@@ -622,7 +630,7 @@ func (j *job) start(ctx context.Context) int {
 		return ExitLost
 	}
 	if code != 0 {
-		j.r.say("could not start the job (%s exited %d): %s", step.tool, code, strings.TrimSpace(errBuf.String()))
+		j.r.say("could not start the job (%s exited %d): %s", step.tool, code, "diagnostic output withheld")
 		return ExitSetup
 	}
 	return 0
@@ -707,6 +715,9 @@ func (j *job) supervise(ctx context.Context) int {
 // until ctx ends. Each time a stream ends it pokes supervise to check on the job right away.
 func (j *job) follow(ctx context.Context, poke chan<- struct{}, done chan<- struct{}) {
 	defer close(done)
+	if !joboutput.Allowed() {
+		return
+	}
 	for {
 		stdout, stderr := j.logs.streams()
 		_, _ = j.exec(ctx, 0, j.logs.command(true), nil, stdout, stderr)
@@ -725,6 +736,9 @@ func (j *job) follow(ctx context.Context, poke chan<- struct{}, done chan<- stru
 
 // catchUp fetches whatever output follow didn't deliver, once the job has exited.
 func (j *job) catchUp() {
+	if !joboutput.Allowed() {
+		return
+	}
 	stdout, stderr := j.logs.streams()
 	if _, err := j.exec(context.Background(), 30*time.Second, j.logs.command(false), nil, stdout, stderr); err != nil {
 		j.r.say("could not fetch the end of the job's output: %v", err)
@@ -747,7 +761,7 @@ func (j *job) inspect() (string, int, error) {
 	status, exit, ok := strings.Cut(strings.TrimSpace(out.String()), " ")
 	n, perr := strconv.Atoi(exit)
 	if !ok || perr != nil {
-		return "", 0, fmt.Errorf("unexpected %s output %q", step.tool, out.String())
+		return "", 0, fmt.Errorf("invalid job status response")
 	}
 	return status, n, nil
 }
@@ -770,6 +784,9 @@ func (j *job) stop(grace time.Duration) int {
 // under the job's artifact prefix in the control plane's artifact store. The VM sends a tar; only
 // the regular files in it, validated paths and all, are written (by the store, never extracted).
 func (j *job) collectArtifacts() {
+	if !joboutput.Allowed() {
+		return
+	}
 	if j.r.Uploader == nil || j.req.ArtifactPrefix == "" {
 		return
 	}
@@ -797,7 +814,7 @@ func (j *job) collectArtifacts() {
 	case err != nil:
 		j.r.say("could not copy the job's artifacts out of %s: %v", j.vm, err)
 	case code != 0:
-		j.r.say("could not copy the job's artifacts out (%s exited %d): %s", step.tool, code, strings.TrimSpace(errBuf.String()))
+		j.r.say("could not copy the job's artifacts out (%s exited %d): %s", step.tool, code, "diagnostic output withheld")
 	default:
 		if count > 0 {
 			j.r.say("uploaded %d artifact(s)", count)

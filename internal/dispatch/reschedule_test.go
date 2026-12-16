@@ -67,7 +67,7 @@ func (f *rescheduleFixture) get(id string) *Job {
 	f.svc.mu.Lock()
 	delete(f.svc.cache, id)
 	f.svc.mu.Unlock()
-	job, err := f.svc.Get(context.Background(), id)
+	job, err := getInternalJob(f.t, f.svc, id)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestReschedule_FailedStopKeepsTheJobAndRetries(t *testing.T) {
 	f.svc.mu.Lock()
 	delete(f.svc.cache, id)
 	f.svc.mu.Unlock()
-	if _, err := f.svc.Get(context.Background(), id); err == nil {
+	if _, err := getInternalJob(f.t, f.svc, id); err == nil {
 		t.Fatal("want the stop error")
 	}
 	if rec, _ := f.svc.store.get(id); isTerminal(rec.Status) || len(rec.Attempts) != 0 {
@@ -292,7 +292,7 @@ func TestReschedule_FailedRedispatchKeepsTheJobAndRetries(t *testing.T) {
 	f.svc.mu.Lock()
 	delete(f.svc.cache, id)
 	f.svc.mu.Unlock()
-	if _, err := f.svc.Get(context.Background(), id); err == nil {
+	if _, err := getInternalJob(f.t, f.svc, id); err == nil {
 		t.Fatal("want the dispatch error")
 	}
 	if rec, _ := f.svc.store.get(id); len(rec.Attempts) != 0 || isTerminal(rec.Status) {
@@ -492,7 +492,7 @@ func TestLegacyConcurrentLossReconcilesRedispatchOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := f.svc.Get(context.Background(), id); err != nil {
+			if _, err := getInternalJob(f.t, f.svc, id); err != nil {
 				t.Error(err)
 			}
 		}()

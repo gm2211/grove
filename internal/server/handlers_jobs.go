@@ -15,6 +15,7 @@ import (
 
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/secrets"
 )
 
@@ -48,6 +49,7 @@ const redactedEnvValue = dispatch.RedactedEnvValue
 // redactJob returns a copy of job safe to serialize to any principal: Request.Env values are
 // replaced with redactedEnvValue. The stored job is never mutated (Env is a shared map).
 func redactJob(job dispatch.Job) dispatch.Job {
+	job = dispatch.WithoutOutput(job)
 	if len(job.Request.Env) == 0 {
 		return job
 	}
@@ -83,7 +85,7 @@ func (s *Server) authorizeJobRead(w http.ResponseWriter, r *http.Request, id str
 			http.Error(w, "job not found", http.StatusNotFound)
 			return false
 		}
-		s.writeError(w, http.StatusBadGateway, err)
+		http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 		return false
 	}
 	if !canReadJob(principal, *job) {
@@ -98,7 +100,7 @@ func (s *Server) authorizeJobRead(w http.ResponseWriter, r *http.Request, id str
 func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 	jobs, err := s.dispatch.List(r.Context())
 	if err != nil {
-		s.writeError(w, http.StatusBadGateway, err)
+		http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 		return
 	}
 	principal := principalFromContext(r.Context())
@@ -157,7 +159,7 @@ func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "job not found", http.StatusNotFound)
 			return
 		}
-		s.writeError(w, http.StatusBadGateway, err)
+		http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 		return
 	}
 	if !canReadJob(principalFromContext(r.Context()), *job) {
@@ -177,7 +179,7 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "job not found", http.StatusNotFound)
 				return
 			}
-			s.writeError(w, http.StatusBadGateway, err)
+			http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 			return
 		}
 		if job.Request.SubmittedBy == "" || job.Request.SubmittedBy != principal.ID {
@@ -190,7 +192,7 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "job not found", http.StatusNotFound)
 			return
 		}
-		s.writeError(w, http.StatusBadGateway, err)
+		http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -214,7 +216,7 @@ func (s *Server) handleUpdateJobCredentials(w http.ResponseWriter, r *http.Reque
 				http.Error(w, "job not found", http.StatusNotFound)
 				return
 			}
-			s.writeError(w, http.StatusBadGateway, err)
+			http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 			return
 		}
 		if job.Request.SubmittedBy == "" || job.Request.SubmittedBy != principal.ID {
@@ -242,6 +244,10 @@ func (s *Server) handleUpdateJobCredentials(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
+	if !joboutput.Allowed() {
+		http.Error(w, joboutput.ErrDisabled.Error(), http.StatusForbidden)
+		return
+	}
 	id := r.PathValue("id")
 	if !s.authorizeJobRead(w, r, id) {
 		return
@@ -275,7 +281,7 @@ func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		s.writeError(w, http.StatusBadGateway, err)
+		http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 		return
 	}
 	defer rc.Close()
@@ -327,7 +333,7 @@ func (s *Server) handleJobLogsNDJSON(w http.ResponseWriter, r *http.Request, id 
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		s.writeError(w, http.StatusBadGateway, err)
+		http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 		return
 	}
 
@@ -370,6 +376,10 @@ func (s *Server) handleJobLogsNDJSON(w http.ResponseWriter, r *http.Request, id 
 // handleGetArtifact streams one artifact of a job from the control plane's artifact store —
 // clients never touch the store directly.
 func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request) {
+	if !joboutput.Allowed() {
+		http.Error(w, joboutput.ErrDisabled.Error(), http.StatusForbidden)
+		return
+	}
 	if s.artifacts == nil {
 		http.Error(w, "artifact store is not configured on this grove server", http.StatusNotFound)
 		return
@@ -397,7 +407,7 @@ func (s *Server) handleGetArtifact(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "artifact not found", http.StatusNotFound)
 			return
 		}
-		s.writeError(w, http.StatusBadGateway, err)
+		http.Error(w, "job operation failed; diagnostic output withheld", http.StatusBadGateway)
 		return
 	}
 	defer rc.Close()
