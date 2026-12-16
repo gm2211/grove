@@ -20,7 +20,7 @@ type acceptingNomad struct {
 	dispatched []map[string]string
 }
 
-func (n *acceptingNomad) ListNodes(context.Context) ([]nomad.Node, error) { return nil, nil }
+func (n *acceptingNomad) ListNodes(context.Context) ([]nomad.Node, error)      { return nil, nil }
 func (n *acceptingNomad) EnsureNodePool(context.Context, string, string) error { return nil }
 func (n *acceptingNomad) RegisterJobFile(_ context.Context, hcl string) error {
 	n.registered = append(n.registered, hcl)
