@@ -31,7 +31,8 @@ const (
 type JobLoad struct {
 	// Waiting counts, per pool, the jobs waiting unplaced in it.
 	Waiting map[string]int
-	// Busy has an entry for each VM whose Nomad node has joined: true while it runs a job.
+	// Busy has an entry for each VM whose Nomad node has joined: true while it runs a job. A VM
+	// whose node is down or disconnected with a job still on it is in Busy as true too.
 	Busy map[string]bool
 	// IdleSince is when each joined, idle VM was first seen idle.
 	IdleSince map[string]time.Time
@@ -169,7 +170,7 @@ func (r *Reconciler) scale(workers []orchard.Worker, vms []orchard.VM) *scaling 
 			}
 			continue
 		}
-		s.scaleDown(p, load, now)
+		s.scaleDown(p, byName, load, now)
 	}
 	return s
 }
@@ -355,8 +356,10 @@ func (s *scaling) swap(p Pool, waiting int, workers []orchard.Worker, pools map[
 }
 
 // scaleDown removes p's VM that has been idle longest, if past IdleTimeout, from a worker above
-// p's minimum.
-func (s *scaling) scaleDown(p Pool, load *JobLoad, now time.Time) {
+// p's minimum. A VM with no ready Nomad node can't take a job, so it counts as idle from the end of
+// its BootGrace (see unjoinedIdleSince): without that, a VM that never joined, or lost its node
+// with nothing running, would keep its pool above zero forever.
+func (s *scaling) scaleDown(p Pool, byName map[string]orchard.VM, load *JobLoad, now time.Time) {
 	min, _ := p.Bounds()
 	var worker string
 	var n int
@@ -368,8 +371,14 @@ func (s *scaling) scaleDown(p Pool, load *JobLoad, now time.Time) {
 		for _, i := range idx {
 			name := VMName(p.Name, w, i)
 			busy, joined := load.Busy[name]
+			if busy {
+				continue
+			}
 			since, ok := load.IdleSince[name]
-			if !joined || busy || !ok {
+			if !joined {
+				since, ok = unjoinedIdleSince(byName[name])
+			}
+			if !ok {
 				continue
 			}
 			if idle := now.Sub(since); idle >= IdleTimeout && idle > longest {
@@ -380,6 +389,17 @@ func (s *scaling) scaleDown(p Pool, load *JobLoad, now time.Time) {
 	if worker != "" {
 		s.remove(p.Name, worker, n, "scale down: idle for "+strings.TrimSuffix(longest.Truncate(time.Minute).String(), "0s"))
 	}
+}
+
+// unjoinedIdleSince is when a VM with no ready Nomad node counts as idle from: the end of its
+// BootGrace, the time a healthy VM has joined by. A VM Orchard hasn't started (pending), or one
+// with no creation time, never counts. A node that went down while running a job still counts as
+// busy (nomad.NodeLoads), so this never removes a VM under a job.
+func unjoinedIdleSince(vm orchard.VM) (time.Time, bool) {
+	if vm.Name == "" || vm.Status == "pending" || vm.CreatedAt.IsZero() {
+		return time.Time{}, false
+	}
+	return vm.CreatedAt.Add(BootGrace), true
 }
 
 func containsInt(xs []int, x int) bool {

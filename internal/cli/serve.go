@@ -103,6 +103,14 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 	}
 
+	// An older grove's untouched starter fleet kept one macOS VM up on every Mac; today's scales
+	// both pools to zero. An edited fleet.yaml is never touched.
+	if moved, err := install.MigrateStarterFleet(ctx, cfg.Fleet); err != nil {
+		slog.Warn("serve: could not move the starter fleet's macos pool to scale to zero", "fleet", cfg.Fleet, "err", err)
+	} else if moved {
+		slog.Info("serve: starter fleet's macos pool now scales to zero (minPerWorker 0, maxPerWorker 1)", "fleet", cfg.Fleet)
+	}
+
 	pools, perr := poolConfigs(cfg)
 	if perr != nil {
 		slog.Warn("serve: could not determine pools for EnsureJobs; skipping job registration", "config", cfgPath, "err", perr)

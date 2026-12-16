@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,5 +178,67 @@ func TestScale_LinuxPoolAtZeroComesBackForAWaitingJob(t *testing.T) {
 	}
 	if len(plan.Creates) != 1 || plan.Creates[0].Pool != "linux" || plan.Creates[0].Worker != "studio" || len(plan.Deletes) != 0 {
 		t.Fatalf("want one Linux VM on studio and the macOS VM kept, got creates=%+v deletes=%+v", plan.Creates, plan.Deletes)
+	}
+}
+
+// A VM with no ready Nomad node takes no job, so it must not hold its pool above the minimum
+// forever: it counts as idle from the end of its BootGrace.
+func TestScale_UnjoinedVMScaledDown(t *testing.T) {
+	now := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
+	spec := elasticSpec()
+	r := &Reconciler{Spec: spec, Options: Options{Now: func() time.Time { return now }}}
+	vm := runningVM(r, spec.Pools[0], "studio", 0, now.Add(-43*time.Hour))
+	r.Client = &fakeOrchardClient{workers: []orchard.Worker{mac("studio", 2)}, vms: []orchard.VM{vm}}
+	r.Options.Load = &JobLoad{Busy: map[string]bool{}, IdleSince: map[string]time.Time{}}
+
+	plan, _ := r.Plan(context.Background())
+	if len(plan.Deletes) != 1 || plan.Deletes[0].Name != vm.Name || !strings.HasPrefix(plan.Deletes[0].Reason, "scale down: idle for ") {
+		t.Fatalf("want the never-joined VM removed, got %+v", plan.Deletes)
+	}
+
+	// Still inside BootGrace + IdleTimeout: it may yet join.
+	r.Client.(*fakeOrchardClient).vms[0].CreatedAt = now.Add(-BootGrace - IdleTimeout + time.Minute)
+	if plan, _ := r.Plan(context.Background()); len(plan.Deletes) != 0 {
+		t.Fatalf("a VM %s old must get its chance to join, got %+v", BootGrace+IdleTimeout-time.Minute, plan.Deletes)
+	}
+
+	// Orchard hasn't started it, or doesn't say when it was made: never counts.
+	r.Client.(*fakeOrchardClient).vms[0].CreatedAt = now.Add(-43 * time.Hour)
+	r.Client.(*fakeOrchardClient).vms[0].Status = "pending"
+	if plan, _ := r.Plan(context.Background()); len(plan.Deletes) != 0 {
+		t.Fatalf("a pending VM is not idle, got %+v", plan.Deletes)
+	}
+	r.Client.(*fakeOrchardClient).vms[0].Status = "running"
+	r.Client.(*fakeOrchardClient).vms[0].CreatedAt = time.Time{}
+	if plan, _ := r.Plan(context.Background()); len(plan.Deletes) != 0 {
+		t.Fatalf("a VM with no creation time is not idle, got %+v", plan.Deletes)
+	}
+
+	// A node that went down under a job reports busy (nomad.NodeLoads): kept.
+	r.Client.(*fakeOrchardClient).vms[0].CreatedAt = now.Add(-43 * time.Hour)
+	r.Options.Load.Busy[vm.Name] = true
+	if plan, _ := r.Plan(context.Background()); len(plan.Deletes) != 0 {
+		t.Fatalf("a busy VM is never scaled down, got %+v", plan.Deletes)
+	}
+
+	// Waiting jobs: no scale-down at all.
+	delete(r.Options.Load.Busy, vm.Name)
+	r.Options.Load.Waiting = map[string]int{"linux": 1}
+	if plan, _ := r.Plan(context.Background()); len(plan.Deletes) != 0 {
+		t.Fatalf("with jobs waiting nothing is scaled down, got %+v", plan.Deletes)
+	}
+}
+
+// The macOS pool scales to zero like Linux once it's elastic.
+func TestScale_MacOSUnjoinedAndIdleScaledDown(t *testing.T) {
+	now := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
+	spec := elasticSpec()
+	r := &Reconciler{Spec: spec, Options: Options{Now: func() time.Time { return now }}}
+	vm := runningVM(r, spec.Pools[1], "studio", 0, now.Add(-2*time.Hour))
+	r.Client = &fakeOrchardClient{workers: []orchard.Worker{mac("studio", 2)}, vms: []orchard.VM{vm}}
+	r.Options.Load = &JobLoad{Busy: map[string]bool{vm.Name: false}, IdleSince: map[string]time.Time{vm.Name: now.Add(-16 * time.Minute)}}
+	plan, _ := r.Plan(context.Background())
+	if len(plan.Deletes) != 1 || plan.Deletes[0].Name != vm.Name {
+		t.Fatalf("want the idle macOS VM removed, got %+v", plan.Deletes)
 	}
 }

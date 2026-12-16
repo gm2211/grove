@@ -354,8 +354,13 @@ image to fall back to: its VM shows as `image-unavailable` and is retried every 
 A pool names what a job asks for (`linux`, `macos`), never a Mac. `grove serve` runs each pool on
 every Mac that is online, unpaused and able to get the pool's image, and that set changes by
 itself as Macs sleep, reboot, leave and come back. A Linux pool is a Linux VM on a Mac: any Mac
-runs one, so with `minPerWorker: 0` (the starter fleet) Linux VMs exist only on the Macs that have
-Linux jobs waiting, and go once idle.
+runs one, so with `minPerWorker: 0` (the starter fleet, for both `linux` and `macos`) VMs exist
+only on the Macs that have that pool's jobs waiting, and go after 15 idle minutes. A VM that never
+joined Nomad, or whose node went away with no job on it, counts as idle from 10 minutes after it
+was made, so it can't hold a pool above zero. The first job after a quiet spell waits for a VM to
+boot. An older grove's starter fleet kept one macOS VM up on every Mac (`perWorker: 1`); `grove
+serve` moves an unedited one to `minPerWorker: 0` / `maxPerWorker: 1` when it starts (and so after
+its self-update), and an edited one is yours to change the same way.
 
 **grove learns which Macs have a pool's image.** When a Mac fails to get it ("failed to clone",
 "failed to pull") while another Mac runs it, or while it is a local Tart VM (a name with no `/`,

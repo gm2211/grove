@@ -456,6 +456,7 @@ func controlPlaneConfigSteps(r Runner, opts Options, cfgDir, destOrchard string,
 				return writeFile(fleetPath, starterFleetYAML())
 			},
 		},
+		starterFleetMigrationStep(fleetPath),
 	}
 }
 
@@ -799,13 +800,17 @@ func updateConfig(dir string, mutate func(*config.Config)) error {
 	return config.Save(filepath.Join(dir, "config.yaml"), cfg)
 }
 
-// starterFleetYAML names what jobs can ask for, never where they run: every Mac that is up runs
-// macOS jobs, and Linux VMs from a registry image are made on whichever Macs have Linux jobs
-// waiting (elastic, none while idle). No pool selects a worker (no Labels, no WorkerSelector):
+// starterFleetYAML names what jobs can ask for, never where they run: VMs of both pools are made
+// on whichever Macs have that pool's jobs waiting and removed once idle (elastic from zero), so an
+// idle fleet holds no VM and no memory. No pool selects a worker (no Labels, no WorkerSelector):
 // workers advertise only host and arch, so a selector here would leave the pool's VMs pending.
 func starterFleetYAML() string {
-	zero, two := 0, 2
-	spec := fleet.Spec{
+	return renderFleetYAML(starterFleetSpec())
+}
+
+func starterFleetSpec() fleet.Spec {
+	zero, one, two := 0, 1, 2
+	return fleet.Spec{
 		Pools: []fleet.Pool{
 			{
 				Name:         "linux",
@@ -817,15 +822,19 @@ func starterFleetYAML() string {
 				TTL:          fleet.Duration(12 * hour),
 			},
 			{
-				Name:      "macos",
-				Image:     "ghcr.io/gm2211/grove-macos-worker:latest",
-				PerWorker: 1,
-				CPU:       4,
-				Memory:    8192,
-				TTL:       fleet.Duration(12 * hour),
+				Name:         "macos",
+				Image:        "ghcr.io/gm2211/grove-macos-worker:latest",
+				MinPerWorker: &zero,
+				MaxPerWorker: &one,
+				CPU:          4,
+				Memory:       8192,
+				TTL:          fleet.Duration(12 * hour),
 			},
 		},
 	}
+}
+
+func renderFleetYAML(spec fleet.Spec) string {
 	out, err := yaml.Marshal(spec)
 	if err != nil {
 		// Spec marshals unconditionally in practice (plain structs); keep Apply infallible-looking
