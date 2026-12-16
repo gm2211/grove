@@ -355,7 +355,6 @@ func (c *client) Exec(ctx context.Context, vm string, command []string, opts Exe
 		Interactive: opts.Stdin != nil,
 		TTY:         opts.TTY,
 		WaitSeconds: waitSeconds,
-		Session:     opts.Session,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("exec %s: %w", vm, err)
