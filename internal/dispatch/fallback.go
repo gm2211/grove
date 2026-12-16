@@ -75,7 +75,7 @@ func (s *service) fallbackTarget(rec *record, evals []nomad.Evaluation, now time
 		// A sealed pool's VMs can't reach the credential broker.
 		return "", ""
 	}
-	if tpc.NoBroker || tpc.GPU != "" {
+	if tpc.NoBroker || tpc.Untrusted || tpc.GPU != "" {
 		// A GPU pool is for GPU jobs, and a GPU node pool runs no broker on machines grove didn't
 		// make: a redispatch carries the first dispatch's payload (named secrets, and for a host
 		// the broker doesn't serve, the clone token itself), so no job moves into one.

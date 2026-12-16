@@ -64,6 +64,11 @@ type PoolConfig struct {
 	// NoBroker marks a GPU node pool (fleet.Pool.Nodes): its nodes run no credential broker, so
 	// Submit refuses JobRequest.Credentials there and gives no private-repo clone token.
 	NoBroker bool
+	// Untrusted marks a cloud node pool (fleet.Pool.CloudNodes): machines grove trusts with
+	// nothing. Placement never picks it (a job must name it), no job falls back into it, and
+	// Submit refuses named secrets and credentials there (NoBroker is set too) and gives no clone
+	// token. The job record says the job ran there (Job.Untrusted).
+	Untrusted bool
 }
 
 // templateData is what a nomad/jobs/<kind>.nomad.hcl template is rendered with — see

@@ -216,8 +216,8 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 	scaled := r.scale(workers, vms)
 
 	for _, pool := range r.Spec.Pools {
-		if pool.Nodes() {
-			// GPU nodes join by themselves; there is no VM to make. Any VM named for the pool is
+		if pool.Machines() {
+			// GPU and cloud nodes join by themselves; there is no VM to make. Any VM named for the pool is
 			// left undesired and swept below.
 			continue
 		}

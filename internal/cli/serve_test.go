@@ -487,3 +487,17 @@ func TestNomadRequiresACLAndMutualTLS(t *testing.T) {
 		}
 	}
 }
+
+func TestPoolConfigsNoCloudTemplates(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "fleet.yaml")
+	if err := os.WriteFile(f, []byte("pools:\n  - name: cloud\n    cloud: {}\n  - name: linux\n    image: example.invalid/linux\n    perWorker: 1\n    cpu: 4\n    memory: 8192\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pools, err := poolConfigs(&config.Config{Fleet: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pools) != 1 || pools[0].Name != "linux" || !pools[0].Isolated {
+		t.Fatal("cloud node registered or VM default changed")
+	}
+}

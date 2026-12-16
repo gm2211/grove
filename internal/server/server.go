@@ -102,7 +102,10 @@ type Options struct {
 	Compute func(ctx context.Context) ([]compute.Offer, error)
 	// GPUNodes hands approved GPU nodes their Nomad identity (*fleet.GPUNodeEnroller). Nil: no
 	// GPU node gets one.
-	GPUNodes             GPUNodeEnroller
+	GPUNodes GPUNodeEnroller
+	// CloudNodes is the control plane's tunnels to cloud nodes (internal/cloudnode): the emergency
+	// cutoff closes them all and marks every node severed. Nil: there are none.
+	CloudNodes           CloudNodeSeverer
 	ControllerURL        string
 	ServerURL            string
 	IssueWorkerBootstrap func(context.Context, string) (string, error)

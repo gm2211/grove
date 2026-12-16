@@ -195,6 +195,10 @@ type Job struct {
 	// is never stored on the Job or returned by the API — this is only the audit bit saying one
 	// was in play.
 	RepoCredentialUsed bool `json:"repoCredentialUsed,omitempty"`
+	// Untrusted records that the job ran in a cloud node pool (PoolConfig.Untrusted): on a
+	// machine grove trusts with nothing, whose owner could read or change what it did. Its result,
+	// logs and artifacts are only as good as that machine.
+	Untrusted bool `json:"untrusted,omitempty"`
 	// PendingReason explains why a StatusPending job hasn't been placed yet, derived from Nomad's
 	// blocked-evaluation metrics (constraint filtered / dimension exhausted / class filtered / no
 	// nodes available — see nomad.Client.JobEvaluations). Empty when the job isn't pending, or

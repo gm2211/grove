@@ -180,6 +180,32 @@ plugin "nomad-device-nvidia" {
 `, p.DataDir(), p.PluginDir(), GPUNodeMetaKey)
 }
 
+// RenderCloudStaticConfig is a cloud node's client.hcl (docs/CLOUD.md): RenderStaticConfig without
+// the GPU (no NVIDIA plugin, runc the only runtime), with CloudNodeMetaKey instead of
+// GPUNodeMetaKey. Its servers are the control plane's Nomad RPC address, which on a cloud node is an
+// alias on lo carried home by the SSH tunnel the control plane holds (internal/cloudnode).
+func RenderCloudStaticConfig(p Paths) string {
+	gpu := RenderStaticConfig(p)
+	return strings.NewReplacer(
+		"# Written by grove gpu-node install (internal/gpunode); do not edit.", "# Written by grove cloud-node (internal/gpunode, internal/cloudnode); do not edit.",
+		`node_class = "gpu"`, `node_class = "cloud"`,
+		GPUNodeMetaKey+` = "true"`, CloudNodeMetaKey+` = "true"`,
+		`allow_runtimes   = ["runc", "nvidia"]`, `allow_runtimes   = ["runc"]`,
+		`
+plugin "nomad-device-nvidia" {
+  config {
+    enabled            = true
+    fingerprint_period = "1m"
+  }
+}
+`, "",
+	).Replace(gpu)
+}
+
+// CloudNodeMetaKey is the client meta a cloud node's Nomad client carries (server.CloudNodeMeta;
+// the cutoff drains nodes carrying it).
+const CloudNodeMetaKey = "grove_cloud_node"
+
 // GPUNodeMetaKey is server.GPUNodeMeta (the cutoff drains nodes carrying it); a test keeps them
 // equal.
 const GPUNodeMetaKey = "grove_gpu_node"
@@ -198,6 +224,12 @@ type Applied struct {
 // there is one, and grove-node.hcl; and brings client.hcl up to this grove's RenderStaticConfig. Each file is written whole and renamed into place, and a file
 // that is a symlink is refused.
 func Apply(p Paths, id *fleet.NodeIdentity, now time.Time) (Applied, error) {
+	return ApplyWith(p, id, now, RenderStaticConfig(p))
+}
+
+// ApplyWith is Apply with the client.hcl to keep current: RenderStaticConfig on a GPU node,
+// RenderCloudStaticConfig on a cloud node.
+func ApplyWith(p Paths, id *fleet.NodeIdentity, now time.Time, static string) (Applied, error) {
 	var a Applied
 	if err := Validate(id, now); err != nil {
 		return a, err
@@ -233,7 +265,7 @@ func Apply(p Paths, id *fleet.NodeIdentity, now time.Time) (Applied, error) {
 	if err := os.MkdirAll(p.NomadConfigDir(), 0o755); err != nil {
 		return a, err
 	}
-	if changed, err = writeStaticFile(p.StaticConfig(), RenderStaticConfig(p)); err != nil {
+	if changed, err = writeStaticFile(p.StaticConfig(), static); err != nil {
 		return a, err
 	}
 	a.Config = a.Config || changed

@@ -293,6 +293,9 @@ var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // validateBuildPolicy applies before any credential resolution or dispatch, including retries.
 func (s *service) validateBuildPolicy(req JobRequest) error {
+	if s.pools[req.Pool].Untrusted {
+		return fmt.Errorf("dispatch: cloud node pools cannot supply a disposable offline VM")
+	}
 	if !s.opts.allowLegacyShared {
 		pc, ok := s.pools[req.Pool]
 		if !ok || !pc.Isolated || pc.GPU != "" {
@@ -666,6 +669,9 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 	if len(req.Credentials) > 0 && s.pools[req.Pool].Isolated {
 		return nil, false, fmt.Errorf("dispatch: pool %s is sealed and its jobs can't reach the credential broker; send credentials only to a shared pool", req.Pool)
 	}
+	if len(req.Credentials) > 0 && s.pools[req.Pool].Untrusted {
+		return nil, false, fmt.Errorf("dispatch: pool %s is a cloud node pool, which grove trusts with no credential; send credentials only to a pool of your own machines", req.Pool)
+	}
 	if len(req.Credentials) > 0 && s.pools[req.Pool].NoBroker {
 		return nil, false, fmt.Errorf("dispatch: pool %s is a GPU node pool, which runs no credential broker; send credentials only to a VM pool", req.Pool)
 	}
@@ -736,6 +742,7 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 			SubmittedAt:        now,
 			Meta:               req.Meta,
 			RepoCredentialUsed: repoCredentialUsed,
+			Untrusted:          s.pools[req.Pool].Untrusted,
 		},
 		NomadJobID:   res.DispatchedJobID,
 		Placeholders: recPlaceholders,
@@ -875,8 +882,8 @@ func (s *service) repoCredential(req JobRequest) (string, bool) {
 	if s.opts.RepoAuth == nil || req.Repo == "" {
 		return "", false
 	}
-	if s.pools[req.Pool].NoBroker {
-		// A GPU node runs no credential broker, and the token itself never goes to a machine's
+	if s.pools[req.Pool].NoBroker || s.pools[req.Pool].Untrusted {
+		// A GPU or cloud node runs no credential broker, and the token itself never goes to a machine's
 		// jobs on a shared pool: such a job clones public repositories only.
 		return "", false
 	}
@@ -910,6 +917,11 @@ func brokerServesRepo(repoURL string) bool {
 func (s *service) secretValues(req JobRequest) (map[string]string, error) {
 	if len(req.Secrets) == 0 {
 		return nil, nil
+	}
+	if s.pools[req.Pool].Untrusted {
+		// A cloud node's owner can read everything its jobs hold, and another node of the same
+		// Nomad node pool may read this job's allocation (and so its payload) by id.
+		return nil, fmt.Errorf("dispatch: pool %s is a cloud node pool, which grove trusts with no named secret", req.Pool)
 	}
 	if s.opts.Secrets == nil {
 		return nil, fmt.Errorf("dispatch: named secrets are not configured on this control plane")

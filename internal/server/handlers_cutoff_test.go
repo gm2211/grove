@@ -294,3 +294,39 @@ func TestCutoff_RejoinRestoresTheWorker(t *testing.T) {
 		t.Fatal("a refused join must not restore the worker")
 	}
 }
+
+type fakeCloudNodes struct {
+	names   []string
+	severed int
+}
+
+func (f *fakeCloudNodes) Sever(time.Time) ([]string, error) {
+	f.severed++
+	return f.names, nil
+}
+
+// A cloud node's tunnel is closed and its Nomad node drained, found by its name or by its meta.
+func TestCutoff_SeversCloudNodes(t *testing.T) {
+	f := newCutoffFixture(t)
+	cloud := &fakeCloudNodes{names: []string{"hetzner-1"}}
+	f.srv.opts.CloudNodes = cloud
+	f.nc.nodes = append(f.nc.nodes,
+		nomad.Node{ID: "c1", Name: "hetzner-1"},
+		nomad.Node{ID: "c2", Name: "forgotten", Meta: map[string]string{CloudNodeMeta: "true"}},
+	)
+	report := f.engage(t, "operator-secret")
+	if cloud.severed != 1 {
+		t.Fatalf("Sever called %d times, want 1", cloud.severed)
+	}
+	if !slices.Equal(report.SeveredCloudNodes, []string{"hetzner-1"}) {
+		t.Errorf("severed cloud nodes = %v", report.SeveredCloudNodes)
+	}
+	for _, want := range []string{"hetzner-1", "forgotten"} {
+		if !slices.Contains(report.DrainedNodes, want) {
+			t.Errorf("cloud node %s not drained: %v", want, report.DrainedNodes)
+		}
+	}
+	if slices.Contains(report.DrainedNodes, "control-plane") {
+		t.Error("drained the control plane's own client")
+	}
+}
