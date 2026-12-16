@@ -65,6 +65,13 @@ func (s *service) fallbackTarget(rec *record, evals []nomad.Evaluation, now time
 		// A sealed pool's VMs can't reach the credential broker.
 		return "", ""
 	}
+	if tpc.NoBroker || tpc.GPU != "" {
+		// A GPU pool is for GPU jobs, and a GPU node pool runs no broker on machines grove didn't
+		// make: a redispatch carries the first dispatch's payload (named secrets, and for a host
+		// the broker doesn't serve, the clone token itself), so no job moves into one.
+		// fleet.Spec.FallbackFor never names a GPU node pool either.
+		return "", ""
+	}
 	if req.Environment != nil && !tpc.acceptsToolchain() {
 		// Only a job with a toolchain gets here (effectivePin); it runs natively, and only on a
 		// macOS pool that has toolchains enabled. Never into a pool that would ignore it.

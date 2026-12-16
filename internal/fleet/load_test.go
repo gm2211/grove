@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"github.com/gm2211/grove/internal/compute"
 	"os"
 	"path/filepath"
 	"strings"
@@ -326,6 +327,9 @@ func TestFallbackFor(t *testing.T) {
 	linux2 := Pool{Name: "linuxb", Image: "l", PerWorker: 1}
 	toLinux := linux
 	toLinux.Fallback = "linuxb"
+	cuda := Pool{Name: "cuda", GPU: &PoolGPU{Backend: compute.BackendCUDA}}
+	toCUDA := linux
+	toCUDA.Fallback = "cuda"
 
 	for _, tt := range []struct {
 		name  string
@@ -338,6 +342,7 @@ func TestFallbackFor(t *testing.T) {
 		{"a linux job never moves to macos, even when asked", []Pool{toMac, macos}, toMac, ""},
 		{"linux to another linux pool", []Pool{toLinux, linux2, macos}, toLinux, "linuxb"},
 		{"turned off", []Pool{off, macos}, off, ""},
+		{"never into a GPU node pool", []Pool{toCUDA, cuda}, toCUDA, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := &Spec{Pools: tt.pools}
