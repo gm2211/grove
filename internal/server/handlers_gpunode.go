@@ -17,10 +17,21 @@ import (
 const GPUNodeMeta = "grove_gpu_node"
 
 // GPUReportHeader is the header an approved GPU node sends on its broker poll: its GPU, as
-// compute.GPU JSON (what nvidia-smi says), at most maxGPUReport bytes.
+// gpuReportWire JSON (what nvidia-smi says), at most maxGPUReport bytes.
 const GPUReportHeader = "Grove-Gpu"
 
 const maxGPUReport = 1024
+
+// maxGPUKinds bounds how many kinds of card one report may list.
+const maxGPUKinds = 8
+
+// gpuReportWire is GPUReportHeader's JSON. The embedded GPU is the smallest card with the count of
+// all of them, which is all an older control plane reads and all an older node sends; Cards lists
+// each kind of card on its own.
+type gpuReportWire struct {
+	compute.GPU
+	Cards []compute.GPU `json:"cards,omitempty"`
+}
 
 // gpuNodeOnline is how recently a GPU node must have polled to be offered as online.
 const gpuNodeOnline = 2 * time.Minute
@@ -45,7 +56,7 @@ type GPUNodeStatus struct {
 }
 
 type gpuReport struct {
-	gpu  compute.GPU
+	gpus []compute.GPU
 	seen time.Time
 }
 
@@ -55,18 +66,35 @@ type gpuReports struct {
 	m  map[string]gpuReport
 }
 
-// ParseGPUReport reads GPUReportHeader; ok is false when it is missing or doesn't parse as a CUDA
-// GPU with memory.
-func ParseGPUReport(h http.Header) (compute.GPU, bool) {
+// ParseGPUReport reads GPUReportHeader into one GPU per kind of card; ok is false when it is missing
+// or holds no CUDA GPU with memory.
+func ParseGPUReport(h http.Header) (gpus []compute.GPU, ok bool) {
 	v := h.Get(GPUReportHeader)
 	if v == "" || len(v) > maxGPUReport {
+		return nil, false
+	}
+	var w gpuReportWire
+	if err := json.Unmarshal([]byte(v), &w); err != nil {
+		return nil, false
+	}
+	for _, c := range w.Cards[:min(len(w.Cards), maxGPUKinds)] {
+		if g, ok := cleanGPU(c); ok {
+			gpus = append(gpus, g)
+		}
+	}
+	if len(gpus) == 0 {
+		if g, ok := cleanGPU(w.GPU); ok {
+			gpus = append(gpus, g)
+		}
+	}
+	return gpus, len(gpus) > 0
+}
+
+// cleanGPU re-derives everything a node could dress up: only these fields, cleaned.
+func cleanGPU(g compute.GPU) (compute.GPU, bool) {
+	if g.Backend != compute.BackendCUDA || g.MemoryMiB <= 0 || g.MemoryMiB > compute.MaxMemoryGiB*1024 {
 		return compute.GPU{}, false
 	}
-	var g compute.GPU
-	if err := json.Unmarshal([]byte(v), &g); err != nil || g.Backend != compute.BackendCUDA || g.MemoryMiB <= 0 || g.MemoryMiB > compute.MaxMemoryGiB*1024 {
-		return compute.GPU{}, false
-	}
-	// Re-derive everything a node could dress up: only these fields, cleaned.
 	clean := compute.GPU{Backend: compute.BackendCUDA, Vendor: "nvidia", Model: compute.Slug(g.Model), MemoryMiB: g.MemoryMiB, Count: max(1, min(g.Count, 64))}
 	if fromLabels, ok := compute.FromLabels(map[string]string{compute.LabelBackend: "cuda", compute.LabelMemory: "1", compute.LabelCompute: g.ComputeCapability}); ok {
 		clean.ComputeCapability = fromLabels.ComputeCapability
@@ -74,9 +102,29 @@ func ParseGPUReport(h http.Header) (compute.GPU, bool) {
 	return clean, true
 }
 
-// SetGPUReport sets GPUReportHeader.
-func SetGPUReport(h http.Header, g compute.GPU) {
-	b, err := json.Marshal(g)
+// SetGPUReport sets GPUReportHeader from a node's cards, one GPU per kind. Cards that would not fit
+// the header are left out, keeping the summary.
+func SetGPUReport(h http.Header, gpus []compute.GPU) {
+	if len(gpus) == 0 {
+		return
+	}
+	w := gpuReportWire{GPU: gpus[0]}
+	total := 0
+	for _, g := range gpus {
+		total += g.Count
+		if g.MemoryMiB < w.GPU.MemoryMiB {
+			w.GPU = g
+		}
+	}
+	w.Count = total
+	if len(gpus) > 1 {
+		w.Cards = gpus
+	}
+	b, err := json.Marshal(w)
+	if err == nil && len(b) > maxGPUReport {
+		w.Cards = nil
+		b, err = json.Marshal(w)
+	}
 	if err == nil && len(b) <= maxGPUReport {
 		h.Set(GPUReportHeader, string(b))
 	}
@@ -88,7 +136,7 @@ func SetGPUReport(h http.Header, g compute.GPU) {
 func (s *Server) gpuNodePoll(r *http.Request, name string, resp *BrokerEntriesResponse) {
 	if g, ok := ParseGPUReport(r.Header); ok {
 		s.gpuReports.mu.Lock()
-		s.gpuReports.m[name] = gpuReport{gpu: g, seen: time.Now()}
+		s.gpuReports.m[name] = gpuReport{gpus: g, seen: time.Now()}
 		s.gpuReports.mu.Unlock()
 	}
 	e := s.opts.GPUNodes
@@ -118,7 +166,7 @@ func (s *Server) gpuNodePoll(r *http.Request, name string, resp *BrokerEntriesRe
 	s.log.Info("gpu node: Nomad identity collected", "node", name, "pool", id.NodePool, "until", id.NotAfter, "introToken", id.IntroToken != "")
 }
 
-// GPUNodes lists every approved GPU node with what it last reported, for the compute catalog
+// GPUNodes lists every approved GPU node with what it last reported, once per kind of card, for the compute catalog
 // (fleet.Spec.ComputeOffers). A node that never reported a GPU is left out.
 func (s *Server) GPUNodes() []fleet.GPUNode {
 	if s.opts.AccessStore == nil || s.opts.GPUNodes == nil {
@@ -135,9 +183,11 @@ func (s *Server) GPUNodes() []fleet.GPUNode {
 		if !ok {
 			continue
 		}
-		out = append(out, fleet.GPUNode{Name: name, Pool: pool, GPU: rep.gpu, Online: now.Sub(rep.seen) < gpuNodeOnline})
+		for _, g := range rep.gpus {
+			out = append(out, fleet.GPUNode{Name: name, Pool: pool, GPU: g, Online: now.Sub(rep.seen) < gpuNodeOnline})
+		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 

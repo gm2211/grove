@@ -23,12 +23,14 @@ func TestParseNvidiaSMI(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := compute.GPU{Backend: compute.BackendCUDA, Vendor: "nvidia", Model: "nvidia-geforce-rtx-5080", MemoryMiB: 16303, ComputeCapability: "12.0", Count: 1}
-	if g != want {
+	if len(g) != 1 || g[0] != want {
 		t.Fatalf("got %+v, want %+v", g, want)
 	}
-	g, err = ParseNvidiaSMI("NVIDIA RTX 6000, 49140, 8.9\nNVIDIA GeForce RTX 4090, 24564, 8.9\n")
-	if err != nil || g.Count != 2 || g.MemoryMiB != 24564 || g.Model != "nvidia-geforce-rtx-4090" {
-		t.Fatalf("two GPUs: %+v %v", g, err)
+	// g-windows: each kind of card keeps its own memory, and cards of one kind are counted.
+	g, err = ParseNvidiaSMI("NVIDIA GeForce RTX 3070, 8192, 8.6\nNVIDIA GeForce RTX 5080, 16303, 12.0\nNVIDIA GeForce RTX 3070, 8192, 8.6\n")
+	small := compute.GPU{Backend: compute.BackendCUDA, Vendor: "nvidia", Model: "nvidia-geforce-rtx-3070", MemoryMiB: 8192, ComputeCapability: "8.6", Count: 2}
+	if err != nil || len(g) != 2 || g[0] != want || g[1] != small {
+		t.Fatalf("mixed GPUs: %+v %v", g, err)
 	}
 	for _, bad := range []string{"", "x", "NVIDIA, lots, 1"} {
 		if _, err := ParseNvidiaSMI(bad); err == nil {
@@ -183,12 +185,12 @@ func TestConfigsParseAndFence(t *testing.T) {
 type fakePoller struct {
 	asked []bool
 	resp  func(want bool) *server.BrokerEntriesResponse
-	gpu   *compute.GPU
+	gpus  []compute.GPU
 }
 
-func (f *fakePoller) GPUNodePoll(_ context.Context, gpu *compute.GPU, _ *server.GroveReport, want bool) (*server.BrokerEntriesResponse, error) {
+func (f *fakePoller) GPUNodePoll(_ context.Context, gpus []compute.GPU, _ *server.GroveReport, want bool) (*server.BrokerEntriesResponse, error) {
 	f.asked = append(f.asked, want)
-	f.gpu = gpu
+	f.gpus = gpus
 	return f.resp(want), nil
 }
 
@@ -206,12 +208,12 @@ func TestAgentEnrolsThenOnlyRenews(t *testing.T) {
 	run := &fakeRunner{}
 	clock := now
 	a := &Agent{Poll: poll, Run: run, Paths: Paths{Root: t.TempDir()}, Now: func() time.Time { return clock },
-		Detect: func(ctx context.Context) (compute.GPU, error) { return Detect(ctx, run, nil) }}
+		Detect: func(ctx context.Context) ([]compute.GPU, error) { return Detect(ctx, run, nil) }}
 	if err := a.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !poll.asked[0] || poll.gpu == nil || poll.gpu.MemoryMiB != 16303 {
-		t.Fatalf("first tick: asked %v gpu %+v", poll.asked, poll.gpu)
+	if !poll.asked[0] || len(poll.gpus) != 1 || poll.gpus[0].MemoryMiB != 16303 {
+		t.Fatalf("first tick: asked %v gpu %+v", poll.asked, poll.gpus)
 	}
 	if !strings.Contains(strings.Join(run.calls, "\n"), "systemctl restart nomad") {
 		t.Fatalf("nomad not restarted: %v", run.calls)

@@ -4,6 +4,17 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **App builds in a VM that shares the Mac's Xcode no longer fail at random.** Once a guest had
+  opened enough files, the share gave Xcode's own headers new file IDs, sometimes in the middle of
+  a build, and clang then failed with `redefinition of module 'SwiftShims'` (exit 65, or exit 1
+  from `swift test`). The guest now keeps three times as many files known
+  (`kern.maxvnodes`).
+
+- **An Xcode build no longer uses another job's build folder.** Each macOS job has its own `HOME`,
+  but Xcode takes the home from the account, so every job in a VM shared one DerivedData. Jobs now
+  set `CFFIXED_USER_HOME` as well. App builds start from an empty DerivedData, so they can take
+  longer than one that found modules already compiled.
+
 - **A Mac that can't make its VMs says so.** When a worker can't get a pool's image, grove deletes
   the failed VM and keeps the pool off that Mac until the next try. The problem then left `GET
   /fleet`, and the Mac still showed its VM slots as free. It now stays in `problems`

@@ -438,7 +438,9 @@ TTL and that can run several jobs at once. The templates do this about it:
   with mode 0700, and `run.sh` exports it as `HOME`, failing if it is missing, a symlink or not
   the job user's. Nothing uses the account's own home (`/private/var/grove-job`) any more, so a
   `~/.gitconfig`, `~/.npmrc`, shell profile or PATH shim written by one job is not there for the
-  next. `TMPDIR` is the task's own Nomad temp directory, as before. A toolchain job's
+  next. `CFFIXED_USER_HOME` is set to it too, because Xcode ignores `HOME`: each job's DerivedData
+  is its own, so an Xcode build starts without an earlier job's.
+  `TMPDIR` is the task's own Nomad temp directory, as before. A toolchain job's
   `CARGO_HOME` (`$HOME/.cargo-grove`) is now per job too, so crates are downloaded again by each
   job rather than shared.
 - **Leftover processes are killed.** Nomad kills the `main` task's own process group; a process

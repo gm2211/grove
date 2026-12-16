@@ -279,7 +279,7 @@ func runGPUNodeAgent(cmd *cobra.Command, _ []string) error {
 		a := &gpunode.Agent{
 			Poll:   client,
 			Run:    runner,
-			Detect: func(ctx context.Context) (compute.GPU, error) { return gpunode.Detect(ctx, runner, gpuNodeExists) },
+			Detect: func(ctx context.Context) ([]compute.GPU, error) { return gpunode.Detect(ctx, runner, gpuNodeExists) },
 			Report: selfUpdate.Report,
 			Update: selfUpdate.Request,
 		}
@@ -291,10 +291,11 @@ func runGPUNodeAgent(cmd *cobra.Command, _ []string) error {
 func runGPUNodeStatus(cmd *cobra.Command, _ []string) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
-	g, detectErr := gpunode.Detect(ctx, install.ExecRunner{}, gpuNodeExists)
+	gpus, detectErr := gpunode.Detect(ctx, install.ExecRunner{}, gpuNodeExists)
 	if detectErr != nil {
 		fmt.Fprintln(out, "GPU:        none:", detectErr)
-	} else {
+	}
+	for _, g := range gpus {
 		fmt.Fprintf(out, "GPU:        %s, %s, compute %s, x%d\n", g.Model, compute.GiB(g.MemoryMiB), g.ComputeCapability, g.Count)
 	}
 	if end := gpunode.CertNotAfter(gpunode.Paths{}); !end.IsZero() {
@@ -307,11 +308,7 @@ func runGPUNodeStatus(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(out, "Joined:     no:", err)
 		return nil
 	}
-	var gp *compute.GPU
-	if detectErr == nil {
-		gp = &g
-	}
-	resp, err := client.GPUNodePoll(ctx, gp, nil, false)
+	resp, err := client.GPUNodePoll(ctx, gpus, nil, false)
 	if err != nil {
 		return err
 	}

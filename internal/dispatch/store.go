@@ -37,6 +37,8 @@ type record struct {
 	// (service.notDispatched).
 	NotDispatched bool       `json:"notDispatched,omitempty"`
 	SweepUntil    *time.Time `json:"sweepUntil,omitempty"`
+	// GPUMinMiB picks the job's GPU memory variant (gpuJobName), 0 for none.
+	GPUMinMiB int `json:"gpuMinMiB,omitempty"`
 }
 
 // store is a thread-safe in-memory job store, persisted as JSON so history survives restarts.
