@@ -448,115 +448,6 @@
         }
       ]
     },
-    "offline/S26 Offline admission": {
-      "links": [
-        {
-          "link": "lean spec/lean/Grove/Offline.lean Grove.Offline.S26_every_attempt",
-          "expect": "holds",
-          "definition": "a5b6581ceefe3546"
-        }
-      ]
-    },
-    "offline/S27 Offline VMs are single use": {
-      "links": [
-        {
-          "link": "lean spec/lean/Grove/SingleUse.lean Grove.SingleUse.accepted_authorized",
-          "expect": "holds",
-          "definition": "a4adfdc397e7705d"
-        },
-        {
-          "link": "lean spec/lean/Grove/SingleUse.lean Grove.SingleUse.controller_persistent",
-          "expect": "holds",
-          "definition": "a4adfdc397e7705d"
-        },
-        {
-          "link": "lean spec/lean/Grove/SingleUse.lean Grove.SingleUse.lost_marker_counterexample",
-          "expect": "holds",
-          "definition": "a4adfdc397e7705d"
-        },
-        {
-          "link": "lean spec/lean/Grove/SingleUse.lean Grove.SingleUse.S27_at_most_one",
-          "expect": "holds",
-          "definition": "a4adfdc397e7705d"
-        }
-      ]
-    },
-    "offline/S28 No delegation after offline dispatch": {
-      "links": [
-        {
-          "link": "lean spec/lean/Grove/Delegation.lean Grove.Delegation.S28_after_sync",
-          "expect": "holds",
-          "definition": "f2b8a622a6276aef"
-        },
-        {
-          "link": "lean spec/lean/Grove/Delegation.lean Grove.Delegation.S28_masking_is_insufficient",
-          "expect": "holds",
-          "definition": "f2b8a622a6276aef"
-        }
-      ]
-    },
-    "offline/S29 Guest rules block traffic": {
-      "links": [
-        {
-          "link": "lean spec/lean/Grove/Firewall.lean Grove.Firewall.S29_linux",
-          "expect": "holds",
-          "definition": "189865d9a41d5a33"
-        },
-        {
-          "link": "lean spec/lean/Grove/Firewall.lean Grove.Firewall.S29_mac",
-          "expect": "holds",
-          "definition": "189865d9a41d5a33"
-        }
-      ]
-    },
-    "offline/S30 An action is bound to its UID": {
-      "links": [
-        {
-          "link": "lean spec/lean/Grove/UIDAction.lean Grove.UIDAction.matching_nonvacuity",
-          "expect": "holds",
-          "definition": "3a1ee73779c4472f"
-        },
-        {
-          "link": "lean spec/lean/Grove/UIDAction.lean Grove.UIDAction.read_then_act_counterexample",
-          "expect": "holds",
-          "definition": "3a1ee73779c4472f"
-        },
-        {
-          "link": "lean spec/lean/Grove/UIDAction.lean Grove.UIDAction.S30_action_bound",
-          "expect": "holds",
-          "definition": "3a1ee73779c4472f"
-        },
-        {
-          "link": "lean spec/lean/Grove/UIDAction.lean Grove.UIDAction.S30_history_bound",
-          "expect": "holds",
-          "definition": "3a1ee73779c4472f"
-        },
-        {
-          "link": "lean spec/lean/Grove/UIDAction.lean Grove.UIDAction.S30_stale_refused",
-          "expect": "holds",
-          "definition": "3a1ee73779c4472f"
-        }
-      ]
-    },
-    "offline/S31 Job output is sealed": {
-      "links": [
-        {
-          "link": "lean spec/lean/Grove/JobOutput.lean Grove.JobOutput.legacy_counterexample",
-          "expect": "holds",
-          "definition": "a420d7d6a275283f"
-        },
-        {
-          "link": "lean spec/lean/Grove/JobOutput.lean Grove.JobOutput.S31_noninterference",
-          "expect": "holds",
-          "definition": "a420d7d6a275283f"
-        },
-        {
-          "link": "lean spec/lean/Grove/JobOutput.lean Grove.JobOutput.S31_sealed",
-          "expect": "holds",
-          "definition": "a420d7d6a275283f"
-        }
-      ]
-    },
     "pause-state/L1 A resumed Mac works again": {
       "links": [
         {
@@ -619,6 +510,9 @@
         }
       ]
     },
+    "release/R1 The Homebrew formula installs only this repository's releases": {
+      "waived": "the formula is generated text with no state to model; the test reads the committed file"
+    },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
     }
@@ -674,7 +568,6 @@
         "report: reports/junit.xml"
       ],
       "bindings": [
-        "Implementation internal/conformance/lean.go",
         "Implementation internal/server/auth.go",
         "Implementation internal/server/server.go",
         "Test-source internal/server/spec_conformance_test.go"
@@ -786,10 +679,10 @@
       "intent": "430707cf17dd2766",
       "tests": [
         "TestFallback_EnvironmentNeverFallsBack",
-        "TestLegacyEnvironment_CallerMetaImageIsNeverForwarded",
-        "TestLegacyEnvironment_PinsAnEnvironmentTagToItsDigest",
-        "TestLegacyEnvironment_RejectsATagItCannotResolve",
-        "TestLegacyEnvironment_RejectsEnvironmentThePoolCannotHonour",
+        "TestSubmit_CallerMetaImageIsNeverForwarded",
+        "TestSubmit_PinsAnEnvironmentTagToItsDigest",
+        "TestSubmit_RejectsATagItCannotResolve",
+        "TestSubmit_RejectsEnvironmentThePoolCannotHonour",
         "TestValidateEnvironmentImage",
         "report: reports/junit.xml"
       ],
@@ -825,8 +718,8 @@
     "dispatch/S22 Only _grovetool writes the toolchain cache": {
       "intent": "97b78c5f60153ab4",
       "tests": [
-        "TestLegacyEnvironment_ToolchainSetsMetaFromCanonicalForm",
         "TestRedispatch_ToolchainCarriedAndFailsClosed",
+        "TestSubmit_ToolchainSetsMetaFromCanonicalForm",
         "TestValidateToolchain",
         "report: reports/junit.xml"
       ],
@@ -1017,93 +910,6 @@
         "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
       ]
     },
-    "offline/S26 Offline admission": {
-      "intent": "688b0563ff01b5e6",
-      "tests": [
-        "TestSpec_OfflineAdmission",
-        "TestSpec_OfflineVM",
-        "report: reports/junit.xml"
-      ],
-      "bindings": [
-        "Implementation internal/dispatch/fallback.go",
-        "Implementation internal/dispatch/service.go",
-        "Implementation internal/fleet/isolation.go",
-        "Test-source internal/dispatch/spec_offline_test.go",
-        "Test-source internal/fleet/spec_offline_test.go"
-      ],
-      "bounds": [],
-      "models": []
-    },
-    "offline/S27 Offline VMs are single use": {
-      "intent": "d8c776111c5daa4b",
-      "tests": [
-        "TestClaimAtomicAndPersistent",
-        "TestSlotsClaimSurvivesReleaseAndRestart",
-        "report: reports/junit.xml"
-      ],
-      "bindings": [
-        "Implementation internal/sandbox/backend.go",
-        "Implementation internal/sandbox/slots.go",
-        "Test-source internal/sandbox/backend_test.go"
-      ],
-      "bounds": [],
-      "models": []
-    },
-    "offline/S28 No delegation after offline dispatch": {
-      "intent": "7d273cc9fb827c86",
-      "tests": [
-        "TestSpec_OfflineBrokerUpgrade",
-        "report: reports/junit.xml"
-      ],
-      "bindings": [
-        "Implementation internal/broker/registry.go",
-        "Implementation internal/dispatch/credentials.go",
-        "Test-source internal/dispatch/spec_offline_test.go"
-      ],
-      "bounds": [],
-      "models": []
-    },
-    "offline/S29 Guest rules block traffic": {
-      "intent": "1ebf80c479744021",
-      "tests": [
-        "TestSpec_OfflineFirewall",
-        "report: reports/junit.xml"
-      ],
-      "bindings": [
-        "Implementation internal/fleet/isolation.go",
-        "Implementation internal/sandbox/backend.go",
-        "Test-source internal/sandbox/spec_offline_test.go"
-      ],
-      "bounds": [],
-      "models": []
-    },
-    "offline/S30 An action is bound to its UID": {
-      "intent": "985240ec049f2516",
-      "tests": [
-        "TestSpec_UIDAction",
-        "report: reports/junit.xml"
-      ],
-      "bindings": [
-        "Implementation internal/sandbox/backend.go",
-        "Test-source internal/sandbox/uid_action_test.go"
-      ],
-      "bounds": [],
-      "models": []
-    },
-    "offline/S31 Job output is sealed": {
-      "intent": "37c90659f312a6c4",
-      "tests": [
-        "TestSpec_JobOutput",
-        "report: reports/junit.xml"
-      ],
-      "bindings": [
-        "Implementation internal/dispatch/output.go",
-        "Implementation internal/joboutput/policy.go",
-        "Test-source internal/server/output_conformance_test.go"
-      ],
-      "bounds": [],
-      "models": []
-    },
     "pause-state/L1 A resumed Mac works again": {
       "intent": "03e6b6d4024fc19f",
       "tests": [
@@ -1155,6 +961,19 @@
       "models": [
         "spec/quint/snooze.qnt 9852129e4d854aeb69018e97ca8c1bfef331718d36fc3a19f071c24b1f9377f6"
       ]
+    },
+    "release/R1 The Homebrew formula installs only this repository's releases": {
+      "intent": "7356ebe6f7a793e7",
+      "tests": [
+        "TestFormula_EveryDownloadIsAPinnedReleaseOfItsVersion",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation Formula/grove.rb",
+        "Test-source internal/conformance/formula_test.go"
+      ],
+      "bounds": [],
+      "models": []
     },
     "secrets/S10 Secrets reach one place": {
       "intent": "364a51f5c23ad04b",
