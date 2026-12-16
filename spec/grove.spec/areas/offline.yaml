@@ -22,8 +22,9 @@ behaviors:
       Each immutable VM identity authorizes at most one start across arbitrary
       finite interleavings of claims, starts, retries and crashes.
     details: >-
-      S27. Assumes durable atomic claims and stable binding between UID checks
-      and operations. A negative control shows why the guest marker must persist.
+      S27. Assumes durable atomic claims and exact UID binding for operations,
+      modeled separately by S30. A negative control shows why the guest marker
+      must persist. Neither proof establishes server-side atomicity by itself.
     tags: [security, s27]
     formal:
       - tool: lean
@@ -71,3 +72,49 @@ behaviors:
       - tool: lean
         file: ../lean/Grove/Firewall.lean
         property: Grove.Firewall.S29_mac
+  - id: offline-uid-action
+    description: >-
+      An accepted exec or delete affects only the exact nonempty immutable UID
+      requested, across arbitrary name replacements and action interleavings.
+    details: >-
+      S30. Assumes the VM authority compares the UID and binds the action atomically;
+      a preceding client read cannot provide this guarantee. A stale name-only
+      action has a counterexample. Go differential tests check local decisions;
+      server atomicity requires separate Orchard implementation evidence.
+    tags: [security, s30]
+    formal:
+      - tool: lean
+        file: ../lean/Grove/UIDAction.lean
+        property: Grove.UIDAction.S30_action_bound
+      - tool: lean
+        file: ../lean/Grove/UIDAction.lean
+        property: Grove.UIDAction.S30_stale_refused
+      - tool: lean
+        file: ../lean/Grove/UIDAction.lean
+        property: Grove.UIDAction.S30_history_bound
+      - tool: lean
+        file: ../lean/Grove/UIDAction.lean
+        property: Grove.UIDAction.matching_nonvacuity
+      - tool: lean
+        file: ../lean/Grove/UIDAction.lean
+        property: Grove.UIDAction.read_then_act_counterexample
+  - id: offline-job-output
+    description: >-
+      Job-controlled logs, artifacts and diagnostics are unconditionally refused,
+      including historical content and nonempty attempted writes.
+    details: >-
+      S31. Changing arbitrary payload bytes cannot change the modeled observations
+      for the same number of requests. There is no debug bypass. This requires
+      every collection and serving boundary to use the policy; status, timing,
+      resource use and external sinks are outside this byte-confidentiality claim.
+    tags: [security, s31]
+    formal:
+      - tool: lean
+        file: ../lean/Grove/JobOutput.lean
+        property: Grove.JobOutput.S31_sealed
+      - tool: lean
+        file: ../lean/Grove/JobOutput.lean
+        property: Grove.JobOutput.S31_noninterference
+      - tool: lean
+        file: ../lean/Grove/JobOutput.lean
+        property: Grove.JobOutput.legacy_counterexample

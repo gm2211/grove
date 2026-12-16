@@ -102,7 +102,7 @@ if grep -rn 'sorry' "$spec/lean/Grove" >/dev/null; then
 	fail=1
 fi
 (cd "$spec/lean" && lake build) || fail=1
-row Lean lean "S5-S9 and S26-S29" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
+row Lean lean "S5-S9 and S26-S31" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
 
 # The Lean transcriptions against the Go code, and L6, L4, S1, L2 against the real packages.
 export GROVE_SPEC_BIN="$spec/lean/.lake/build/bin/grove-spec"
@@ -133,8 +133,8 @@ if [ -n "${SPECIFY:-}" ]; then
 	out=$(cd "$spec/.." && LEAN_PATH="$spec/lean/.lake/build/lib/lean" "$SPECIFY" formal check \
 		--spec spec/grove.spec --timeout-ms 300000 2>/dev/null) || true
 	got=$(python3 -c 'import json,sys; r=json.load(sys.stdin); n=len(r["results"]); p=sum(x["outcome"]["status"]=="passed" for x in r["results"]); print(f"{p}/{n}" if r["valid"] else f"FAILED {p}/{n}")' <<<"$out" 2>/dev/null || echo error)
-	row Spec specify "grove.spec formal check" 28/28 "$got"
-	[ "$got" = 28/28 ] || fail=1
+	row Spec specify "grove.spec formal check" 36/36 "$got"
+	[ "$got" = 36/36 ] || fail=1
 fi
 
 # S10: CodeQL taint queries. Each leak query must find nothing; the coverage query must find each

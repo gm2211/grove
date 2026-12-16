@@ -64,13 +64,16 @@ the intended policy even when that check is correct.
 | ID | What Lean proves | Evidence and limits |
 |---|---|---|
 | [S26](lean/Grove/Offline.lean) | For every candidate list, a candidate passes both modeled checks exactly when authorized and its projected VM equals the required configuration. | `validateBuildPolicy` and `IsolatedVM` agree with Lean on 768 request cases and 13,824 VM configurations. Repository parsing is an input. The proof preserves the entire ordered block list and version. |
-| [S27](lean/Grove/SingleUse.lean) | At most one start per immutable UID over every finite interleaving of the modeled claims, starts, retries, crashes and retirement. Losing the guest marker admits a counterexample. | Assumes atomic persistent claims and that the checked UID is the one acted upon. Go tests race independent shell processes, restart controllers and reject observed replacements. Orchard's name-based operations still leave a gap between the check and the operation. |
+| [S27](lean/Grove/SingleUse.lean) | At most one start per immutable UID over every finite interleaving of the modeled claims, starts, retries, crashes and retirement. Losing the guest marker admits a counterexample. | Assumes atomic persistent claims and that the checked UID is the one acted upon. Go tests race independent shell processes, restart controllers and reject observed replacements. S30 separately models the required atomic UID-conditional operation; a name-only read followed by an action cannot establish that assumption. |
 | [S28](lean/Grove/Delegation.lean) | After successful replacement from the offline dispatcher, no later job broker lookup can change provider state or return values, for any provider and sequence of requests and refreshes. | A failed initial refresh can leave an old entry usable. A modeled issuer shows how a fresh value survives masking the original. `TestSpec_OfflineBrokerUpgrade` checks the real publication, refresh and lookup decisions. In-flight requests, prior grants, clone credentials and anonymous connections are outside this claim. |
 | [S29](lean/Grove/Firewall.lean) | For accepted normalized rules, the Linux chain denies new forwarded IPv4 traffic. The macOS anchor denies off-VM traffic and job-user TCP and UDP, including loopback. | Go and Lean compare 15,624 listings per OS. Assumes packets reach the modeled filter and rules remain effective. Linux IPv6 isolation depends on the network namespace and other runtime controls. |
+| [S30](lean/Grove/UIDAction.lean) | Every accepted exec/delete affects exactly the requested nonempty UID, over arbitrary replacements and operation histories. A stale read followed by a name-only action has a counterexample. | `TestSpec_UIDAction` compares UID admission decisions with Lean. The model assumes the authority compares and binds the operation atomically; a client-side UID check does not prove Orchard implements it. |
+| [S31](lean/Grove/JobOutput.lean) | Logs, artifacts and diagnostics expose no bytes, including historical records and nonempty attempted writes. Arbitrary payload substitutions leave observations identical for equal public request counts. | `TestSpec_JobOutput` compares the policy and serving boundary with Lean. No debug bypass is modeled. Integration must cover every sink; timing, status, resource use and other external channels are outside this claim. |
 
 The 45,840 differential cases are synthetic inputs. Lean quantifies over the
 modeled domains beyond that sample. Neither result proves hypervisor safety,
-live packet delivery or confidentiality of job-controlled logs and artifacts.
+live packet delivery or coverage of all output sinks. S31 proves the modeled
+output boundary; integration tests supply separate evidence for the real boundaries.
 Use the [offline acceptance procedure](../docs/OFFLINE.md) before enabling a fleet.
 
 To build these proofs and run the focused checks from the repository root, use
@@ -79,8 +82,8 @@ the pinned Lean toolchain and Go.
 ```sh
 (cd spec/lean && lake build)
 GROVE_SPEC_BIN="$PWD/spec/lean/.lake/build/bin/grove-spec" go test -count=1 -v \
-  -run 'TestSpec_Offline|TestClaimAtomicAndPersistent|TestSlotsClaimSurvivesReleaseAndRestart' \
-  ./internal/dispatch ./internal/fleet ./internal/sandbox
+  -run 'TestSpec_Offline|TestSpec_UIDAction|TestSpec_JobOutput|TestClaimAtomicAndPersistent|TestSlotsClaimSurvivesReleaseAndRestart' \
+  ./internal/dispatch ./internal/fleet ./internal/sandbox ./internal/server
 ```
 
 ### How the models are tied to the code
@@ -176,7 +179,7 @@ spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CO
 ```
 
 `grove.spec/` is the [Specify](https://github.com/gm2211/specify) view of selected properties
-with 28 formal links, including 17 Lean theorems. `specify formal check
+with 36 formal links, including 25 Lean theorems. `specify formal check
 --spec spec/grove.spec` runs them (Quint invariants by seeded simulation, Lean theorems with their
 axioms checked). Specify's formal check runs invariants only, so the temporal properties (L1-L5,
 L7's replacement half, L9, L10), L6 and S10 stay unlinked there and are checked by the rows above.

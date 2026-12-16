@@ -3,6 +3,8 @@ import Grove
 /-! `grove-spec`: the Lean transcriptions as a filter, for internal/conformance's differential
 tests. Each input line is `<command> <args...>` (tab-separated); each output line is the answer.
 
+  uid-action <expectedUID> <currentUID> <exec|delete> → "ok" or "refused"
+  output <log|artifact|diagnostic> <payload> → "refused"
   scope <METHOD> <path>     → the scope requiredScope demands (Scope.encode)
   artifact <path>           → "ok" or "refused" (safeArtifactPath)
   admit <kind> <7 bits>     → production validateBuildPolicy
@@ -38,10 +40,20 @@ def offlineQuery : List String → Option Bool
                                 ← bit w, ← bit s, rules⟩
   | _ => none
 
+def channelOf : String → Option JobOutput.Channel
+  | "log" => some .log | "artifact" => some .artifact
+  | "diagnostic" => some .diagnostic | _ => none
+
 def answer (line : String) : String :=
   match line.splitOn "\t" with
   | ["scope", m, p] => String.ofList (Auth.requiredScope (methodOf m) p.toList).encode
   | ["artifact", p] => if ArtifactPath.safe p.toList then "ok" else "refused"
+  | ["uid-action", expected, current, op] =>
+    if op != "exec" && op != "delete" then "error"
+    else if UIDAction.allowed expected current then "ok" else "refused"
+  | ["output", channel, _payload] => match channelOf channel with
+    | none => "error"
+    | some c => if JobOutput.allowed c then "ok" else "refused"
   | fields => match offlineQuery fields with
     | some true => "ok"
     | some false => "refused"
