@@ -506,10 +506,19 @@ func TestVMDefensivePolicyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"headless":true`, `"noAudio":true`, `"noClipboard":true`, `"netSoftnetBlock":["out @host","out 0.0.0.0/0"]`} {
+	for _, field := range []string{`"headless":true`, `"netSoftnetBlock":["out @host","out 0.0.0.0/0"]`} {
 		if !strings.Contains(string(encoded), field) {
 			t.Fatalf("missing policy field %s", field)
 		}
+	}
+	// Audio and clipboard sharing are opt-in in Orchard, so a defensive spec sends neither.
+	for _, field := range []string{`"audio"`, `"clipboard"`} {
+		if strings.Contains(string(encoded), field) {
+			t.Fatalf("defensive spec enables %s", field)
+		}
+	}
+	if enabled := vmToV1(VMSpec{Name: "shared"}); !enabled.Audio || !enabled.Clipboard {
+		t.Fatal("a spec that doesn't refuse audio and clipboard must keep them on")
 	}
 	observed := vmFromV1(*wire)
 	if !observed.Headless || !observed.NoClipboard || !observed.NoAudio {
@@ -527,7 +536,11 @@ func TestVMDefensivePolicyRoundTrip(t *testing.T) {
 		t.Fatal("observed allow list aliases wire data")
 	}
 	unknown := vmFromV1(v1.VM{})
-	if unknown.Headless || unknown.NoAudio || unknown.NoClipboard {
+	if unknown.Headless {
 		t.Fatal("unknown policy read as safe")
+	}
+	// Orchard's VM has audio and clipboard off unless asked for, so their absence is safe.
+	if !unknown.NoAudio || !unknown.NoClipboard {
+		t.Fatal("audio or clipboard read as on when Orchard has them off")
 	}
 }

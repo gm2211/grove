@@ -4,6 +4,14 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Orchard is current with upstream again.** grove's Orchard fork (gm2211/orchard) now carries
+  the 38 openai/orchard commits it was missing, among them Tart Guest Agent port-forwarding and
+  startup scripts, WireGuard tunnels, `compute:write` for a worker's watch stream, and dependency
+  security updates. The merge also closes a hole that would otherwise have opened: a worker's own
+  credential could have paused another worker. The fork now merges upstream every day by itself
+  and opens an issue when a merge needs a person; grove still moves to a new fork commit only in a
+  grove release.
+
 - **App builds in a VM that shares the Mac's Xcode no longer fail at random.** Once a guest had
   opened enough files, the share gave Xcode's own headers new file IDs, sometimes in the middle of
   a build, and clang then failed with `redefinition of module 'SwiftShims'` (exit 65, or exit 1

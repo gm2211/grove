@@ -237,13 +237,14 @@ func vmFromV1(vm v1.VM) VM {
 		ShutdownTimeout: time.Duration(vm.ShutdownScriptTimeoutSeconds) * time.Second,
 		HostDirs:        hostDirsFromV1(vm.HostDirs),
 		Headless:        vm.Headless,
-		NoClipboard:     vm.NoClipboard,
-		NoAudio:         vm.NoAudio,
-		Nested:          vm.Nested,
-		Bridged:         vm.NetBridged,
-		SoftnetAllow:    slices.Clone(vm.NetSoftnetAllow),
-		Softnet:         vm.SoftnetEnabled(),
-		SoftnetBlock:    slices.Clone(vm.NetSoftnetBlock),
+		// Orchard made audio and clipboard sharing opt-in (openai/orchard#486).
+		NoClipboard:  !vm.Clipboard,
+		NoAudio:      !vm.Audio,
+		Nested:       vm.Nested,
+		Bridged:      vm.NetBridged,
+		SoftnetAllow: slices.Clone(vm.NetSoftnetAllow),
+		Softnet:      vm.SoftnetEnabled(),
+		SoftnetBlock: slices.Clone(vm.NetSoftnetBlock),
 	}
 }
 
@@ -293,8 +294,8 @@ func vmToV1(spec VMSpec) *v1.VM {
 		Memory:        spec.Memory,
 		DiskSize:      spec.DiskSize,
 		Headless:      spec.Headless,
-		NoClipboard:   spec.NoClipboard,
-		NoAudio:       spec.NoAudio,
+		Clipboard:     !spec.NoClipboard,
+		Audio:         !spec.NoAudio,
 		Nested:        spec.Nested,
 		NetBridged:    spec.Bridged,
 		Username:      spec.Username,
