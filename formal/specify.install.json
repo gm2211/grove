@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "cliVersion": "0.13.6",
+  "agents": "AGENTS.md",
+  "tools": [
+    "none"
+  ],
+  "ci": false,
+  "skillSha256": "b7ae51d0f5a0aa881dc53226c3b80388cb741b819fb676a2365e9ff9296ee0a0",
+  "launcherSha256": "7e26e11a5343af29521d2d8a09d10476cce9dde12818097f9c4a59c26bf01ba9",
+  "workflowSha256": "f50f9578fa9c833ba0171d10a13946a4a68534e024bb4d1863b2c76635e01fb2"
+}

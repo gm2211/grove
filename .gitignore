@@ -22,3 +22,7 @@ spec/quint/tmp/
 spec/quint/*.tla
 spec/quint/states/
 spec/__pycache__/
+
+/formal/*.tap
+/.specify/
+/_apalache-out/

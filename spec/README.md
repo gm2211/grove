@@ -1,6 +1,6 @@
 # spec/ — what grove promises, and the checks that hold it to them
 
-Twenty-seven properties of grove, twelve about progress (liveness, L) and fifteen about what may happen
+Twenty-eight properties of grove, twelve about progress (liveness, L) and sixteen about what may happen
 (safety: mostly who can do what, S), each written down in English, stated in the tool that fits it, and checked against
 the Go code. `spec/check.sh` runs all of it and fails if any result changes, in either direction:
 a property that should hold fails, or a "before" model stops finding the bug it was written for.
@@ -11,7 +11,7 @@ CI runs it on every push (the `spec` job).
 | **Quint**, checked by **TLC** (exhaustive) | control loops that race: snooze, dispatch, attempts, fleet, enrolment, a job's whole lifecycle | `quint/*.qnt` |
 | **Lean 4** | pure decisions over every possible input: route auth, artifact paths, the broker's swap | `lean/Grove/*.lean` |
 | **CodeQL** taint tracking | where secrets can flow in the Go code | `codeql/*.ql` |
-| **Specify** (`gm2211/specify`) | the same 22 properties as behaviors with stable IDs, linked to the Quint invariants and Lean theorems Specify can run | `grove.spec/` |
+| **Specify** (`gm2211/specify`) | 28 OpenSpec requirements, formal expectations, linked Go tests and drift lock | [specs](../openspec/specs), [launcher](../formal/specify) |
 | **Go tests** | pin each model to the real packages, so code and model can't drift apart | `../internal/conformance`, `../internal/server/spec_conformance_test.go`, `../internal/fleet/convergence_test.go` |
 
 The threat model is the security review's: a tailnet device grove doesn't control (**T**), a
@@ -145,14 +145,28 @@ snooze, lapsed or not, as grove's own pause.
 ## Running it
 
 ```
-spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CODEQL for S10; SPECIFY for grove.spec
+spec/check.sh                     # from the repository root
+spec/check.sh --base origin/main  # also compare against a reviewed revision
 ```
 
-`grove.spec/` is the [Specify](https://github.com/gm2211/specify) view of the same properties: one
-behavior per property, its ID in `details` and `tags`, and 18 formal links. `specify formal check
---spec spec/grove.spec` runs them (Quint invariants by seeded simulation, Lean theorems with their
-axioms checked). Specify's formal check runs invariants only, so the temporal properties (L1-L5,
-L7's replacement half, L9, L10), L6 and S10 stay unlinked there and are checked by the rows above.
+Use Go, Python 3, Quint 0.33.1, Java 21, TLC 1.7.4 (`TLA2TOOLS_JAR`) and Lean 4.35.0.
+Set `CODEQL` to the CodeQL executable for S10 as in [CI](../.github/workflows/ci.yml).
+The [Specify launcher](../formal/specify) downloads version 0.13.6 on first use and checks its
+SHA-256 sum. Use `./formal/specify doctor` to inspect installation and `./formal/specify status`
+to inspect coverage. No global Specify installation is needed.
+
+`spec/check.sh` builds Lean and samples 1,000 snooze traces. `spec/verify.sh` runs the full
+conformance package with the race detector, the Lean differential tests and linked Go tests.
+It writes local TAP reports and invokes the gate. The OpenSpec links define all 61 exhaustive
+TLC checks, including required counterexamples, 11 seeded simulations and nine Lean theorems.
+Simulation samples traces. The Go tests exercise particular implementation paths. Neither
+establishes the model assumptions above. Mutation checks and CodeQL run separately in the suite.
+
+Incremental policy records existing unbound sources and 12 properties lacking matching
+negative controls. These remain visible as warnings. New gaps, unexpected model results,
+missing tests and stale locks fail the gate. For behavior changes, include an OpenSpec delta,
+update the requirement and its evidence, review `./formal/specify drift`, then regenerate
+`./formal/specify lock`. Use `./formal/specify baseline --refresh` to retire resolved gaps.
 
 To check one model by hand:
 `quint verify quint/snooze.qnt --main=snoozeAll --backend=tlc --invariant=snoozedMeansPaused`.

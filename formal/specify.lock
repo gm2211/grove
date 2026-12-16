@@ -1,0 +1,982 @@
+{
+  "version": 2,
+  "requirements": {
+    "api-scopes/S5 broker-credential-is-narrow": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5_broker_only_entries",
+          "expect": "holds",
+          "definition": "831c05980e17d8e2"
+        }
+      ]
+    },
+    "api-scopes/S5b cutoff-scope-is-narrow": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5b_cutoff_only_cutoff",
+          "expect": "holds",
+          "definition": "831c05980e17d8e2"
+        }
+      ]
+    },
+    "api-scopes/S6 snooze-scope-is-narrow": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S6_snooze_scope_only_its_worker",
+          "expect": "holds",
+          "definition": "831c05980e17d8e2"
+        }
+      ]
+    },
+    "api-scopes/S7 scope-boundaries": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_dispatch_cannot_shell",
+          "expect": "holds",
+          "definition": "831c05980e17d8e2"
+        },
+        {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_operator_routes_need_operator",
+          "expect": "holds",
+          "definition": "831c05980e17d8e2"
+        },
+        {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_read_cannot_dispatch",
+          "expect": "holds",
+          "definition": "831c05980e17d8e2"
+        }
+      ]
+    },
+    "artifacts/S9 artifact-path-stays-inside": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/ArtifactPath.lean Grove.ArtifactPath.S9_contained",
+          "expect": "holds",
+          "definition": "d9dbd8195bf7092a"
+        }
+      ]
+    },
+    "broker/S8 broker-swaps-safely": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/Broker.lean Grove.Broker.S8_inject_sound",
+          "expect": "holds",
+          "definition": "0d9251aab591c8e0"
+        },
+        {
+          "link": "lean spec/lean/Grove/Broker.lean Grove.Broker.S8_other_headers_untouched",
+          "expect": "holds",
+          "definition": "0d9251aab591c8e0"
+        }
+      ]
+    },
+    "dispatch/L11 shared-jobs-terminate": {
+      "links": [
+        {
+          "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleNoRetry",
+          "expect": "holds",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=reschedulePoisoned",
+          "expect": "holds",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleRetry",
+          "expect": "holds",
+          "definition": "file:3bb04aa2de8f40a3"
+        }
+      ]
+    },
+    "dispatch/L12 every-submit-settles": {
+      "links": [
+        {
+          "link": "quint spec/quint/lifecycle.qnt settles temporal tlc main=lifecycleBefore",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt settles temporal tlc main=lifecycleFixed",
+          "expect": "holds",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt settles temporal tlc main=lifecycleFixedNoRetry",
+          "expect": "holds",
+          "definition": "file:02c6fa8ad48cd7a0"
+        }
+      ]
+    },
+    "dispatch/L3 every-job-finishes": {
+      "links": [
+        {
+          "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchFixed",
+          "expect": "holds",
+          "definition": "file:127686ed58f86399"
+        }
+      ]
+    },
+    "dispatch/L4 snooze-never-fails-a-job": {
+      "links": [
+        {
+          "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant simulate main=dispatchFixed",
+          "expect": "holds",
+          "definition": "file:127686ed58f86399"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchBuggy",
+          "expect": "fails",
+          "definition": "file:127686ed58f86399"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchFixed",
+          "expect": "holds",
+          "definition": "file:127686ed58f86399"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt neverLost invariant simulate main=dispatchFixed",
+          "expect": "holds",
+          "definition": "file:127686ed58f86399"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchFixed",
+          "expect": "holds",
+          "definition": "file:127686ed58f86399"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchOperator",
+          "expect": "holds",
+          "definition": "file:127686ed58f86399"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchBuggy",
+          "expect": "fails",
+          "definition": "file:127686ed58f86399"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchFixed",
+          "expect": "holds",
+          "definition": "file:127686ed58f86399"
+        }
+      ]
+    },
+    "dispatch/L5 sealed-jobs-terminate": {
+      "links": [
+        {
+          "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsNoRetry",
+          "expect": "holds",
+          "definition": "file:0a4a0ce800347332"
+        },
+        {
+          "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsRetry",
+          "expect": "holds",
+          "definition": "file:0a4a0ce800347332"
+        }
+      ]
+    },
+    "dispatch/S11 job-image-is-allowlisted-and-pinned": {
+      "waived": "Go tests exercise image policy and fallback"
+    },
+    "dispatch/S2 fair-attempt-accounting": {
+      "links": [
+        {
+          "link": "quint spec/quint/attempts.qnt accounting invariant simulate main=attemptsRetry",
+          "expect": "holds",
+          "definition": "file:0a4a0ce800347332"
+        },
+        {
+          "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsNoRetry",
+          "expect": "holds",
+          "definition": "file:0a4a0ce800347332"
+        },
+        {
+          "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsRetry",
+          "expect": "holds",
+          "definition": "file:0a4a0ce800347332"
+        }
+      ]
+    },
+    "dispatch/S22 toolchain-cache-is-written-only-by-grovetool": {
+      "waived": "Go tests check validation and installer permissions"
+    },
+    "dispatch/S23 shared-lost-jobs-run-within-budget": {
+      "links": [
+        {
+          "link": "quint spec/quint/reschedule.qnt accounting invariant simulate main=rescheduleRetry",
+          "expect": "holds",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleNoRetry",
+          "expect": "holds",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=reschedulePoisoned",
+          "expect": "holds",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleRetry",
+          "expect": "holds",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleBefore",
+          "expect": "fails",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleNomadReplaces",
+          "expect": "fails",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt endedMeansStopped invariant tlc main=rescheduleBeforeNoRetry",
+          "expect": "fails",
+          "definition": "file:3bb04aa2de8f40a3"
+        },
+        {
+          "link": "quint spec/quint/reschedule.qnt noUnwatchedRun invariant tlc main=rescheduleBefore",
+          "expect": "fails",
+          "definition": "file:3bb04aa2de8f40a3"
+        }
+      ]
+    },
+    "dispatch/S24 one-job-one-watched-copy": {
+      "links": [
+        {
+          "link": "quint spec/quint/lifecycle.qnt atMostMaxRuns invariant tlc main=lifecycleBefore",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt endIsFinal invariant tlc main=lifecycleBefore",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt neverCanceled invariant tlc main=lifecycleFixed",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt neverRerun invariant tlc main=lifecycleFixed",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt noUnwatchedCopy invariant tlc main=lifecycleBefore",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt noUnwatchedCopy invariant tlc main=lifecycleBeforeAmbiguous",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt oneLiveCopy invariant tlc main=lifecycleBefore",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt refusedCopyNeverStopped invariant tlc main=lifecycleFixed",
+          "expect": "fails",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt safe invariant tlc main=lifecycleFixed",
+          "expect": "holds",
+          "definition": "file:02c6fa8ad48cd7a0"
+        },
+        {
+          "link": "quint spec/quint/lifecycle.qnt safe invariant tlc main=lifecycleFixedNoRetry",
+          "expect": "holds",
+          "definition": "file:02c6fa8ad48cd7a0"
+        }
+      ]
+    },
+    "fleet/L10 broken-vm-rebuilt": {
+      "links": [
+        {
+          "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:24143cdfa43bbe4d"
+        }
+      ]
+    },
+    "fleet/L6 reconcile-converges": {
+      "waived": "Go checks convergence on 500 generated fleets"
+    },
+    "fleet/L7 drained-before-recycle": {
+      "links": [
+        {
+          "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:24143cdfa43bbe4d"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant simulate main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:24143cdfa43bbe4d"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:24143cdfa43bbe4d"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant simulate main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:24143cdfa43bbe4d"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:24143cdfa43bbe4d"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLDrainDown",
+          "expect": "fails",
+          "definition": "file:24143cdfa43bbe4d"
+        }
+      ]
+    },
+    "fleet/S25 worker-probe-is-bounded": {
+      "waived": "Go tests exercise node selection, purge and request limits"
+    },
+    "node-identity/L8 certs-renewed-in-time": {
+      "links": [
+        {
+          "link": "quint spec/quint/enrol.qnt neverExpires invariant simulate main=certsTolerant",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt neverExpires invariant tlc main=certsTolerant",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt neverExpires invariant tlc main=certsTooManyFailures",
+          "expect": "fails",
+          "definition": "file:46a4dbeb8ab65ba2"
+        }
+      ]
+    },
+    "node-identity/L9 new-vms-join": {
+      "links": [
+        {
+          "link": "quint spec/quint/enrol.qnt joins temporal tlc main=joinBefore",
+          "expect": "fails",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt joins temporal tlc main=joinFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        }
+      ]
+    },
+    "node-identity/S3 pool-identity-stays-in-pool": {
+      "links": [
+        {
+          "link": "quint spec/quint/enrol.qnt noAttackerInGPUPool invariant tlc main=identityBefore",
+          "expect": "fails",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt noAttackerInGPUPool invariant tlc main=identityFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt noAttackerInProd invariant simulate main=identityFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt noAttackerInProd invariant tlc main=identityBefore",
+          "expect": "fails",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt noAttackerInProd invariant tlc main=identityFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt noForeignIdentity invariant simulate main=identityFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt noForeignIdentity invariant tlc main=identityBefore",
+          "expect": "fails",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt noForeignIdentity invariant tlc main=identityFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        }
+      ]
+    },
+    "node-identity/S4 roll-call-leaves-only-real-vms": {
+      "links": [
+        {
+          "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant simulate main=identityFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityBefore",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityFixed",
+          "expect": "holds",
+          "definition": "file:46a4dbeb8ab65ba2"
+        }
+      ]
+    },
+    "pause-state/L1 resumed-mac-works-again": {
+      "links": [
+        {
+          "link": "quint spec/quint/snooze.qnt eventuallyWorkingAfterResume temporal tlc main=snoozeResume",
+          "expect": "holds",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt eventuallyWorkingAfterResume temporal tlc main=snoozeResumeBefore",
+          "expect": "fails",
+          "definition": "file:9852129e4d854aeb"
+        }
+      ]
+    },
+    "pause-state/L2 pause-bit-matches-reasons": {
+      "links": [
+        {
+          "link": "quint spec/quint/snooze.qnt eventuallyConsistent temporal tlc main=snoozeAll",
+          "expect": "holds",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt eventuallyConsistent temporal tlc main=snoozeAllBefore",
+          "expect": "fails",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt eventuallyConsistent temporal tlc main=snoozeExpiryFailsBefore",
+          "expect": "fails",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt eventuallyConsistent temporal tlc main=snoozeMBT",
+          "expect": "holds",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt eventuallyConsistent temporal tlc main=snoozeMBTFresh",
+          "expect": "holds",
+          "definition": "file:9852129e4d854aeb"
+        }
+      ]
+    },
+    "pause-state/S1 snoozed-mac-does-no-work": {
+      "links": [
+        {
+          "link": "quint spec/quint/snooze.qnt snoozedMeansPaused invariant simulate main=snoozeAll",
+          "expect": "holds",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt snoozedMeansPaused invariant tlc main=snoozeAll",
+          "expect": "holds",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt snoozedMeansPaused invariant tlc main=snoozeAllBefore",
+          "expect": "fails",
+          "definition": "file:9852129e4d854aeb"
+        },
+        {
+          "link": "quint spec/quint/snooze.qnt snoozedMeansPaused invariant tlc main=snoozeMBT",
+          "expect": "holds",
+          "definition": "file:9852129e4d854aeb"
+        }
+      ]
+    },
+    "secrets/S10 secrets-reach-one-place": {
+      "waived": "CodeQL checks data flow in spec/check.sh"
+    }
+  },
+  "review": {
+    "api-scopes/S5 broker-credential-is-narrow": {
+      "intent": "2a2b21cec436968d",
+      "tests": [
+        "TestSpec_RequiredScopeMatchesLean",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/auth.go",
+        "Test-source internal/server/spec_conformance_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "api-scopes/S5b cutoff-scope-is-narrow": {
+      "intent": "553152e8575fcb4f",
+      "tests": [
+        "TestCutoff_ScopeReachesOnlyTheCutoff",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/auth.go",
+        "Test-source internal/server/handlers_cutoff_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "api-scopes/S6 snooze-scope-is-narrow": {
+      "intent": "8d7bcf55ba050fcc",
+      "tests": [
+        "TestSnooze_ScopeHolderCanSnoozeOwnWorkerOnly",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/auth.go",
+        "Test-source internal/server/handlers_snooze_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "api-scopes/S7 scope-boundaries": {
+      "intent": "fa7532bad8301581",
+      "tests": [
+        "TestSpec_NoSpellingOfAnOperatorRouteGetsPastAuth",
+        "TestSpec_RequiredScopeMatchesLean",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/auth.go",
+        "Test-source internal/server/spec_conformance_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "artifacts/S9 artifact-path-stays-inside": {
+      "intent": "2914501fb780a2ab",
+      "tests": [
+        "TestSpec_SafeArtifactPathMatchesLean",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/handlers_jobs.go",
+        "Test-source internal/server/spec_conformance_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "broker/S8 broker-swaps-safely": {
+      "intent": "14f5799e2022b4db",
+      "tests": [
+        "TestProxyBindsPlaceholdersToTheirVM",
+        "TestProxyInjectsAndMasks",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/broker/proxy.go",
+        "Test-source internal/broker/proxy_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "dispatch/L11 shared-jobs-terminate": {
+      "intent": "a91245a982dbd12f",
+      "tests": [
+        "TestReschedule_BudgetEndsItLostAfterMaxAttempts",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/reschedule.go",
+        "Test-source internal/dispatch/reschedule_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/reschedule.qnt 3bb04aa2de8f40a341d008fba379685cb97534255b0619de1f6a26ce26c4ac5d"
+      ]
+    },
+    "dispatch/L12 every-submit-settles": {
+      "intent": "a6af1e73879c160b",
+      "tests": [
+        "TestS24_CancelOfAFinishedJobKeepsItsOutcome",
+        "TestS24_RefusedDispatchLeavesNoCopy",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/conformance/lifecycle_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/lifecycle.qnt 02c6fa8ad48cd7a0df57d04414ac85c688a350b4101536c0d60b2c7ff1716b21"
+      ]
+    },
+    "dispatch/L3 every-job-finishes": {
+      "intent": "2a2d45269958e4c8",
+      "tests": [
+        "TestRunReconciler_MarksOrphanedJobLostWithoutAnyGetCall",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/dispatch/service_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
+      ]
+    },
+    "dispatch/L4 snooze-never-fails-a-job": {
+      "intent": "e0bc4bc7a9da2003",
+      "tests": [
+        "TestL4_JobQueuedBehindSnoozeSurvivesSnoozeEnd",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/conformance/snooze_end_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant simulate main=dispatchFixed {\"maxSteps\":30,\"samples\":2000,\"seed\":1}",
+        "quint spec/quint/dispatch.qnt neverLost invariant simulate main=dispatchFixed {\"maxSteps\":30,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
+      ]
+    },
+    "dispatch/L5 sealed-jobs-terminate": {
+      "intent": "b9431d07c6400735",
+      "tests": [
+        "TestGet_AttemptsAndQuarantine",
+        "TestGet_SealedPoolExit125IsLost",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/attempts.go",
+        "Test-source internal/dispatch/attempts_test.go",
+        "Test-source internal/dispatch/service_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
+      ]
+    },
+    "dispatch/S11 job-image-is-allowlisted-and-pinned": {
+      "intent": "a46f74e8e47a34ae",
+      "tests": [
+        "TestSubmit_CallerMetaImageIsNeverForwarded",
+        "TestSubmit_RejectsEnvironmentThePoolCannotHonour",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/environment.go",
+        "Test-source internal/dispatch/environment_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "dispatch/S2 fair-attempt-accounting": {
+      "intent": "85c87456b59eee0c",
+      "tests": [
+        "TestGet_AttemptsAndQuarantine",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/attempts.go",
+        "Test-source internal/dispatch/attempts_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/attempts.qnt accounting invariant simulate main=attemptsRetry {\"maxSteps\":30,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
+      ]
+    },
+    "dispatch/S22 toolchain-cache-is-written-only-by-grovetool": {
+      "intent": "27bf140974e41353",
+      "tests": [
+        "TestMacOSToolchainUserAndInstaller",
+        "TestValidateToolchain",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/toolchain.go",
+        "Test-source internal/dispatch/toolchain_test.go",
+        "Test-source internal/fleet/toolchain_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "dispatch/S23 shared-lost-jobs-run-within-budget": {
+      "intent": "d5204ddf70e71fe0",
+      "tests": [
+        "TestDecideLost_MatchesModel",
+        "TestReschedule_LostOnTwoMachinesIsQuarantined",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/reschedule.go",
+        "Test-source internal/dispatch/reschedule_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/reschedule.qnt accounting invariant simulate main=rescheduleRetry {\"maxSteps\":30,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/reschedule.qnt 3bb04aa2de8f40a341d008fba379685cb97534255b0619de1f6a26ce26c4ac5d"
+      ]
+    },
+    "dispatch/S24 one-job-one-watched-copy": {
+      "intent": "03470d6e704d9c43",
+      "tests": [
+        "TestS24_CancelRacingAReconcileStaysCanceled",
+        "TestS24_ConcurrentReconcilesRerunALostJobOnce",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/conformance/lifecycle_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/lifecycle.qnt 02c6fa8ad48cd7a0df57d04414ac85c688a350b4101536c0d60b2c7ff1716b21"
+      ]
+    },
+    "fleet/L10 broken-vm-rebuilt": {
+      "intent": "5702c2474e2566bf",
+      "tests": [
+        "TestPlan_BootLoopingVM_Rebuilt",
+        "TestPlan_RebuildsANotJoinedVMItsWorkerAskedAboutOnce",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/reconcile.go",
+        "Test-source internal/fleet/reconcile_test.go",
+        "Test-source internal/fleet/rejoin_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+      ]
+    },
+    "fleet/L6 reconcile-converges": {
+      "intent": "4c452933940d3fc1",
+      "tests": [
+        "TestL6_ReconcilerConvergesWithoutFlapping",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/reconcile.go",
+        "Test-source internal/fleet/convergence_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/L7 drained-before-recycle": {
+      "intent": "182af041cacfff9a",
+      "tests": [
+        "TestRollCall_DrainsAVMAheadOfItsTTL",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/rollcall.go",
+        "Test-source internal/fleet/rollcall_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant simulate main=fleetTTL {\"maxSteps\":20,\"samples\":2000,\"seed\":1}",
+        "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant simulate main=fleetTTL {\"maxSteps\":20,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+      ]
+    },
+    "fleet/S25 worker-probe-is-bounded": {
+      "intent": "ac3485c3b0de7012",
+      "tests": [
+        "TestRequest_DedupesRateLimitsAndOneRunPerWorker",
+        "TestRun_NeverTouchesAnotherWorkersVMsOrSealedGPUOrStoppedOnes",
+        "TestRun_OneVMPassesAndTheJobIsPurged",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/nomadprobe/prober.go",
+        "Test-source internal/nomadprobe/prober_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "node-identity/L8 certs-renewed-in-time": {
+      "intent": "a113e91cbb03e98e",
+      "tests": [
+        "TestEnrol_RenewsTheCertificateHalfwayWithoutAToken",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/enrol.go",
+        "Test-source internal/fleet/nodetls_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/enrol.qnt neverExpires invariant simulate main=certsTolerant {\"maxSteps\":20,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+      ]
+    },
+    "node-identity/L9 new-vms-join": {
+      "intent": "2bf81fe45b08b050",
+      "tests": [
+        "TestEnrol_ARestartedVMGetsATokenWhileItsOldNodeLingersDisconnected",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/enrol.go",
+        "Test-source internal/fleet/nodetls_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+      ]
+    },
+    "node-identity/S3 pool-identity-stays-in-pool": {
+      "intent": "c3b8d0cb36b608d8",
+      "tests": [
+        "TestEnrol_OnlyVMsTheReconcilerWouldHaveMade",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/enrol.go",
+        "Test-source internal/fleet/nodetls_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/enrol.qnt noAttackerInProd invariant simulate main=identityFixed {\"maxSteps\":20,\"samples\":2000,\"seed\":1}",
+        "quint spec/quint/enrol.qnt noForeignIdentity invariant simulate main=identityFixed {\"maxSteps\":20,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+      ]
+    },
+    "node-identity/S4 roll-call-leaves-only-real-vms": {
+      "intent": "a8ca7e839cc867e4",
+      "tests": [
+        "TestRollCall_ANodeOutsideItsNodePoolIsTakenOut",
+        "TestRollCall_TakesOutNodesGroveDidNotMake",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/rollcall.go",
+        "Test-source internal/fleet/rollcall_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant simulate main=identityFixed {\"maxSteps\":20,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+      ]
+    },
+    "pause-state/L1 resumed-mac-works-again": {
+      "intent": "f3624c76438cc67d",
+      "tests": [
+        "TestSnoozeConformsToModel",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/handlers_snooze.go",
+        "Test-source internal/conformance/snooze_mbt_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/snooze.qnt 9852129e4d854aeb69018e97ca8c1bfef331718d36fc3a19f071c24b1f9377f6"
+      ]
+    },
+    "pause-state/L2 pause-bit-matches-reasons": {
+      "intent": "edd7138c5c0cb06e",
+      "tests": [
+        "TestL2_FailedResumeAfterSnoozeIsRetried",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/handlers_snooze.go",
+        "Test-source internal/conformance/snooze_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/snooze.qnt 9852129e4d854aeb69018e97ca8c1bfef331718d36fc3a19f071c24b1f9377f6"
+      ]
+    },
+    "pause-state/S1 snoozed-mac-does-no-work": {
+      "intent": "96afaec0f6de561d",
+      "tests": [
+        "TestS1_WritersHoldTheWorkersLock",
+        "TestSnoozeConformsToModel",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/server/handlers_snooze.go",
+        "Test-source internal/conformance/snooze_mbt_test.go",
+        "Test-source internal/conformance/snooze_test.go"
+      ],
+      "bounds": [
+        "quint spec/quint/snooze.qnt snoozedMeansPaused invariant simulate main=snoozeAll {\"maxSteps\":20,\"samples\":2000,\"seed\":1}"
+      ],
+      "models": [
+        "spec/quint/snooze.qnt 9852129e4d854aeb69018e97ca8c1bfef331718d36fc3a19f071c24b1f9377f6"
+      ]
+    },
+    "secrets/S10 secrets-reach-one-place": {
+      "intent": "902cddf3d42061ef",
+      "tests": [
+        "TestRedispatch_KeepsSecretsInThePayload",
+        "TestSubmit_NamedSecretsTravelOnlyInThePayload",
+        "report: formal/conformance.tap",
+        "report: formal/go.tap"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/dispatch/secrets_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    }
+  }
+}
