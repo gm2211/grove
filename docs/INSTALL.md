@@ -493,11 +493,10 @@ Renders and starts Orchard controller, Nomad server and `grove serve`, all super
 macOS, `systemd --user` on Linux), plus `~/.config/grove/config.yaml` and a starter `fleet.yaml`.
 No privileged steps — everything here runs as your own user.
 
-Build artifacts are kept in a plain directory on this machine, `~/.local/state/grove/artifacts`
-(0700, next to the job history in `jobs.json`), recorded in `config.yaml` as `artifacts.dir`. There
-is no artifact service, port or credential: only the control plane reads and writes it (`grove
-serve` serves and expires artifacts, `grove sandbox run` stores the ones it copies out of sealed
-VMs). To keep them elsewhere, `grove config set artifacts.dir /path` and restart `grove serve`.
+New job artifacts are neither collected nor served. The configured `artifacts.dir` directory
+(default `~/.local/state/grove/artifacts`, mode 0700) exists for retention of historical files.
+Those files remain inaccessible through Grove; `grove serve` expires them under the retention
+policy. This directory and its configuration cannot enable job output.
 
 Upgrading from a release that ran MinIO: re-running `grove install --role control-plane` stops and
 removes the `com.grove.minio` LaunchAgent / `grove-minio` systemd unit, drops the old
