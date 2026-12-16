@@ -3,7 +3,7 @@
 ## Purpose
 
 A job gets placeholders that the worker's broker swaps for real tokens on the way to fixed
-upstreams. S8 concerns substitution only; see S28 in the offline capability for provider effects.
+upstreams.
 
 ## Requirements
 

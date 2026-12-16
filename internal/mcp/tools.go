@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/gm2211/grove/internal/apiclient"
 	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/dispatch"
-	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/server"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -53,18 +53,19 @@ func (h *handlers) compute(ctx context.Context, _ *mcpsdk.CallToolRequest, _ com
 // --- grove_run -----------------------------------------------------------------------------
 
 type runArgs struct {
-	Pool           string            `json:"pool,omitempty" jsonschema:"optional isolated pool, automatically selected if omitted"`
+	Pool           string            `json:"pool,omitempty" jsonschema:"optional: leave empty and grove places the job from its description; name a pool only for a sealed one (see grove_fleet)"`
 	Script         string            `json:"script" jsonschema:"bash script to run with bash -eo pipefail"`
-	Repo           string            `json:"repo,omitempty" jsonschema:"GitHub HTTPS URL for a build or agent, omit for a shell job"`
+	Repo           string            `json:"repo,omitempty" jsonschema:"git URL to clone before running the script; omit for a bare shell job"`
 	Ref            string            `json:"ref,omitempty" jsonschema:"commit SHA, branch, or tag to check out (used with repo)"`
-	Env            map[string]string `json:"env,omitempty" jsonschema:"non-secret environment values visible to all build dependencies"`
+	Env            map[string]string `json:"env,omitempty" jsonschema:"environment variables to inject into the job"`
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty" jsonschema:"job timeout in seconds; 0 uses the server default"`
 	Kind           string            `json:"kind,omitempty" jsonschema:"job kind: shell (default), build, or agent"`
 	Wait           *bool             `json:"wait,omitempty" jsonschema:"poll until the job reaches a terminal state and return its result; default true"`
-	Xcode          bool              `json:"xcode,omitempty" jsonschema:"legacy host Xcode request, unavailable offline"`
-	GPU            string            `json:"gpu,omitempty" jsonschema:"legacy GPU request, unavailable offline"`
-	GPUMemoryGiB   float64           `json:"gpu_memory_gib,omitempty" jsonschema:"unavailable offline"`
-	GPUPrefer      string            `json:"gpu_prefer,omitempty" jsonschema:"unavailable offline"`
+	Xcode          bool              `json:"xcode,omitempty" jsonschema:"run in a macOS VM that has Xcode; only on a pool that shares one (fleet.yaml hostXcode)"`
+	TailLines      int               `json:"tail_lines,omitempty" jsonschema:"trailing log lines to include in the result when wait is true; default 200"`
+	GPU            string            `json:"gpu,omitempty" jsonschema:"run on a GPU: cuda, metal or any; call grove_compute first to see which GPUs exist and how much memory each can use"`
+	GPUMemoryGiB   float64           `json:"gpu_memory_gib,omitempty" jsonschema:"least GPU memory the job needs in GiB (implies gpu any); refused with the largest available when nothing fits"`
+	GPUPrefer      string            `json:"gpu_prefer,omitempty" jsonschema:"when several GPUs fit: fast (default: a dedicated NVIDIA card before Apple unified memory) or big (most memory)"`
 }
 
 type runResult struct {
@@ -144,17 +145,22 @@ func (h *handlers) run(ctx context.Context, req *mcpsdk.CallToolRequest, args ru
 		return nil, &runResult{JobID: jobID}, nil
 	}
 
+	tailLines := args.TailLines
+	if tailLines <= 0 {
+		tailLines = 200
+	}
+
 	waitFor := timeout
 	if waitFor <= 0 || waitFor > maxWait {
 		waitFor = maxWait
 	}
 
-	return h.awaitJob(ctx, req, jobID, waitFor)
+	return h.awaitJob(ctx, req, jobID, tailLines, waitFor)
 }
 
 // awaitJob polls a job until it reaches a terminal status or waitFor elapses, sending MCP
 // progress notifications on the way if the caller attached a progress token.
-func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jobID string, waitFor time.Duration) (*mcpsdk.CallToolResult, *runResult, error) {
+func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jobID string, tailLines int, waitFor time.Duration) (*mcpsdk.CallToolResult, *runResult, error) {
 	deadline := time.Now().Add(waitFor)
 	var progressToken any
 	var session *mcpsdk.ServerSession
@@ -195,10 +201,15 @@ func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jo
 			if !isTerminal(job.Status) {
 				res.TimedOutWaiting = true
 			}
+			res.PendingReason = job.PendingReason
 			if job.QueuedUntil != nil && job.Status == dispatch.StatusPending {
 				res.QueuedUntil = job.QueuedUntil.Format(time.RFC3339)
 			}
-
+			if rc, lerr := h.client.JobLogs(ctx, jobID, false); lerr == nil {
+				data, _ := io.ReadAll(rc)
+				rc.Close()
+				res.LogTail = tail(string(data), tailLines)
+			}
 			return nil, res, nil
 		}
 
@@ -212,10 +223,13 @@ func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jo
 	}
 }
 
-// progressMessage exposes only the public job ID and status.
+// progressMessage is the progress line for a polled job: its status, plus why it is still
+// pending when grove says so (queued behind a snooze, waiting for a free worker).
 func progressMessage(jobID string, job *dispatch.Job) string {
 	msg := fmt.Sprintf("job %s: %s", jobID, job.Status)
-
+	if job.Status == dispatch.StatusPending && job.PendingReason != "" {
+		msg += " (" + job.PendingReason + ")"
+	}
 	return msg
 }
 
@@ -226,6 +240,18 @@ func isTerminal(s dispatch.Status) bool {
 	default:
 		return false
 	}
+}
+
+// tail returns the last n lines of s.
+func tail(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) <= n {
+		return strings.Join(lines, "\n")
+	}
+	return strings.Join(lines[len(lines)-n:], "\n")
 }
 
 // --- grove_job_status ------------------------------------------------------------------------
@@ -258,7 +284,23 @@ type jobLogsResult struct {
 }
 
 func (h *handlers) jobLogs(ctx context.Context, _ *mcpsdk.CallToolRequest, args jobLogsArgs) (*mcpsdk.CallToolResult, *jobLogsResult, error) {
-	return nil, nil, joboutput.ErrDisabled
+	if strings.TrimSpace(args.JobID) == "" {
+		return nil, nil, errors.New("job_id is required")
+	}
+	tailLines := args.TailLines
+	if tailLines <= 0 {
+		tailLines = 200
+	}
+	rc, err := h.client.JobLogs(ctx, args.JobID, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read job logs: %w", err)
+	}
+	return nil, &jobLogsResult{JobID: args.JobID, LogTail: tail(string(data), tailLines)}, nil
 }
 
 // --- grove_job_cancel ------------------------------------------------------------------------

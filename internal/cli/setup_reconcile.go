@@ -50,7 +50,7 @@ func reconcileSetup(cmd *cobra.Command) error {
 	setupUpdate(cmd.Context(), out)
 
 	opts := install.Options{
-		Role: install.RoleWorker, Softnet: true, RegistryUser: setupRegistryUser, RegistryToken: os.Getenv("GROVE_REGISTRY_TOKEN"),
+		Role: install.RoleWorker, RegistryUser: setupRegistryUser, RegistryToken: os.Getenv("GROVE_REGISTRY_TOKEN"),
 	}
 	opts.Rootless, opts.NoAutoRootless = rootlessFlag(cmd, setupRootless)
 	outcome, err := setupReconcileApply(cmd, opts)

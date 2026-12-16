@@ -92,7 +92,7 @@ pools:
 
 // A sealed pool needs nothing from the tailnet: no auth key, and no tailnet address for Nomad.
 func TestFleetReconcileLoop_IsolatedPool_CreatesOnceThenNoOp(t *testing.T) {
-	oc := &fakeReconcileOrchard{workers: []orchard.Worker{{Name: "mac1", Labels: map[string]string{fleet.WorkerLabelOffline: fleet.WorkerOfflineVersion}, Capabilities: []string{fleet.WorkerCapabilityGuestPasswordRotation}}}}
+	oc := &fakeReconcileOrchard{workers: []orchard.Worker{{Name: "mac1", Capabilities: []string{fleet.WorkerCapabilityGuestPasswordRotation}}}}
 	cfg := &config.Config{
 		Fleet: writeIsolatedFleet(t, "linux"),
 		Nomad: config.Endpoint{URL: "http://100.64.0.1:4646"},
@@ -115,7 +115,7 @@ func TestFleetReconcileLoop_IsolatedPool_CreatesOnceThenNoOp(t *testing.T) {
 
 // A sealed macOS pool gets a Softnet VM with the host blocked, like a Linux one.
 func TestFleetReconcileLoop_IsolatedMacOSPool_GetsSealedVM(t *testing.T) {
-	oc := &fakeReconcileOrchard{workers: []orchard.Worker{{Name: "mac1", Labels: map[string]string{fleet.WorkerLabelOffline: fleet.WorkerOfflineVersion}, Capabilities: []string{fleet.WorkerCapabilityGuestPasswordRotation}}}}
+	oc := &fakeReconcileOrchard{workers: []orchard.Worker{{Name: "mac1", Capabilities: []string{fleet.WorkerCapabilityGuestPasswordRotation}}}}
 	cfg := &config.Config{Fleet: writeIsolatedFleet(t, "macos"), Nomad: config.Endpoint{URL: "http://100.64.0.10:4646"}}
 	loop := newFleetReconcileLoop(cfg, oc, &server.FleetReconcileStatus{})
 
@@ -141,7 +141,7 @@ func TestPoolConfigs_SealedMacOSPool(t *testing.T) {
 	if got := sealedVMSlots(fleet.Pool{Name: "macos", Network: fleet.NetworkIsolated, CPU: 16, Memory: 65536}); got != 1 {
 		t.Errorf("a big sealed macOS VM gets %d slots, want 1", got)
 	}
-	if got := sealedVMSlots(fleet.Pool{Name: "macos", Network: fleet.NetworkShared, CPU: 16, Memory: 65536}); got != 0 {
+	if got := sealedVMSlots(fleet.Pool{Name: "macos", CPU: 16, Memory: 65536}); got != 0 {
 		t.Errorf("a shared macOS pool gets %d slots, want 0 (Nomad counts its jobs)", got)
 	}
 }
@@ -152,14 +152,14 @@ func TestPoolConfigs_SealedPoolSlots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("poolConfigs: %v", err)
 	}
-	// Spare CPU and memory must never permit co-tenancy.
-	if len(pools) != 1 || !pools[0].Isolated || pools[0].Slots != 1 || pools[0].OS != "linux" {
-		t.Fatalf("pools = %+v, want one isolated linux pool with one slot", pools)
+	// Default job sizing is 500 MHz / 1024 MiB: 16 by CPU, (8192-512)/1024 = 7 by memory.
+	if len(pools) != 1 || !pools[0].Isolated || pools[0].Slots != 7 || pools[0].OS != "linux" {
+		t.Fatalf("pools = %+v, want one isolated linux pool with 7 slots", pools)
 	}
 	if got := sealedVMSlots(fleet.Pool{Network: fleet.NetworkIsolated, CPU: 1, Memory: 256}); got != 1 {
 		t.Errorf("a tiny sealed VM gets %d slots, want at least 1", got)
 	}
-	if got := sealedVMSlots(fleet.Pool{Network: fleet.NetworkShared, CPU: 4, Memory: 8192}); got != 0 {
+	if got := sealedVMSlots(fleet.Pool{CPU: 4, Memory: 8192}); got != 0 {
 		t.Errorf("a shared pool gets %d slots, want 0 (Nomad counts its jobs)", got)
 	}
 }
@@ -297,13 +297,12 @@ func (f *fakeReconcileOrchard) CreateVM(_ context.Context, spec orchard.VMSpec) 
 		TTL:             spec.TTL,
 		Softnet:         spec.Softnet,
 		SoftnetBlock:    spec.SoftnetBlock,
-		Headless:        spec.Headless, NoAudio: spec.NoAudio, NoClipboard: spec.NoClipboard,
 	}
 	f.vms = append(f.vms, vm)
 	return &vm, nil
 }
 
-func (f *fakeReconcileOrchard) DeleteVM(_ context.Context, name, expectedUID string) error {
+func (f *fakeReconcileOrchard) DeleteVM(_ context.Context, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleteCalls++
@@ -333,7 +332,6 @@ func TestFleetReconcileLoop_CreatesOnceThenNoOp(t *testing.T) {
 pools:
   - name: macos
     image: ghcr.io/example/synth:latest
-    network: shared
     perWorker: 1
     cpu: 4
     memory: 4096
@@ -424,80 +422,5 @@ func TestAPIServerTimeouts(t *testing.T) {
 			}
 			return // closed by the server
 		}
-	}
-}
-
-func TestOfflinePoolsDefaultAndTemplateDrift(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fleet.yaml")
-	if err := os.WriteFile(path, []byte(`pools:
-  - {name: linux, image: example.test/base, perWorker: 1}
-  - {name: macos, image: example.test/mac, perWorker: 1, network: ""}
-  - {name: legacy, image: example.test/linux, perWorker: 1, network: shared}
-`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg := &config.Config{Fleet: path}
-	pools, err := poolConfigs(cfg)
-	if err != nil || len(pools) != 2 {
-		t.Fatalf("expected only two eligible pools, got %d, %v", len(pools), err)
-	}
-	for _, p := range pools {
-		if !p.Isolated || p.Slots != 1 || p.Name == "legacy" {
-			t.Fatalf("unexpected pool %s", p.Name)
-		}
-		f := sandboxRunFlags{pool: p.Name, os: p.OS, slots: 1, image: p.RunnerImage, cpu: p.CPU, memory: p.Memory}
-		if err := validateSandboxPool(f, pools); err != nil {
-			t.Fatal(err)
-		}
-		for _, change := range []func(*sandboxRunFlags){
-			func(f *sandboxRunFlags) { f.slots++ }, func(f *sandboxRunFlags) { f.pool = "legacy" },
-			func(f *sandboxRunFlags) { f.image = "other" }, func(f *sandboxRunFlags) { f.cpu++ },
-			func(f *sandboxRunFlags) { f.memory++ }, func(f *sandboxRunFlags) { f.os = "other" },
-		} {
-			stale := f
-			change(&stale)
-			if validateSandboxPool(stale, pools) == nil {
-				t.Fatalf("stale template accepted: %+v", stale)
-			}
-		}
-	}
-	if err := os.WriteFile(path, []byte("pools: [{name: linux, image: test, perWorker: 1, network: invalid}]"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := poolConfigs(cfg); err == nil {
-		t.Fatal("accepted malformed fleet")
-	}
-}
-
-func TestNomadRequiresACLAndMutualTLS(t *testing.T) {
-	ep := config.Endpoint{URL: "https://nomad.example", Token: "fixture-only", CACert: "ca", ClientCert: "client", ClientKey: "ck", NodeCert: "node", NodeKey: "nk"}
-	if err := requireNomadSecurity(ep); err != nil {
-		t.Fatal(err)
-	}
-	for _, remove := range []func(*config.Endpoint){
-		func(e *config.Endpoint) { e.URL = "http://nomad.example" },
-		func(e *config.Endpoint) { e.Token = "" }, func(e *config.Endpoint) { e.CACert = "" },
-		func(e *config.Endpoint) { e.ClientCert = "" }, func(e *config.Endpoint) { e.ClientKey = "" },
-		func(e *config.Endpoint) { e.NodeCert = "" }, func(e *config.Endpoint) { e.NodeKey = "" },
-	} {
-		bad := ep
-		remove(&bad)
-		if requireNomadSecurity(bad) == nil {
-			t.Fatal("incomplete Nomad configuration accepted")
-		}
-	}
-}
-
-func TestPoolConfigsNoCloudTemplates(t *testing.T) {
-	f := filepath.Join(t.TempDir(), "fleet.yaml")
-	if err := os.WriteFile(f, []byte("pools:\n  - name: cloud\n    cloud: {}\n  - name: linux\n    image: example.invalid/linux\n    perWorker: 1\n    cpu: 4\n    memory: 8192\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	pools, err := poolConfigs(&config.Config{Fleet: f})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pools) != 1 || pools[0].Name != "linux" || !pools[0].Isolated {
-		t.Fatal("cloud node registered or VM default changed")
 	}
 }

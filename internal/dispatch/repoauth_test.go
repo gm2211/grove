@@ -34,7 +34,7 @@ func (f *fakeRepoAuth) TokenFor(repoURL string, caller grant.Caller) (string, bo
 
 func newServiceWithRepoAuth(t *testing.T, nc *fakeNomad, auth RepoAuth) Service {
 	t.Helper()
-	svc, err := New(nc, Options{allowLegacyShared: true,
+	svc, err := New(nc, Options{
 		StorePath: filepath.Join(t.TempDir(), "jobs.json"),
 		StatusTTL: time.Millisecond,
 		RepoAuth:  auth,
@@ -106,7 +106,7 @@ func TestSubmit_InjectsArmedRepoCredential(t *testing.T) {
 	svc := newServiceWithRepoAuth(t, nc, auth)
 
 	job, _, err := svc.Submit(context.Background(), JobRequest{
-		Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/grove", Ref: "main",
+		Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/grove", Ref: "main",
 		Script: "make test", Env: map[string]string{"CI": "1"}, Requester: "cli",
 	})
 	if err != nil {
@@ -146,13 +146,13 @@ func TestSubmit_ArmedCredentialNeverLandsOnTheJobRecord(t *testing.T) {
 	nc := &fakeNomad{}
 	auth := &fakeRepoAuth{repo: "https://github.com/gm2211/grove", token: "ghp_secret"}
 	storePath := filepath.Join(t.TempDir(), "jobs.json")
-	svc, err := New(nc, Options{allowLegacyShared: true, StorePath: storePath, StatusTTL: time.Millisecond, RepoAuth: auth})
+	svc, err := New(nc, Options{StorePath: storePath, StatusTTL: time.Millisecond, RepoAuth: auth})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 
 	req := JobRequest{
-		Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/grove",
+		Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/grove",
 		Script: "make test", Env: map[string]string{"CI": "1"}, Requester: "cli",
 	}
 	job, _, err := svc.Submit(context.Background(), req)
@@ -180,7 +180,7 @@ func TestSubmit_NoCredentialWhenNotArmedOrOutOfScope(t *testing.T) {
 		nc := &fakeNomad{}
 		svc := newTestService(t, nc)
 		job, _, err := svc.Submit(context.Background(), JobRequest{
-			Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/grove", Script: "true",
+			Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/grove", Script: "true",
 		})
 		if err != nil {
 			t.Fatalf("Submit: %v", err)
@@ -198,7 +198,7 @@ func TestSubmit_NoCredentialWhenNotArmedOrOutOfScope(t *testing.T) {
 		auth := &fakeRepoAuth{repo: "https://github.com/gm2211/grove", token: "ghp_secret"}
 		svc := newServiceWithRepoAuth(t, nc, auth)
 		if _, _, err := svc.Submit(context.Background(), JobRequest{
-			Kind: KindAgent, Pool: "linux", Repo: "https://github.com/someone/else", Script: "true",
+			Kind: KindBuild, Pool: "linux", Repo: "https://github.com/someone/else", Script: "true",
 		}); err != nil {
 			t.Fatalf("Submit: %v", err)
 		}
@@ -234,7 +234,7 @@ func TestSubmit_ExplicitJobTokenWins(t *testing.T) {
 			auth := &fakeRepoAuth{repo: "https://github.com/gm2211/grove", token: "ghp_armed"}
 			svc := newServiceWithRepoAuth(t, nc, auth)
 			job, _, err := svc.Submit(context.Background(), JobRequest{
-				Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/grove", Script: "true",
+				Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/grove", Script: "true",
 				Env: map[string]string{name: "ghp_caller"},
 			})
 			if err != nil {
@@ -284,12 +284,12 @@ func TestSubmit_RepoCredentialOnlyForAnAllowedSubmitter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			nc := &fakeNomad{}
 			storePath := filepath.Join(t.TempDir(), "jobs.json")
-			svc, err := New(nc, Options{allowLegacyShared: true, StorePath: storePath, StatusTTL: time.Millisecond, RepoAuth: store})
+			svc, err := New(nc, Options{StorePath: storePath, StatusTTL: time.Millisecond, RepoAuth: store})
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
 			job, _, err := svc.Submit(context.Background(), JobRequest{
-				Kind: KindAgent, Pool: "linux", Repo: repo, Script: "true",
+				Kind: KindBuild, Pool: "linux", Repo: repo, Script: "true",
 				SubmittedBy: tc.caller.ID, Caller: tc.caller,
 			})
 			if err != nil {
@@ -332,7 +332,7 @@ func TestSubmit_RefusedSubmitterCannotProbeTheArmedScope(t *testing.T) {
 	submit := func(auth RepoAuth, repo string) (*Job, dispatchCall) {
 		t.Helper()
 		nc := &fakeNomad{}
-		opts := Options{allowLegacyShared: true, StorePath: filepath.Join(t.TempDir(), "jobs.json"), StatusTTL: time.Millisecond}
+		opts := Options{StorePath: filepath.Join(t.TempDir(), "jobs.json"), StatusTTL: time.Millisecond}
 		if auth != nil {
 			opts.RepoAuth = auth
 		}
@@ -341,7 +341,7 @@ func TestSubmit_RefusedSubmitterCannotProbeTheArmedScope(t *testing.T) {
 			t.Fatalf("New: %v", err)
 		}
 		job, _, err := svc.Submit(context.Background(), JobRequest{
-			Kind: KindAgent, Pool: "linux", Repo: repo, Script: "true",
+			Kind: KindBuild, Pool: "linux", Repo: repo, Script: "true",
 			SubmittedBy: "dev_worker", Caller: grant.Caller{ID: "dev_worker"},
 		})
 		if err != nil {
@@ -370,7 +370,7 @@ func TestSubmit_RefusedSubmitterCannotProbeTheArmedScope(t *testing.T) {
 func TestSubmit_SealedPoolGetsTheCloneTokenItself(t *testing.T) {
 	nc := &fakeNomad{}
 	auth := &fakeRepoAuth{repo: "https://github.com/gm2211/grove", token: "ghp_secret"}
-	svc, err := New(nc, Options{allowLegacyShared: true,
+	svc, err := New(nc, Options{
 		StorePath: filepath.Join(t.TempDir(), "jobs.json"), StatusTTL: time.Millisecond, RepoAuth: auth,
 		Pools: []PoolConfig{{Name: "sealed", Isolated: true}},
 	})
@@ -378,7 +378,7 @@ func TestSubmit_SealedPoolGetsTheCloneTokenItself(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	if _, _, err := svc.Submit(context.Background(), JobRequest{
-		Kind: KindAgent, Pool: "sealed", Repo: "https://github.com/gm2211/grove", Script: "true",
+		Kind: KindBuild, Pool: "sealed", Repo: "https://github.com/gm2211/grove", Script: "true",
 	}); err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -397,7 +397,7 @@ func TestSubmit_CloneTokenForAHostTheBrokerDoesNotServe(t *testing.T) {
 	auth := &fakeRepoAuth{repo: "https://ghe.example.com/o/r", token: "ghp_secret"}
 	svc := newServiceWithRepoAuth(t, nc, auth)
 	if _, _, err := svc.Submit(context.Background(), JobRequest{
-		Kind: KindAgent, Pool: "linux", Repo: "https://ghe.example.com/o/r", Script: "true",
+		Kind: KindBuild, Pool: "linux", Repo: "https://ghe.example.com/o/r", Script: "true",
 	}); err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -449,7 +449,7 @@ func TestSubmit_PassesTheCallerToRepoAuth(t *testing.T) {
 	svc := newServiceWithRepoAuth(t, nc, auth)
 	caller := grant.Caller{ID: "tailscale:nARGOS", Tags: []string{"tag:argos"}}
 	if _, _, err := svc.Submit(context.Background(), JobRequest{
-		Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/grove", Script: "true", Caller: caller,
+		Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/grove", Script: "true", Caller: caller,
 	}); err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -464,7 +464,7 @@ func TestSubmit_PassesTheCallerToRepoAuth(t *testing.T) {
 	if req.Caller.ID != "" || req.Caller.Operator {
 		t.Fatalf("a request body set the caller: %+v", req.Caller)
 	}
-	out, err := json.Marshal(JobRequest{Kind: KindAgent, Caller: grant.Caller{ID: "x", Operator: true, Tags: []string{"tag:argos"}}})
+	out, err := json.Marshal(JobRequest{Kind: KindBuild, Caller: grant.Caller{ID: "x", Operator: true, Tags: []string{"tag:argos"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,11 +480,11 @@ func readStoreFile(path string) (string, error) {
 
 func TestSubmit_RejectsUnsafeRequestFields(t *testing.T) {
 	cases := map[string]JobRequest{
-		"ssh repo":         {Kind: KindAgent, Pool: "linux", Repo: "git@github.com:gm2211/grove.git", Script: "true"},
-		"option repo":      {Kind: KindAgent, Pool: "linux", Repo: "--upload-pack=touch /tmp/x", Script: "true"},
+		"ssh repo":         {Kind: KindBuild, Pool: "linux", Repo: "git@github.com:gm2211/grove.git", Script: "true"},
+		"option repo":      {Kind: KindBuild, Pool: "linux", Repo: "--upload-pack=touch /tmp/x", Script: "true"},
 		"plain http repo":  {Kind: KindAgent, Pool: "linux", Repo: "http://github.com/gm2211/grove", Script: "true"},
-		"option ref":       {Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/grove", Ref: "--orphan=x", Script: "true"},
-		"multi-line repo":  {Kind: KindAgent, Pool: "linux", Repo: "https://github.com/gm2211/grove\nx", Script: "true"},
+		"option ref":       {Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/grove", Ref: "--orphan=x", Script: "true"},
+		"multi-line repo":  {Kind: KindBuild, Pool: "linux", Repo: "https://github.com/gm2211/grove\nx", Script: "true"},
 		"shell in env key": {Kind: KindShell, Pool: "linux", Script: "true", Env: map[string]string{"A=$(id);B": "1"}},
 		"digit env key":    {Kind: KindShell, Pool: "linux", Script: "true", Env: map[string]string{"1A": "1"}},
 	}
@@ -506,7 +506,7 @@ func TestSubmit_RejectsUnsafeRequestFields(t *testing.T) {
 func TestSubmit_EnvValuesNeverPersisted(t *testing.T) {
 	nc := &fakeNomad{}
 	storePath := filepath.Join(t.TempDir(), "jobs.json")
-	svc, err := New(nc, Options{allowLegacyShared: true, StorePath: storePath, StatusTTL: time.Millisecond})
+	svc, err := New(nc, Options{StorePath: storePath, StatusTTL: time.Millisecond})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -551,7 +551,7 @@ func TestSubmit_NoCloneCredentialForAURLThatNamesNoRepository(t *testing.T) {
 		nc := &fakeNomad{}
 		auth := &fakeRepoAuth{repo: repo, token: "ghp_secret"}
 		svc := newServiceWithRepoAuth(t, nc, auth)
-		job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "linux", Repo: repo, Script: "true"})
+		job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "linux", Repo: repo, Script: "true"})
 		if err != nil {
 			t.Fatalf("%s: Submit: %v", repo, err)
 		}

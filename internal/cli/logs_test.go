@@ -8,80 +8,153 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/gm2211/grove/internal/apiclient"
 	"github.com/gm2211/grove/internal/dispatch"
-	"github.com/gm2211/grove/internal/joboutput"
-	"github.com/spf13/cobra"
 )
 
-func TestFollowJobStatusWithoutOutput(t *testing.T) {
-	for _, tc := range []struct {
-		status dispatch.Status
-		code   int
-	}{{dispatch.StatusSuccess, 0}, {dispatch.StatusFailed, 127}, {dispatch.StatusCanceled, 1}} {
-		t.Run(string(tc.status), func(t *testing.T) {
-			calls := 0
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				if r.URL.Path != "/api/v1/jobs/job-1" {
-					t.Error("requested output instead of status")
-					w.WriteHeader(500)
-					return
-				}
-				status := dispatch.StatusRunning
-				if calls > 1 {
-					status = tc.status
-				}
-				json.NewEncoder(w).Encode(dispatch.Job{ID: "job-1", Status: status, ExitCode: &tc.code, PendingReason: "synthetic-output"})
-			}))
-			defer srv.Close()
-			cmd := &cobra.Command{}
-			var stdout, stderr strings.Builder
-			cmd.SetOut(&stdout)
-			cmd.SetErr(&stderr)
-			cmd.SetContext(context.Background())
-			err := followJob(cmd, apiclient.New(srv.URL, ""), "job-1")
-			if tc.code == 0 && err != nil {
-				t.Fatal(err)
-			}
-			if tc.code != 0 {
-				var ex *ExitError
-				if !errors.As(err, &ex) || ex.Code != tc.code {
-					t.Fatalf("exit = %v", err)
-				}
-			}
-			if calls != 2 || stdout.Len() != 0 || strings.Contains(stderr.String(), "synthetic-output") {
-				t.Fatal("unsafe follow behavior")
-			}
-		})
+// ndjsonRec mirrors apiclient.LogLine's wire format, for building fake server responses.
+type ndjsonRec struct {
+	Offset int64  `json:"offset"`
+	Ts     string `json:"ts"`
+	Stream string `json:"stream"`
+	Line   string `json:"line"`
+}
+
+func writeNDJSON(t *testing.T, w http.ResponseWriter, lines ...ndjsonRec) {
+	t.Helper()
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	enc := json.NewEncoder(w)
+	for _, ln := range lines {
+		if err := enc.Encode(ln); err != nil {
+			t.Fatalf("encode ndjson line: %v", err)
+		}
 	}
 }
 
-func TestFollowJobCancellation(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(dispatch.Job{Status: dispatch.StatusRunning})
-	}))
+// TestStreamLogsToStdout_FollowStreamsAndExitsWithJobStatus is the CLI-level regression test for
+// the live-run defect: `grove dispatch --follow`/`grove logs --follow` used to print the job id
+// and exit in ~30ms without waiting for the job or streaming anything. With follow=true,
+// streamLogsToStdout must block until GET /jobs/{id} reports a terminal status, route stdout/
+// stderr-tagged NDJSON lines to the matching stream, and return an *ExitError carrying the job's
+// exit code plus a one-line failure summary on stderr.
+func TestStreamLogsToStdout_FollowStreamsAndExitsWithJobStatus(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/jobs/job-1/logs", func(w http.ResponseWriter, r *http.Request) {
+		writeNDJSON(t, w,
+			ndjsonRec{Offset: 0, Ts: "2024-01-01T00:00:00Z", Stream: "stdout", Line: "hello"},
+			ndjsonRec{Offset: 6, Ts: "2024-01-01T00:00:00Z", Stream: "stderr", Line: "uh oh"},
+		)
+	})
+	mux.HandleFunc("/api/v1/jobs/job-1", func(w http.ResponseWriter, r *http.Request) {
+		exitCode := 127
+		job := dispatch.Job{ID: "job-1", Status: dispatch.StatusFailed, ExitCode: &exitCode, Node: "mac-mini-1"}
+		if err := json.NewEncoder(w).Encode(job); err != nil {
+			t.Fatalf("encode job: %v", err)
+		}
+	})
+	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
+
+	client := apiclient.New(srv.URL, "")
 	cmd := &cobra.Command{}
-	cmd.SetContext(ctx)
-	if err := followJob(cmd, apiclient.New(srv.URL, ""), "job"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("error = %v", err)
+	var stdout, stderr strings.Builder
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetContext(context.Background())
+
+	err := streamLogsToStdout(cmd, client, "job-1", true)
+	var exitErr *ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("err = %v (%T), want *ExitError", err, err)
+	}
+	if exitErr.Code != 127 {
+		t.Errorf("exit code = %d, want 127", exitErr.Code)
+	}
+	if !strings.Contains(stdout.String(), "hello") {
+		t.Errorf("stdout = %q, want to contain the stdout-tagged line", stdout.String())
+	}
+	if strings.Contains(stdout.String(), "uh oh") {
+		t.Errorf("stdout = %q, want the stderr-tagged line NOT on stdout", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "uh oh") {
+		t.Errorf("stderr = %q, want to contain the stderr-tagged line", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "job job-1 failed (exit 127) on mac-mini-1") {
+		t.Errorf("stderr = %q, want the one-line failure summary", stderr.String())
 	}
 }
 
-func TestLogsCommandRefusesBeforeConfiguration(t *testing.T) {
-	cmd, _, err := Root.Find([]string{"logs"})
-	if err != nil {
-		t.Fatal(err)
+// TestStreamLogsToStdout_FollowSuccessExitsZero mirrors the same flow for a job that succeeds:
+// streamLogsToStdout must return nil (not an *ExitError) with no failure summary printed.
+func TestStreamLogsToStdout_FollowSuccessExitsZero(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/jobs/job-1/logs", func(w http.ResponseWriter, r *http.Request) {
+		writeNDJSON(t, w, ndjsonRec{Offset: 0, Ts: "2024-01-01T00:00:00Z", Stream: "stdout", Line: "all good"})
+	})
+	mux.HandleFunc("/api/v1/jobs/job-1", func(w http.ResponseWriter, r *http.Request) {
+		exitCode := 0
+		job := dispatch.Job{ID: "job-1", Status: dispatch.StatusSuccess, ExitCode: &exitCode, Node: "mac-mini-1"}
+		if err := json.NewEncoder(w).Encode(job); err != nil {
+			t.Fatalf("encode job: %v", err)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	client := apiclient.New(srv.URL, "")
+	cmd := &cobra.Command{}
+	var stdout, stderr strings.Builder
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetContext(context.Background())
+
+	if err := streamLogsToStdout(cmd, client, "job-1", true); err != nil {
+		t.Fatalf("streamLogsToStdout: %v", err)
 	}
-	if err := cmd.RunE(cmd, []string{"job"}); !errors.Is(err, joboutput.ErrDisabled) {
-		t.Fatalf("error = %v", err)
+	if stderr.String() != "" {
+		t.Errorf("stderr = %q, want empty for a successful job", stderr.String())
 	}
-	if !cmd.Hidden {
-		t.Fatal("disabled logs command advertised")
+	if !strings.Contains(stdout.String(), "all good") {
+		t.Errorf("stdout = %q, want to contain the logged line", stdout.String())
+	}
+}
+
+// TestStreamLogsToStdout_NonFollowIsOneShotSnapshot asserts follow=false preserves the pre-existing
+// one-shot `grove logs <id>` contract: a single fetch, no wait for the job, no GetJob call at all.
+func TestStreamLogsToStdout_NonFollowIsOneShotSnapshot(t *testing.T) {
+	var jobCalls int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/jobs/job-1/logs", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("follow"); got != "" {
+			t.Errorf("follow query = %q, want empty for a non-follow request", got)
+		}
+		writeNDJSON(t, w, ndjsonRec{Offset: 0, Ts: "2024-01-01T00:00:00Z", Stream: "stdout", Line: "snapshot"})
+	})
+	mux.HandleFunc("/api/v1/jobs/job-1", func(w http.ResponseWriter, r *http.Request) {
+		jobCalls++
+		w.WriteHeader(http.StatusOK)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	client := apiclient.New(srv.URL, "")
+	cmd := &cobra.Command{}
+	var stdout strings.Builder
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&strings.Builder{})
+	cmd.SetContext(context.Background())
+
+	if err := streamLogsToStdout(cmd, client, "job-1", false); err != nil {
+		t.Fatalf("streamLogsToStdout: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "snapshot") {
+		t.Errorf("stdout = %q, want to contain the logged line", stdout.String())
+	}
+	if jobCalls != 0 {
+		t.Errorf("GET /jobs/job-1 called %d times, want 0 for a non-follow request", jobCalls)
 	}
 }

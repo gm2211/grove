@@ -97,13 +97,14 @@ check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires          
 check L9  enrol.qnt    joinFixed                temporal  joins                        holds
 check L9  enrol.qnt    joinBefore               temporal  joins                        fails
 
-# Lean checks the model. Specify's gate audits the linked theorems' transitive axioms.
+# S5-S9 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof
+# (a `sorry` would be an error here). Specify's gate audits the linked theorems' transitive axioms.
 if grep -rn 'sorry' "$spec/lean/Grove" >/dev/null; then
 	echo "spec/lean contains sorry" >&2
 	fail=1
 fi
 (cd "$spec/.." && lake build) || fail=1
-row Lean lean "S5-S9 and S26-S31" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
+row S5-9 lean "Grove.Auth/ArtifactPath/Broker" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
 
 # The Lean decisions run as this binary; the Go tests below compare the real packages with it.
 export GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"
@@ -123,7 +124,7 @@ mut=$(python3 -B "$spec/mutants.py" "$spec/.." "$traces") || fail=1
 echo "$mut"
 killed=$(grep -c '^killed' <<<"$mut" || true)
 total=$(python3 -B -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("m",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(len(m.MUTANTS))' "$spec/mutants.py")
-row Go mutants "regressions caught by conformance" "$total/$total" "$killed/$total"
+row S1 mutants "old bugs caught by conformance" "$total/$total" "$killed/$total"
 [ "$killed" = "$total" ] || fail=1
 
 # The Lean transcriptions against the Go code (TestSpec_), L6, L4, S1, L2 and every other test an

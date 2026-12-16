@@ -90,7 +90,7 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	if err != nil {
 		return nil, err
 	}
-	addrs, err := d.ResolvePublicIPv4(ctx, host)
+	addrs, err := d.resolve(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -111,9 +111,8 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	return nil, firstErr
 }
 
-// ResolvePublicIPv4 returns only non-local public IPv4 addresses. The caller
-// must pin the returned address for the connection instead of resolving again.
-func (d *Dialer) ResolvePublicIPv4(ctx context.Context, host string) ([]netip.Addr, error) {
+// resolve returns host's public addresses, or ErrNotPublic when it has none.
+func (d *Dialer) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
 	var addrs []netip.Addr
 	if a, err := netip.ParseAddr(host); err == nil {

@@ -59,7 +59,6 @@ func (w *imageWorld) tick() (image, status string) {
 	}
 	for _, c := range plan.Creates {
 		vm := orchard.VM{
-			Headless: c.Spec.Headless, NoAudio: c.Spec.NoAudio, NoClipboard: c.Spec.NoClipboard, Nested: c.Spec.Nested, Bridged: c.Spec.Bridged, SoftnetAllow: c.Spec.SoftnetAllow,
 			Name: c.Spec.Name, Worker: c.Worker, Image: c.Spec.Image, Status: "running",
 			Labels:    map[string]string{LabelWorkerPin: c.Worker},
 			CreatedAt: w.now, DiskSize: c.Spec.DiskSize, RestartPolicy: c.Spec.RestartPolicy,

@@ -54,7 +54,7 @@ func (f *fakeOrchardClient) CreateVM(_ context.Context, spec orchard.VMSpec) (*o
 	return &orchard.VM{Name: spec.Name, Labels: spec.Labels}, nil
 }
 
-func (f *fakeOrchardClient) DeleteVM(_ context.Context, name, expectedUID string) error {
+func (f *fakeOrchardClient) DeleteVM(_ context.Context, name string) error {
 	f.deleted = append(f.deleted, name)
 
 	return nil
@@ -92,10 +92,8 @@ func (s *fakeExecSession) Close() error                      { return nil }
 
 func (f *fakeOrchardClient) Ping(context.Context) error { return nil }
 
-// basePool is the explicit legacy shared pool used by Nomad and broker tests.
 func basePool() Pool {
 	return Pool{
-		Network:   NetworkShared,
 		Name:      "linux",
 		Image:     "ghcr.io/example/linux:latest",
 		PerWorker: 1,
@@ -108,7 +106,7 @@ func basePool() Pool {
 func onlineWorker(name string) orchard.Worker {
 	return orchard.Worker{
 		Name:         name,
-		Labels:       map[string]string{WorkerLabelOffline: WorkerOfflineVersion},
+		Labels:       map[string]string{},
 		Capabilities: []string{WorkerCapabilityGuestPasswordRotation},
 	}
 }
@@ -332,7 +330,6 @@ func TestPlan_SpecChanged_DeleteAndCreate(t *testing.T) {
 	name := VMName("linux", "mac1", 0)
 
 	existing := orchard.VM{
-		Headless: true, NoAudio: true, NoClipboard: true,
 		Name:   name,
 		Worker: "mac1",
 		Image:  "ghcr.io/example/OLD:latest", // differs from pool.Image below
@@ -368,7 +365,6 @@ func TestPlan_SpecChanged_DriftOnScriptContent(t *testing.T) {
 	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
-		Headless: true, NoAudio: true, NoClipboard: true,
 		Name:           name,
 		Worker:         "mac1",
 		Image:          desired.Image,
@@ -404,7 +400,6 @@ func TestPlan_UpToDate_Empty(t *testing.T) {
 	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
-		Headless: true, NoAudio: true, NoClipboard: true,
 		Name:            name,
 		Worker:          "mac1",
 		Image:           desired.Image,
@@ -445,7 +440,6 @@ func TestPlan_TTLChangeAlone_IsDrift(t *testing.T) {
 	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
-		Headless: true, NoAudio: true, NoClipboard: true,
 		Name:            name,
 		Worker:          "mac1",
 		Image:           desired.Image,
@@ -485,7 +479,6 @@ func TestPlan_UpToDate_TTLMatches_Empty(t *testing.T) {
 	desired := r.vmSpec(pool, testWorker("mac1"), name)
 
 	existing := orchard.VM{
-		Headless: true, NoAudio: true, NoClipboard: true,
 		Name:            name,
 		Worker:          "mac1",
 		Image:           desired.Image,
@@ -601,7 +594,6 @@ func TestSpecDrifted_FieldByField(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			existing := orchard.VM{
-				Headless: true, NoAudio: true, NoClipboard: true,
 				Status:          c.status,
 				Image:           base.Image,
 				CPU:             base.CPU,
@@ -970,38 +962,5 @@ func TestLoginSessionFailures(t *testing.T) {
 	}
 	if d := got[0].Describe(); !strings.Contains(d, "mac1") || !strings.Contains(d, "every 1h0m0s") {
 		t.Errorf("Describe = %q", d)
-	}
-}
-
-func TestVMIntegrationPolicyAndDrift(t *testing.T) {
-	for _, network := range []string{NetworkShared, NetworkIsolated} {
-		t.Run(network, func(t *testing.T) {
-			pool := basePool()
-			pool.Network = network
-			desired := (&Reconciler{}).vmSpec(pool, testWorker("mac1"), "linux-mac1-0")
-			if !desired.Headless || !desired.NoAudio || !desired.NoClipboard {
-				t.Fatal("missing integration protections")
-			}
-			safe := existingFrom(desired)
-			if specDrifted(desired, safe) {
-				t.Fatal("matching spec drifted")
-			}
-			for name, mutate := range map[string]func(*orchard.VM){
-				"clipboard": func(v *orchard.VM) { v.NoClipboard = false },
-				"audio":     func(v *orchard.VM) { v.NoAudio = false },
-				"display":   func(v *orchard.VM) { v.Headless = false },
-				"nested":    func(v *orchard.VM) { v.Nested = true },
-				"bridge":    func(v *orchard.VM) { v.Bridged = "en0" },
-				"allow":     func(v *orchard.VM) { v.SoftnetAllow = []string{"out 1.1.1.1"} },
-			} {
-				t.Run(name, func(t *testing.T) {
-					v := safe
-					mutate(&v)
-					if !specDrifted(desired, v) {
-						t.Fatal("unsafe drift ignored")
-					}
-				})
-			}
-		})
 	}
 }

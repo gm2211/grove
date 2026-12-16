@@ -25,18 +25,15 @@ func init() {
 		gpuPref string
 	)
 	cmd := &cobra.Command{
-		Use:   "dispatch [--pool <pool>] [flags] -- <script...>",
+		Use:   "dispatch --pool <pool> [flags] -- <script...>",
 		Short: "Submit a job to the fleet via the grove server.",
 		Long: `Submit a job to the fleet via the grove server.
 
 The script (everything after "--") runs with bash -eo pipefail in the checkout (build/agent) or
-the task's working directory (shell). Each attempt runs in a disposable offline VM.
-Preload dependencies. Broker credentials, named secrets, host Xcode and GPUs are unavailable.
+the task's working directory (shell). Example:
 
-Examples
-
-  grove dispatch --kind build --pool linux --repo https://github.com/acme/widget --ref main -- make test
-  grove dispatch --pool macos -- xcodebuild -version`,
+  grove dispatch --pool linux --repo https://github.com/acme/widget --ref main -- make test
+  grove dispatch --gpu metal --gpu-memory 48 -- python train.py`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			script := strings.Join(args, " ")
 			if strings.TrimSpace(script) == "" {
@@ -88,21 +85,21 @@ Examples
 			fmt.Fprintln(cmd.OutOrStdout(), id)
 
 			if follow {
-				return followJob(cmd, client, id)
+				return streamLogsToStdout(cmd, client, id, true)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&pool, "pool", "", "isolated pool (default: automatic offline placement)")
+	cmd.Flags().StringVar(&pool, "pool", "", "pool to run in; leave it out and grove places the job from its description")
 	cmd.Flags().StringVar(&kind, "kind", string(dispatch.KindShell), "job kind: build|agent|shell")
-	cmd.Flags().StringVar(&repo, "repo", "", "GitHub HTTPS URL (required for build/agent)")
+	cmd.Flags().StringVar(&repo, "repo", "", "git repo URL (required for build/agent)")
 	cmd.Flags().StringVar(&ref, "ref", "", "git ref: branch, tag or commit SHA")
-	cmd.Flags().StringArrayVar(&envs, "env", nil, "non-secret environment variable KEY=VALUE (repeatable)")
+	cmd.Flags().StringArrayVar(&envs, "env", nil, "environment variable KEY=VALUE (repeatable)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "job timeout, e.g. 30m")
-	cmd.Flags().BoolVar(&xcode, "xcode", false, "legacy host Xcode request (unavailable offline)")
-	cmd.Flags().StringVar(&gpu, "gpu", "", "legacy GPU request (unavailable offline)")
+	cmd.Flags().BoolVar(&xcode, "xcode", false, "run in a macOS VM that has Xcode (pools with hostXcode only)")
+	cmd.Flags().StringVar(&gpu, "gpu", "", "run on a GPU: cuda|metal|any (see `grove compute`)")
 	cmd.Flags().Float64Var(&gpuMem, "gpu-memory", 0, "least GPU memory the job needs, GiB (implies --gpu any)")
 	cmd.Flags().StringVar(&gpuPref, "gpu-prefer", "", "when several GPUs fit: fast (default) or big")
-	cmd.Flags().BoolVar(&follow, "follow", false, "wait for terminal status and exit with the job status")
+	cmd.Flags().BoolVar(&follow, "follow", false, "stream logs until the job finishes")
 	Root.AddCommand(cmd)
 }

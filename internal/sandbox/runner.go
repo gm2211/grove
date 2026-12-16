@@ -21,7 +21,6 @@ import (
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/fleet"
-	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/snooze"
 )
@@ -52,7 +51,7 @@ const (
 	defaultArtifactLimit = 2 << 30 // 2 GiB per job
 
 	defaultTimeoutSlack = time.Minute
-	// createTimeout bounds container setup and transfer of the checkout bundle.
+	// createTimeout bounds `docker create`, which pulls the image on first use.
 	createTimeout = 30 * time.Minute
 	// commandTimeout bounds the short commands (docker inspect, start, rm and their macOS
 	// counterparts).
@@ -67,7 +66,7 @@ type Runner struct {
 	// Uploader receives a build job's artifacts. Nil skips collecting them.
 	Uploader artifacts.Uploader
 	Slots    Slots
-	// Only Grove's control messages go to Stderr. Job output is disabled.
+	// Stdout and Stderr receive the job's own output; grove's messages ("grove: …") go to Stderr.
 	Stdout io.Writer
 	Stderr io.Writer
 	// WorkDir is where checkouts are made before being pushed in; "" uses the system default.
@@ -75,10 +74,8 @@ type Runner struct {
 	// Git is the git binary for checkouts; "" finds one.
 	Git string
 
-	// ReadinessTimeout bounds waiting for the asynchronous guest startup policy.
-	ReadinessTimeout      time.Duration
-	ReadinessPollInterval time.Duration
-	// PollInterval bounds how often the runner checks for a live workload.
+	// PollInterval is how often Runner checks that the job's container is still there and
+	// running; after MissedPolls failed checks in a row the VM is considered lost.
 	PollInterval time.Duration
 	MissedPolls  int
 	// SlotWait is how often Runner looks again for a free slot; NoVMTimeout is how long it waits
@@ -118,12 +115,6 @@ func (r *Runner) defaults() {
 	if r.Git == "" {
 		r.Git = gitBinary()
 	}
-	if r.ReadinessTimeout <= 0 {
-		r.ReadinessTimeout = 2 * time.Minute
-	}
-	if r.ReadinessPollInterval <= 0 {
-		r.ReadinessPollInterval = time.Second
-	}
 	if r.PollInterval <= 0 {
 		r.PollInterval = defaultPollInterval
 	}
@@ -162,13 +153,6 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 }
 
 func (r *Runner) say(format string, args ...any) {
-	// Remote errors can contain guest bytes, paths and credentials. Keep only
-	// the control-plane template and non-error arguments.
-	for i, arg := range args {
-		if _, ok := arg.(error); ok {
-			args[i] = "operation failed"
-		}
-	}
 	msg := fmt.Sprintf(format, args...)
 	r.stderrMu.Lock()
 	r.lastSaid = msg
@@ -200,7 +184,7 @@ func (r *Runner) Run(ctx context.Context, req Request) int {
 		}
 		defer os.RemoveAll(dir)
 		checkout = filepath.Join(dir, "work")
-		if code := Clone(ctx, r.Git, req.Repo, req.Ref, cloneToken(req), checkout, io.Discard); code != 0 {
+		if code := Clone(ctx, r.Git, req.Repo, req.Ref, cloneToken(req), checkout, r.stderr()); code != 0 {
 			if ctx.Err() != nil {
 				return ExitCanceled
 			}
@@ -220,24 +204,9 @@ func (r *Runner) Run(ctx context.Context, req Request) int {
 		if slot == nil {
 			return code
 		}
+		at := rec.start(vm)
 		j := r.newJob(req, slot.VM)
 		j.machine = machine(vm)
-		j.uid = vm.UID
-		claimed, err := r.Slots.claim(vm.UID)
-		if err != nil {
-			r.say("could not durably claim VM %s: %v", vm.Name, err)
-			deleteVM(j)
-			slot.Release()
-			return ExitSetup
-		}
-		if !claimed {
-			r.say("%s was already consumed by an earlier runner; discarding it", vm.Name)
-			deleteVM(j)
-			slot.Release()
-			skip[vm.Name+"/"+vm.UID] = true
-			continue
-		}
-		at := rec.start(vm)
 		code = j.run(ctx, checkout)
 		slot.Release()
 		if code == exitEvicted {
@@ -293,7 +262,7 @@ func machine(vm orchard.VM) string {
 }
 
 // acquire waits for a free slot in one of the pool's sealed, running VMs, in queue order: the job
-// joined the queue at joined. A VM that fails the full isolation policy never gets a
+// joined the queue at joined. A VM that isn't sealed (Softnet with the host blocked) never gets a
 // sealed pool's job, even while fleet.yaml says the pool is isolated and the reconciler hasn't yet
 // replaced it, and neither does a VM in skip, or one on a machine whose scheduling is paused. A
 // machine in avoid (one the job was lost on) is passed over while the pool has VMs on another.
@@ -319,7 +288,7 @@ func (r *Runner) acquire(ctx context.Context, req Request, joined time.Time, ski
 			msg = fmt.Sprintf("could not list VMs (%v); retrying", err)
 		} else {
 			for _, vm := range vms {
-				if p, _, _, ok := fleet.ParseVMName(vm.Name); ok && p == pool && vm.Status == "running" && vm.UID != "" && fleet.IsolatedVM(vm) &&
+				if p, _, _, ok := fleet.ParseVMName(vm.Name); ok && p == pool && vm.Status == "running" && fleet.IsolatedVM(vm) &&
 					!skip[vm.Name+"/"+vm.UID] && !paused[machine(vm)] {
 					candidates = append(candidates, vm.Name)
 					byName[vm.Name] = vm
@@ -469,7 +438,6 @@ type job struct {
 	machine string
 	req     Request
 	vm      string
-	uid     string
 	name    string
 	// b runs the job's steps in the VM: docker in a Linux VM, plain processes in a macOS one.
 	b backend
@@ -494,16 +462,6 @@ func (r *Runner) newJob(req Request, vm string) *job {
 // errLost marks a failure to talk to the VM at all, as opposed to a command that ran and failed.
 var errLost = errors.New("lost contact with the VM")
 
-// checkIdentity refuses to touch a replacement VM or a VM whose isolation changed.
-// Orchard also enforces the pinned UID when it dispatches exec or commits a delete.
-func (j *job) checkIdentity(ctx context.Context) error {
-	vm, err := j.r.Orchard.GetVM(ctx, j.vm)
-	if err != nil || vm == nil || j.uid == "" || vm.UID != j.uid || !fleet.IsolatedVM(*vm) {
-		return fmt.Errorf("%w: VM identity or isolation could not be verified", errLost)
-	}
-	return nil
-}
-
 // exec runs one shell command line in the VM. It returns the command's exit code, or an error
 // wrapping errLost when the exchange itself failed.
 func (j *job) exec(ctx context.Context, timeout time.Duration, cmd string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
@@ -518,10 +476,7 @@ func (j *job) exec(ctx context.Context, timeout time.Duration, cmd string, stdin
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	if err := j.checkIdentity(ctx); err != nil {
-		return 0, err
-	}
-	session, err := j.r.Orchard.Exec(ctx, j.vm, []string{cmd}, orchard.ExecOptions{ExpectedUID: j.uid, Stdin: stdin, Stderr: stderr, Wait: vmWait})
+	session, err := j.r.Orchard.Exec(ctx, j.vm, []string{cmd}, orchard.ExecOptions{Stdin: stdin, Stderr: stderr, Wait: vmWait})
 	if err != nil {
 		return 0, fmt.Errorf("%w: %v", errLost, err)
 	}
@@ -547,10 +502,6 @@ func (j *job) run(ctx context.Context, checkout string) int {
 		}
 		return code
 	}
-	if code := j.readiness(ctx); code != 0 {
-		deleteVM(j)
-		return failed(code)
-	}
 	code := j.b.create(ctx, j)
 	// A VM that refused the job because it is shutting down was left untouched.
 	if code != exitDraining {
@@ -570,7 +521,7 @@ func (j *job) run(ctx context.Context, checkout string) int {
 	}
 	j.started = true
 	code = j.supervise(ctx)
-	if joboutput.Allowed() && code != ExitLost && ctx.Err() == nil && j.req.Kind == KindBuild {
+	if code != ExitLost && ctx.Err() == nil && j.req.Kind == KindBuild {
 		j.collectArtifacts()
 	}
 	return code
@@ -603,7 +554,8 @@ func (j *job) push(ctx context.Context, checkout string) int {
 	}()
 
 	step := j.b.push(j)
-	code, err := j.exec(ctx, createTimeout, step.cmd, pr, nil, nil)
+	var errBuf bytes.Buffer
+	code, err := j.exec(ctx, createTimeout, step.cmd, pr, nil, &errBuf)
 	pr.Close() // a writer the VM stopped reading from gets io.ErrClosedPipe
 	if bundleErr := <-bundled; bundleErr != nil && !errors.Is(bundleErr, io.ErrClosedPipe) {
 		j.r.say("could not pack the job's files: %v", bundleErr)
@@ -614,7 +566,7 @@ func (j *job) push(ctx context.Context, checkout string) int {
 		return ExitLost
 	}
 	if code != 0 {
-		j.r.say("could not copy the job's files into %s (%s exited %d): %s", j.b.place(), step.tool, code, "diagnostic output withheld")
+		j.r.say("could not copy the job's files into %s (%s exited %d): %s", j.b.place(), step.tool, code, strings.TrimSpace(errBuf.String()))
 		return ExitSetup
 	}
 	return 0
@@ -622,32 +574,32 @@ func (j *job) push(ctx context.Context, checkout string) int {
 
 func (j *job) start(ctx context.Context) int {
 	step := j.b.start(j)
-	code, err := j.exec(ctx, commandTimeout, step.cmd, nil, nil, nil)
+	var errBuf bytes.Buffer
+	code, err := j.exec(ctx, commandTimeout, step.cmd, nil, nil, &errBuf)
 	if err != nil {
 		j.r.say("could not start the job in %s: %v", j.vm, err)
 		return ExitLost
 	}
 	if code != 0 {
-		j.r.say("could not start the job (%s exited %d): %s", step.tool, code, "diagnostic output withheld")
+		j.r.say("could not start the job (%s exited %d): %s", step.tool, code, strings.TrimSpace(errBuf.String()))
 		return ExitSetup
 	}
 	return 0
 }
 
-// supervise polls the job until it exits and enforces timeout and cancellation.
-// Output is disabled. No log follower or stream is started under this policy.
+// supervise follows the running job's logs, polls it until it exits, and enforces its timeout and
+// cancellation. It returns the job's exit code.
 func (j *job) supervise(ctx context.Context) int {
-	var poke chan struct{}
-	finish := func() {}
-	stopFollow := func() {}
-	if joboutput.Allowed() {
-		j.logs = j.b.newLogs(j)
-		poke = make(chan struct{}, 1)
-		followCtx, cancel := context.WithCancel(context.Background())
-		followDone := make(chan struct{})
-		go j.follow(followCtx, poke, followDone)
-		stopFollow = func() { cancel(); <-followDone }
-		finish = func() { stopFollow(); j.catchUp() }
+	j.logs = j.b.newLogs(j)
+
+	poke := make(chan struct{}, 1)
+	followCtx, stopFollow := context.WithCancel(context.Background())
+	followDone := make(chan struct{})
+	go j.follow(followCtx, poke, followDone)
+	finish := func() {
+		stopFollow()
+		<-followDone
+		j.catchUp()
 	}
 
 	ticker := time.NewTicker(j.r.PollInterval)
@@ -687,6 +639,7 @@ func (j *job) supervise(ctx context.Context) int {
 			missed++
 			if missed >= j.r.MissedPolls {
 				stopFollow()
+				<-followDone
 				j.r.say("lost the job: %s stopped answering (%v)", j.vm, err)
 				return ExitLost
 			}
@@ -713,9 +666,6 @@ func (j *job) supervise(ctx context.Context) int {
 // until ctx ends. Each time a stream ends it pokes supervise to check on the job right away.
 func (j *job) follow(ctx context.Context, poke chan<- struct{}, done chan<- struct{}) {
 	defer close(done)
-	if !joboutput.Allowed() {
-		return
-	}
 	for {
 		stdout, stderr := j.logs.streams()
 		_, _ = j.exec(ctx, 0, j.logs.command(true), nil, stdout, stderr)
@@ -734,9 +684,6 @@ func (j *job) follow(ctx context.Context, poke chan<- struct{}, done chan<- stru
 
 // catchUp fetches whatever output follow didn't deliver, once the job has exited.
 func (j *job) catchUp() {
-	if !joboutput.Allowed() {
-		return
-	}
 	stdout, stderr := j.logs.streams()
 	if _, err := j.exec(context.Background(), 30*time.Second, j.logs.command(false), nil, stdout, stderr); err != nil {
 		j.r.say("could not fetch the end of the job's output: %v", err)
@@ -744,27 +691,11 @@ func (j *job) catchUp() {
 	j.logs.flush()
 }
 
-// guestReply bounds the few control responses that must cross from the VM.
-// Keep the buffer private so io.Copy cannot bypass Write through ReaderFrom.
-type guestReply struct {
-	buf   bytes.Buffer
-	limit int
-}
-
-func (b *guestReply) Write(p []byte) (int, error) {
-	if len(p) > b.limit-b.buf.Len() {
-		return 0, errors.New("guest control reply too large")
-	}
-	return b.buf.Write(p)
-}
-
-func (b *guestReply) String() string { return b.buf.String() }
-
 // inspect reports the job's state ("running", "exited", …) and exit code. The backend's inspect
 // command prints both as "<state> <code>".
 func (j *job) inspect() (string, int, error) {
 	step := j.b.inspect(j)
-	out := guestReply{limit: 64}
+	var out bytes.Buffer
 	code, err := j.exec(context.Background(), commandTimeout, step.cmd, nil, &out, nil)
 	if err != nil {
 		return "", 0, err
@@ -774,8 +705,8 @@ func (j *job) inspect() (string, int, error) {
 	}
 	status, exit, ok := strings.Cut(strings.TrimSpace(out.String()), " ")
 	n, perr := strconv.Atoi(exit)
-	if !ok || perr != nil || n < 0 || n > 255 {
-		return "", 0, fmt.Errorf("invalid job status response")
+	if !ok || perr != nil {
+		return "", 0, fmt.Errorf("unexpected %s output %q", step.tool, out.String())
 	}
 	return status, n, nil
 }
@@ -798,9 +729,6 @@ func (j *job) stop(grace time.Duration) int {
 // under the job's artifact prefix in the control plane's artifact store. The VM sends a tar; only
 // the regular files in it, validated paths and all, are written (by the store, never extracted).
 func (j *job) collectArtifacts() {
-	if !joboutput.Allowed() {
-		return
-	}
 	if j.r.Uploader == nil || j.req.ArtifactPrefix == "" {
 		return
 	}
@@ -828,7 +756,7 @@ func (j *job) collectArtifacts() {
 	case err != nil:
 		j.r.say("could not copy the job's artifacts out of %s: %v", j.vm, err)
 	case code != 0:
-		j.r.say("could not copy the job's artifacts out (%s exited %d): %s", step.tool, code, "diagnostic output withheld")
+		j.r.say("could not copy the job's artifacts out (%s exited %d): %s", step.tool, code, strings.TrimSpace(errBuf.String()))
 	default:
 		if count > 0 {
 			j.r.say("uploaded %d artifact(s)", count)

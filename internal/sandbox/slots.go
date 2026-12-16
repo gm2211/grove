@@ -1,8 +1,6 @@
 package sandbox
 
 import (
-	"crypto/sha256"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,7 +14,7 @@ import (
 type Slots struct {
 	// Dir holds the lock files, one per VM and slot (<vm>.<n>.lock).
 	Dir string
-	// PerVM is how many jobs one VM runs at once; ignored for compatibility: sealed VMs always admit one job.
+	// PerVM is how many jobs one VM runs at once; values below 1 mean 1.
 	PerVM int
 }
 
@@ -38,7 +36,7 @@ func (s *Slot) Release() {
 // TryAcquire takes a free slot in the VM among vms that has the most of them, spreading jobs
 // across a pool's VMs. It returns nil when every slot is taken.
 func (s Slots) TryAcquire(vms []string) (*Slot, error) {
-	perVM := 1
+	perVM := max(s.PerVM, 1)
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("slot directory: %w", err)
 	}
@@ -89,7 +87,7 @@ func (s Slots) TryAcquire(vms []string) (*Slot, error) {
 
 // Free counts the free slots among vms' slots, without taking any.
 func (s Slots) Free(vms []string) (int, error) {
-	perVM := 1
+	perVM := max(s.PerVM, 1)
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return 0, fmt.Errorf("slot directory: %w", err)
 	}
@@ -112,34 +110,4 @@ func (s Slots) Free(vms []string) (int, error) {
 		}
 	}
 	return free, nil
-}
-
-// claim permanently consumes a VM identity before any workload setup. Unlike the
-// slot lock this record survives runner death, guest reboot, and guest disk changes.
-// Callers hold the VM's slot while claiming; EEXIST is also atomic across processes.
-func (s Slots) claim(uid string) (bool, error) {
-	if uid == "" {
-		return false, fmt.Errorf("cannot claim a VM without a UID")
-	}
-	name := filepath.Join(s.Dir, fmt.Sprintf("spent-%x", sha256.Sum256([]byte(uid))))
-	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if errors.Is(err, os.ErrExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("claim VM: %w", err)
-	}
-	defer f.Close()
-	if err := f.Sync(); err != nil {
-		return false, fmt.Errorf("sync VM claim: %w", err)
-	}
-	dir, err := os.Open(s.Dir)
-	if err != nil {
-		return false, err
-	}
-	defer dir.Close()
-	if err := dir.Sync(); err != nil {
-		return false, fmt.Errorf("sync VM claim directory: %w", err)
-	}
-	return true, nil
 }

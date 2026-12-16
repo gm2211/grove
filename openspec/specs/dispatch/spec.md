@@ -201,10 +201,10 @@ SHALL NOT leave its pool for one of another OS, and the clone token SHALL run on
 image or the root source task.
 
 - Formal: none (input validation and template rendering, covered by Go tests)
-- Verify: test TestLegacyEnvironment_CallerMetaImageIsNeverForwarded
-- Verify: test TestLegacyEnvironment_RejectsEnvironmentThePoolCannotHonour
-- Verify: test TestLegacyEnvironment_PinsAnEnvironmentTagToItsDigest
-- Verify: test TestLegacyEnvironment_RejectsATagItCannotResolve
+- Verify: test TestSubmit_CallerMetaImageIsNeverForwarded
+- Verify: test TestSubmit_RejectsEnvironmentThePoolCannotHonour
+- Verify: test TestSubmit_PinsAnEnvironmentTagToItsDigest
+- Verify: test TestSubmit_RejectsATagItCannotResolve
 - Verify: test TestFallback_EnvironmentNeverFallsBack
 - Verify: test TestValidateEnvironmentImage
 - Implementation: internal/dispatch/environment.go
@@ -230,7 +230,7 @@ validated, and the job user SHALL NOT be able to write it.
 
 - Formal: none (host permissions and input validation, covered by Go tests)
 - Verify: test TestValidateToolchain
-- Verify: test TestLegacyEnvironment_ToolchainSetsMetaFromCanonicalForm
+- Verify: test TestSubmit_ToolchainSetsMetaFromCanonicalForm
 - Verify: test TestRedispatch_ToolchainCarriedAndFailsClosed
 - Implementation: internal/dispatch/toolchain.go
 - Implementation: internal/fleet/toolchain.go
