@@ -133,6 +133,20 @@ func TestControlPlanePlan_DarwinRendersConfigAndLaunchAgents(t *testing.T) {
 		}
 	}
 
+	// launchd runs the guard, and the guard runs grove by its full path.
+	plist, err := os.ReadFile(filepath.Join(home, "Library", "LaunchAgents", "com.grove.server.plist"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<string>/bin/sh</string>", serverGuardPath(cfgDir), ServerGuardDir(cfgDir)} {
+		if !strings.Contains(string(plist), want) {
+			t.Errorf("server agent lacks %s:\n%s", want, plist)
+		}
+	}
+	if got, _ := os.ReadFile(serverGuardPath(cfgDir)); string(got) != serverGuardScript {
+		t.Error("the guard is not installed")
+	}
+
 	cfg, err := config.LoadFrom(filepath.Join(cfgDir, "config.yaml"))
 	if err != nil {
 		t.Fatalf("loading rendered config.yaml: %v", err)
