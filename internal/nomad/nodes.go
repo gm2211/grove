@@ -101,8 +101,10 @@ func (c *client) EnsureNodePool(ctx context.Context, name, description string) e
 // NodeLoads reports which VMs' Nomad clients have joined and whether each runs a job, for the
 // fleet autoscaler. The concrete Client returned by New implements it; see AsNodeLoads.
 type NodeLoads interface {
-	// VMLoads maps meta.vm of every ready node to whether it has a running allocation. Down and
-	// initializing nodes, and nodes without meta.vm, are left out.
+	// VMLoads maps meta.vm of every ready node to whether it has a running allocation. A node
+	// that is not ready (down, disconnected) but still holds a running, pending or unknown
+	// allocation maps to true, so its VM is never taken for idle under a job it may still be
+	// running. Other non-ready nodes, and nodes without meta.vm, are left out.
 	VMLoads(ctx context.Context) (map[string]bool, error)
 }
 
@@ -119,7 +121,17 @@ func (c *client) VMLoads(ctx context.Context) (map[string]bool, error) {
 	}
 	out := map[string]bool{}
 	for _, stub := range stubs {
-		if stub == nil || stub.Status != "ready" {
+		if stub == nil {
+			continue
+		}
+		ready := stub.Status == "ready"
+		// A non-ready node matters only while it still holds a live allocation, so list those
+		// first and skip the node's Info when there are none.
+		allocs, _, err := c.raw.Nodes().Allocations(stub.ID, qOpts(ctx))
+		if err != nil {
+			return nil, fmt.Errorf("nomad: list allocations for node %s: %w", stub.ID, err)
+		}
+		if !ready && !hasLiveAlloc(allocs) {
 			continue
 		}
 		node, _, err := c.raw.Nodes().Info(stub.ID, qOpts(ctx))
@@ -130,11 +142,19 @@ func (c *client) VMLoads(ctx context.Context) (map[string]bool, error) {
 		if vm == "" {
 			continue
 		}
-		allocs, _, err := c.raw.Nodes().Allocations(stub.ID, qOpts(ctx))
-		if err != nil {
-			return nil, fmt.Errorf("nomad: list allocations for node %s: %w", stub.ID, err)
-		}
-		out[vm] = out[vm] || runningAllocCount(allocs) > 0
+		out[vm] = out[vm] || !ready || runningAllocCount(allocs) > 0
 	}
 	return out, nil
+}
+
+// hasLiveAlloc reports whether any allocation may still be running: running, pending, or unknown
+// (its node lost contact while it ran).
+func hasLiveAlloc(allocs []*nomadapi.Allocation) bool {
+	for _, a := range allocs {
+		switch a.ClientStatus {
+		case nomadapi.AllocClientStatusRunning, nomadapi.AllocClientStatusPending, nomadapi.AllocClientStatusUnknown:
+			return true
+		}
+	}
+	return false
 }
