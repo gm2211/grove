@@ -22,11 +22,11 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
   # grove-meta.hcl, written by the fleet startup script) — a node attribute, not a runtime env
   # var, so it's usable in constraints (runtime env vars like ${NOMAD_META_x} are not: they don't
   # exist until after placement — see developer.hashicorp.com/nomad/docs/reference/runtime-variable-interpolation).
-  constraint {
+{{if not (and .Machines .NodePool)}}  constraint {
     attribute = "${meta.pool}"
     value     = "{{.Pool}}"
   }
-{{if .Xcode}}
+{{end}}{{if .Xcode}}
   # The Xcode variant (JobRequest.Xcode): only VMs that have the Mac's Xcode shared into them, which
   # the fleet startup script says with meta.xcode (internal/fleet/scripts.go nomadMetaScriptFor).
   constraint {

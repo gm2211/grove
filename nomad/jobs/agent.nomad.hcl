@@ -18,11 +18,11 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
     meta_optional = ["repo", "ref", "env_json", "timeout_seconds", "grove_meta_json", "artifact_prefix", "image", "task_image", "retry_lost", "toolchain_json", "toolchain_hash"]
   }
 
-  constraint {
+{{if not (and .Machines .NodePool)}}  constraint {
     attribute = "${meta.pool}"
     value     = "{{.Pool}}"
   }
-{{if .Xcode}}
+{{end}}{{if .Xcode}}
   # The Xcode variant (JobRequest.Xcode): only VMs that have the Mac's Xcode shared into them, which
   # the fleet startup script says with meta.xcode (internal/fleet/scripts.go nomadMetaScriptFor).
   constraint {

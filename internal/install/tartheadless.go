@@ -59,12 +59,29 @@ func groveTartEntitlementsPath(opts Options) string {
 	return filepath.Join(opts.ConfigDir(), "tart-entitlements.plist")
 }
 
+// groveTartShim runs the Grove Tart copy. Before Orchard clones a VM it first removes a leftover of
+// that very name: Orchard's names carry the VM's UID and restart count, so one already on disk is
+// what a worker that stopped mid-create left behind, and `tart clone` would refuse it ("already
+// exists"), which fails the VM for good. Any other name is never touched.
 func groveTartShim(opts Options) string {
 	// Match the pinned Orchard invocation exactly, including the optional
 	// policy-control socket added for newer Tart. Drop the socket so the
 	// offline policy is immutable for the lifetime of the guest.
 	return fmt.Sprintf(`#!/bin/sh
 set -eu
+tart=%q
+if [ "$#" -eq 3 ] && [ "$1" = clone ]; then
+  case "$3" in
+    *[!a-zA-Z0-9_.-]*) ;;
+    orchard-*)
+      if printf '%%s\n' "$3" | /usr/bin/grep -Eq '^orchard-.+-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-[0-9]+$' &&
+         [ -d "${TART_HOME:-$HOME/.tart}/vms/$3" ]; then
+        "$tart" stop "$3" >/dev/null 2>&1 || true
+        "$tart" delete "$3" >&2 || true
+      fi
+      ;;
+  esac
+fi
 if [ "${1-}" = run ]; then
   [ "${2-}" = --net-softnet ] || exit 78
   shift 2
@@ -81,8 +98,8 @@ if [ "${1-}" = run ]; then
   %q sandbox check-worker </dev/null
   set -- run --net-softnet "$@"
 fi
-exec %q "$@"
-`, strings.Join(fleet.IsolatedSoftnetBlock(), ","), groveExecutable(opts), groveTartExecutable(opts))
+exec "$tart" "$@"
+`, groveTartExecutable(opts), strings.Join(fleet.IsolatedSoftnetBlock(), ","), groveExecutable(opts))
 }
 
 func groveTartEntitlements() string {
