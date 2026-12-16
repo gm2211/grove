@@ -14,21 +14,24 @@ import (
 // Independent shell processes represent competing runners and a restarted runner.
 func TestClaimAtomicAndPersistent(t *testing.T) {
 	dir := t.TempDir()
-	marker, draining := filepath.Join(dir, "spent"), filepath.Join(dir, "draining")
+	marker, draining := filepath.Join(dir, "spent marker"), filepath.Join(dir, "draining")
 	script := "sync() { return 0; }; " + claimScript(marker, draining)
-	codes := make(chan int, 2)
+	const runners = 8
+	codes := make(chan int, runners)
+	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for range 2 {
+	for range runners {
 		wg.Add(1)
-		go func() { defer wg.Done(); codes <- claimExit(t, script) }()
+		go func() { defer wg.Done(); <-start; codes <- claimExit(t, script) }()
 	}
+	close(start)
 	wg.Wait()
 	close(codes)
 	got := map[int]int{}
 	for code := range codes {
 		got[code]++
 	}
-	if got[0] != 1 || got[macUsedExit] != 1 {
+	if got[0] != 1 || got[macUsedExit] != runners-1 {
 		t.Fatalf("claim results = %v", got)
 	}
 	if code := claimExit(t, script); code != macUsedExit {
@@ -38,14 +41,40 @@ func TestClaimAtomicAndPersistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode().Perm() != 0700 {
-		t.Fatalf("claim mode = %o", st.Mode().Perm())
+	if !st.Mode().IsRegular() || st.Mode().Perm() != 0600 {
+		t.Fatalf("claim mode = %v", st.Mode())
+	}
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "claimed\n" {
+		t.Fatalf("missing durable claim: %v", err)
+	}
+	if _, err := os.Stat(draining); err != nil {
+		t.Fatalf("second runner failed to mark the VM draining: %v", err)
+	}
+}
+
+func TestClaimRejectsPriorDirectoryAndDanglingLink(t *testing.T) {
+	dir := t.TempDir()
+	legacy, link, target := filepath.Join(dir, "legacy"), filepath.Join(dir, "link"), filepath.Join(dir, "missing")
+	if err := os.Mkdir(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{legacy, link} {
+		if code := claimExit(t, "sync() { return 0; }; "+claimScript(marker, marker+".draining")); code != macUsedExit {
+			t.Fatalf("existing marker %s: got %d", marker, code)
+		}
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatal("followed dangling marker")
 	}
 }
 
 func claimExit(t *testing.T, script string) int {
 	t.Helper()
-	err := exec.Command("/bin/sh", "-c", script).Run()
+	// Match the interpreter used by asRoot on both guest operating systems.
+	err := exec.Command("/bin/bash", "--noprofile", "--norc", "-c", script).Run()
 	if err == nil {
 		return 0
 	}

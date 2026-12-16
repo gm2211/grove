@@ -66,18 +66,20 @@ type jobLogs interface {
 }
 
 // These root-owned claims live on persistent guest storage, outside job directories.
-// mkdir is atomic across runners; sync must succeed before any workload is prepared.
+// Bash noclobber exclusively creates a regular file without an external mkdir
+// process. A previous claim (including an older directory marker), an ambiguous
+// failure or a failed durability barrier must never allow a workload to start.
 const linuxSpentMarker = "/var/lib/grove-sandbox-spent"
 const macSpentMarker = "/private/var/grove-sandbox-spent"
 
 func claimScript(marker, draining string) string {
 	return fmt.Sprintf(`set -e
 umask 077
-if ! mkdir -m 0700 %s; then
-  if [ -e %s ]; then touch %s; exit %d; fi
+if [ -e %[1]s ] || [ -L %[1]s ] || ! (set -C; printf 'claimed\n' > %[1]s); then
+  if [ -e %[1]s ] || [ -L %[1]s ]; then touch %[2]s; exit %[3]d; fi
   exit 1
 fi
-sync`, marker, marker, draining, macUsedExit)
+sync`, shQuote(marker), shQuote(draining), macUsedExit)
 }
 
 // readiness uses trusted system binaries and reads the effective guest policy before
