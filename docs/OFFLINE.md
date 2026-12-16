@@ -109,6 +109,12 @@ and this Mac's local unicast addresses. No UDP data is sent. The test verifies
 separate boots, disabled logging, no mounts, no effective capabilities and the
 no-new-privileges bit, then deletes the two clones.
 
+For an extra positive control, set GROVE_OFFLINE_TAILNET_CONTROL to 4 or 6.
+This opens a short-lived TCP listener on the Mac's own Tailscale address for
+that family. The Mac must reach the listener before and after both containers
+report a routing failure. No application data is exchanged. A timeout or
+missing control fails the test. No other tailnet node is contacted.
+
 This tests live Linux job containers inside Tart. It does not submit through
 Nomad or Orchard, exercise Softnet, verify a macOS guest or contact a real peer.
 Keep the full worker admission and consented endpoint checks above as rollout gates.

@@ -153,6 +153,25 @@ func checkOfflineJobs(t *testing.T, guests [2]string) {
 	if err != nil || string(response) != "host" {
 		t.Fatal("missing positive host control")
 	}
+	if family := os.Getenv("GROVE_OFFLINE_TAILNET_CONTROL"); family != "" && guests[0] != "" {
+		if family != "4" && family != "6" {
+			t.Fatal("GROVE_OFFLINE_TAILNET_CONTROL must be 4 or 6")
+		}
+		out, err := exec.CommandContext(t.Context(), "tailscale", "ip", "-"+family).Output()
+		ip, parseErr := netip.ParseAddr(strings.TrimSpace(string(out)))
+		if err != nil || parseErr != nil || !slices.Contains(local, ip.String()) ||
+			(family == "4" && !tailnet4.Contains(ip)) || (family == "6" && !tailnet6.Contains(ip)) {
+			t.Fatal("missing verified local Tailscale address")
+		}
+		checkLocalTailnet(t, "tcp"+family, ip, func(addr string) {
+			for i, cid := range ids {
+				if dockerFor(guests[i])(nil, "exec", cid, "/check", "deny", addr) != "unreachable" {
+					t.Fatal("job did not confirm an unreachable endpoint")
+				}
+			}
+		})
+		t.Logf("Mac reached its own Tailscale IPv%s listener before and after both jobs reported it unreachable", family)
+	}
 	var boots, nets [2]string
 	for i, cid := range ids {
 		docker := dockerFor(guests[i])
@@ -172,4 +191,38 @@ func checkOfflineJobs(t *testing.T, guests [2]string) {
 		t.Fatal("jobs share a network namespace")
 	}
 	t.Logf("host and two simultaneous job listeners each returned only their own marker; separate guests=%t; no route to six fixtures and %d local addresses per job; no mounts, logs, effective capabilities or privilege escalation", boots[0] != boots[1], len(local))
+}
+
+// checkLocalTailnet uses only a verified address belonging to this Mac. Bind
+// an ephemeral port, exchange no data and require a successful local connection
+// on both sides of the job checks. Never count a timeout as isolation evidence.
+func checkLocalTailnet(t *testing.T, network string, ip netip.Addr, check func(string)) {
+	t.Helper()
+	l, err := net.ListenTCP(network, net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, 0)))
+	if err != nil {
+		t.Fatal("cannot start local tailnet control")
+	}
+	defer l.Close()
+	positive := func() {
+		t.Helper()
+		c, err := net.DialTimeout(network, l.Addr().String(), 3*time.Second)
+		if err != nil {
+			t.Fatal("tailnet self-connection failed, test inconclusive")
+		}
+		defer c.Close()
+		if err := l.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		peer, err := l.AcceptTCP()
+		if err != nil {
+			t.Fatal("tailnet positive control missing")
+		}
+		defer peer.Close()
+		if peer.RemoteAddr().String() != c.LocalAddr().String() {
+			t.Fatal("unexpected connection to tailnet control")
+		}
+	}
+	positive()
+	check(l.Addr().String())
+	positive()
 }

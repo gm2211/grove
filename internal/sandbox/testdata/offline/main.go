@@ -14,6 +14,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "deny" {
+		conn, err := net.DialTimeout("tcp", os.Args[2], 2*time.Second)
+		if conn != nil {
+			conn.Close()
+		}
+		if !isUnreachable(err) {
+			panic("expected a routing failure for the Mac's test listener")
+		}
+		fmt.Println("unreachable")
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "observe" {
 		conn, err := net.DialTimeout("tcp4", os.Args[2], 2*time.Second)
 		if err != nil {
