@@ -64,6 +64,10 @@ type Options struct {
 	// made the CA it serves, for the fleet reconciler to rebuild VMs that trust an older one. Nil
 	// ignores the header.
 	BrokerCAs *fleet.BrokerCAs
+	// VMFirewalls records, from each worker's broker sync (GroveVMFirewallHeader), whether that
+	// Mac's VM firewall is loaded, for the fleet reconciler to keep shared VMs off one without.
+	// Nil ignores the header.
+	VMFirewalls *fleet.VMFirewalls
 	// Rejoins records a worker's request (WorkerRequestHeader) to have its not-joined VMs rebuilt,
 	// for the fleet reconciler to act on. Nil answers every request as not accepted.
 	Rejoins *fleet.RejoinRequests

@@ -338,6 +338,14 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
 - The hosts a kind's token may go to are fixed in code (`kindHosts`), never configured.
 - Swap only in `Authorization` and `x-api-key` (`injectHeaders`), never in a body, URL or other
   header: anything else lets a job make an upstream store or echo the token.
+- Never swap a token into a request on the request policy's list (`kindRoutes`, `internal/broker/policy.go`,
+  fixed in code like `kindHosts`): routes that mint, plant or reveal a credential, or change who may
+  sign in (Terraform authentication tokens, Cloudflare token create/roll, GitHub SSH/deploy keys,
+  hooks, runner tokens, secrets, collaborators, branch protection and their GraphQL mutations, the
+  Anthropic/OpenAI admin APIs, Render env vars). The stripper masks only the original token, so a
+  credential the upstream mints would leave unmasked. The matcher reads the decoded, case-folded,
+  cleaned path, refuses a write with a double escape, dot segment or `//`, re-encodes a GraphQL body
+  it checked, and the proxy strips method-override headers. `policy_test.go` keeps the bypass cases.
 - Never follow redirects, never add HTTP/2 or protocol upgrades on intercepted hosts, and never
   pass on a response the stripper can't read (an unrequested `Content-Encoding`).
 - Tunnels and plain HTTP go through `Dialer`, which dials only public IPv4 addresses it resolved
@@ -414,6 +422,13 @@ privileged step, printed for an admin. Keep it that way:
   never with the staged copy.
 - Every pass comes before the block. `hostfirewall_test.go` loads the anchor on the macOS CI
   runner's real pf (`GROVE_PF_TEST=1`).
+- A shared pool gets no VM on a Mac that says its firewall is missing (`fleet.VMFirewalls`,
+  `vmFirewallBlock`): the broker reports `install.VMFirewallState` on its poll (`Grove-Vm-Firewall`,
+  spec S5: no new route; only a bound worker credential is heard, only "loaded" or "missing"). The
+  state is whether an anchor is loaded, never whether its rules are this release's, and "missing"
+  needs two checks in a row, so a release or one odd answer never empties the fleet. A worker that
+  has said nothing is not blocked; a busy VM is never deleted for it. Keep it that way; never add a
+  flag that lets a shared pool run without the firewall.
 
 ## The root helper — an admin types a password once
 

@@ -227,6 +227,39 @@ func brokerSources(r broker.Runner) *broker.TartSources {
 // `grove doctor`; "" (tests) writes nothing.
 var brokerNotJoinedPath string
 
+// brokerVMFirewall is this Mac's VM firewall state for the broker's report, asked at most once a
+// minute; tests replace it.
+var brokerVMFirewall = cachedVMFirewall(time.Minute, func(ctx context.Context) string {
+	return install.VMFirewallState(ctx, install.ExecRunner{}, install.Options{})
+})
+
+// cachedVMFirewall asks check at most once per ttl. "missing" is reported only once two checks in
+// a row said so: the control plane deletes this Mac's idle shared VMs on that word, and one odd
+// answer (launchctl asked while the loader runs) must not do that.
+func cachedVMFirewall(ttl time.Duration, check func(context.Context) string) func(context.Context) string {
+	var mu sync.Mutex
+	var at time.Time
+	var reported string
+	misses := 0
+	return func(ctx context.Context) string {
+		mu.Lock()
+		defer mu.Unlock()
+		if !at.IsZero() && time.Since(at) < ttl {
+			return reported
+		}
+		at = time.Now()
+		switch state := check(ctx); {
+		case state != fleet.VMFirewallMissing:
+			reported, misses = state, 0
+		case misses >= 1:
+			reported = state
+		default:
+			misses++
+		}
+		return reported
+	}
+}
+
 // brokerRequestPath is the worker request file brokerFetch sends; "" (tests) sends none.
 var brokerRequestPath string
 
@@ -266,6 +299,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		var report *server.GroveReport
 		if selfUpdate != nil {
 			r := selfUpdate.Report()
+			r.VMFirewall = brokerVMFirewall(ctx)
 			report = &r
 		}
 		var tsReport *server.TailscaleReport
