@@ -70,3 +70,12 @@ behaviors:
       control plane says whether its test job runs there, never which version to run. Pinned by
       install.GoBack's, the worker guard's and internal/rollout's tests.
     tags: [liveness]
+  - id: going-back-stops-at-the-oldest-safe-version
+    description: >-
+      No machine goes back by itself to a grove older than the oldest one named by the release it
+      leaves, so going back never reopens a hole that a release closed and said so.
+    details: >-
+      Compiled into the release (install.OldestSafe); the control plane has no say in it. Covers
+      workers (install.GoBack) and the control plane's guard (serverguard.sh), pinned by
+      TestGoingBack_StopsAtTheOldestSafeVersion.
+    tags: [security]

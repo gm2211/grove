@@ -269,7 +269,13 @@ later update, the worker waits until it is idle, puts that copy back, re-runs it
 (which rewrites the setup files the failed version wrote) and restarts. It then skips the failed
 version, and so does the rollout, until a newer release. The control plane only says whether jobs
 run there: the worker alone knows which version it goes back to. A worker whose grove is Homebrew's
-is left as it is.
+is left as it is. `GET /fleet` lists a worker that went back as a `went-back` problem until it runs a
+newer release.
+
+**The oldest version to go back to.** Each release names the oldest grove a machine may go back to
+from it (`install.OldestSafe`), for workers and the control plane alike. Raise it in the release that
+fixes a hole, so that going back never reopens it. It is compiled into the release, so its build
+provenance covers it and the control plane has no say in it.
 
 ### Updating workers from the control plane (no SSH)
 

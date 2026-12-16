@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/orchard"
 )
 
@@ -290,6 +291,15 @@ func TestRollout_EachWorkerHearsItsOwnTurn(t *testing.T) {
 	if _, got := brokerSync(srv, mac1, GroveReport{Version: "0.1.1", UpdateMode: UpdateModeAuto, Refused: "0.1.2"}); got.JobCheck != "" {
 		t.Fatalf("mac-1 heard %q about a version that was not checked", got.JobCheck)
 	}
+	_, fr := fleetWorker(t, srv, "mac-1")
+	if len(fr.Problems) != 1 || fr.Problems[0].Kind != fleet.ProblemWentBack || !strings.Contains(fr.Problems[0].Detail, "0.1.2") {
+		t.Fatalf("going back is not a problem on /fleet: %+v", fr.Problems)
+	}
+	brokerSync(srv, mac1, GroveReport{Version: "0.1.3", UpdateMode: UpdateModeAuto})
+	if _, fr := fleetWorker(t, srv, "mac-1"); len(fr.Problems) != 0 {
+		t.Fatalf("still a problem after a newer release: %+v", fr.Problems)
+	}
+	brokerSync(srv, mac1, GroveReport{Version: "0.1.1", UpdateMode: UpdateModeAuto, Refused: "0.1.2"})
 	if got, _ := srv.WorkerGroveReport("mac-1"); got.Refused != "0.1.2" {
 		t.Fatalf("the refused version is reported as %q", got.Refused)
 	}

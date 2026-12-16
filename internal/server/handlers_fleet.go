@@ -218,6 +218,14 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	resp.Problems = append(fleet.Problems(vms, nodes, now), fleet.HeldProblems(missing, vms)...)
 	resp.Problems = append(resp.Problems,
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
+	for _, wrk := range workers {
+		g := s.workerGroves.status(wrk.Name)
+		if g == nil || g.Refused == "" {
+			continue
+		}
+		resp.Problems = append(resp.Problems, fleet.Problem{Kind: fleet.ProblemWentBack, Worker: wrk.Name, Grove: g.Version,
+			Detail: "no job ran on grove " + g.Refused + " here, so this Mac went back to " + g.Version + "; no other machine gets " + g.Refused + ", and all wait for a newer release"})
+	}
 	if s.opts.JobChecks != nil {
 		// A worker whose problem is listed already says why no job runs there.
 		listed := map[string]bool{}

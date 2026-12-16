@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Going back can't reopen a closed hole.** Each release names the oldest version a machine may go
+  back to from it. A Mac that went back is listed as a `went-back` problem.
+
 - **A Mac that runs no job after an update goes back by itself.** It returns to the last grove it ran
   jobs on, with that version's setup files, and no other Mac gets the version it left.
 

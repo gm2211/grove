@@ -48,6 +48,11 @@ old=$("$good" --version 2>/dev/null | awk '{print $NF}')
 if command -v shasum >/dev/null 2>&1; then sum=$(shasum -a 256 "$good"); else sum=$(sha256sum "$good"); fi
 [ "${sum%% *}" = "$(cat "$dir/last-good.sha256" 2>/dev/null)" ] || { say "the kept grove $old is not the one that was recorded; not using it"; exit "$code"; }
 
+# The version that crashes still says whether the old one is too old to be safe (exit 3). One that
+# can't even answer that doesn't know, and going back is then the only way to run.
+"$bin" may-go-back-to "$old" >/dev/null 2>&1
+[ $? -ne 3 ] || { say "grove $old is older than the oldest version $bad allows; not going back"; exit "$code"; }
+
 # Recorded first, so the updater never brings the bad version back.
 echo "$bad" >"$dir/refused" || exit "$code"
 cp -p "$good" "$bin.guard" && mv -f "$bin.guard" "$bin" || { rm -f "$bin.guard"; exit "$code"; }

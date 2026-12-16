@@ -42,6 +42,20 @@ func RefusedVersion(dir string) string {
 	return strings.TrimPrefix(strings.TrimSpace(string(b)), "v")
 }
 
+// OldestSafe is the oldest grove a machine may go back to from this one. It is part of the release,
+// so it is covered by the release's build provenance, and no control plane can change it. Raise it
+// in the release that fixes a hole, to the first version without the hole; never lower it. The
+// first is the release after v0.1.107, whose jobs could not run at all.
+const OldestSafe = "0.1.108"
+
+// BelowOldestSafe says whether version is older than OldestSafe, or no version at all.
+func BelowOldestSafe(version string) bool { return belowFloor(version, OldestSafe) }
+
+func belowFloor(version, floor string) bool {
+	_, ok := parseVersion(version)
+	return !ok || NewerVersion(floor, version)
+}
+
 // ErrNothingToGoBackTo is GoBack's answer when dir keeps no older grove.
 var ErrNothingToGoBackTo = errors.New("no earlier grove that worked is kept here")
 
@@ -67,6 +81,9 @@ func GoBack(ctx context.Context, r Runner, dir, exe, version string) (string, er
 	}
 	if !NewerVersion(version, old) {
 		return "", ErrNothingToGoBackTo
+	}
+	if BelowOldestSafe(old) {
+		return "", fmt.Errorf("the kept grove %s is older than %s, the oldest this one allows; staying on %s", old, OldestSafe, version)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "refused"), []byte(strings.TrimPrefix(version, "v")+"\n"), 0o600); err != nil {
 		return "", err

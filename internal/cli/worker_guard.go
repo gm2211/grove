@@ -69,7 +69,9 @@ func runWorkerGuard(ctx context.Context, st *selfUpdateState, idle func() bool, 
 		return
 	}
 	dir := install.WorkerGuardDir(u.dir)
-	st.update(func(r *server.GroveReport) { r.Refused = install.RefusedVersion(dir) })
+	if v := install.RefusedVersion(dir); install.NewerVersion(v, Version) {
+		st.update(func(r *server.GroveReport) { r.Refused = v })
+	}
 	if mode, _ := updateMode(u.exe, true); mode != server.UpdateModeAuto {
 		return // Homebrew's, or not this user's to replace
 	}

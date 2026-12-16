@@ -85,7 +85,8 @@ type GroveReport struct {
 	// VMFirewall is whether the reporting worker Mac's VM firewall is loaded ("loaded" or
 	// "missing"; "" from a machine that is no worker Mac, or an older grove).
 	VMFirewall string `json:"vmFirewall,omitempty"`
-	// Refused is the version this machine went back from because no job ran on it, or "".
+	// Refused is the version this machine went back from because no job ran on it, until
+	// it runs a newer one; else "".
 	Refused string `json:"refused,omitempty"`
 }
 
