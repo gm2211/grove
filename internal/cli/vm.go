@@ -129,7 +129,11 @@ var vmDeleteCmd = &cobra.Command{
 			return err
 		}
 
-		if err := client.DeleteVM(cmd.Context(), args[0]); err != nil {
+		vm, err := client.GetVM(cmd.Context(), args[0])
+		if err != nil {
+			return err
+		}
+		if err := client.DeleteVM(cmd.Context(), args[0], vm.UID); err != nil {
 			return err
 		}
 
@@ -159,8 +163,13 @@ var vmExecCmd = &cobra.Command{
 			return err
 		}
 
+		vm, err := client.GetVM(cmd.Context(), vmName)
+		if err != nil {
+			return err
+		}
 		session, err := client.Exec(cmd.Context(), vmName, command, orchard.ExecOptions{
-			Wait: 30 * time.Second,
+			ExpectedUID: vm.UID,
+			Wait:        30 * time.Second,
 		})
 		if err != nil {
 			return err

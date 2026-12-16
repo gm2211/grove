@@ -20,7 +20,8 @@ preloaded in the VM image. Agent jobs cannot call hosted APIs from the guest.
 The guest policy is the exact Softnet block list `out @host`, `out 0.0.0.0/0`, with no allow
 rules, plus admission checks on the VM's host-integration settings. Linux containers also use
 `--network none` and `--pull never`. There is no internet, host, LAN, tailnet or control-plane
-access from a job. Orchard carries source, scripts, logs and artifacts from outside the guest.
+access from a job. Orchard carries source and scripts into the guest and reads status/exit codes back. Job stdout
+and stderr are discarded; logs and artifacts never leave through Grove.
 
 See [OFFLINE.md](OFFLINE.md) for rollout and verification. Offline tests and these requirements
 do not prove the state of a deployed worker. Sections marked **legacy** retain details for old
@@ -30,7 +31,7 @@ records and templates; they do not enable those execution paths on the current s
 
 | `JobRequest.Kind` | Nomad job | Clones `repo@ref`? | Uploads artifacts? | Notes |
 |---|---|:---:|:---:|---|
-| `build` | `grove-sealed-v1-build-<pool>` | yes | `./artifacts/**` | Offline script against a checkout. |
+| `build` | `grove-sealed-v1-build-<pool>` | yes | no | Offline script against a checkout. |
 | `agent` | `grove-sealed-v1-agent-<pool>` | yes | no | Offline agent/tool work; no hosted API access. |
 | `shell` | `grove-sealed-v1-shell-<pool>` | no | no | Offline command in a disposable VM. |
 
@@ -79,10 +80,10 @@ if len(req.Env) > 0 {
 }
 if len(req.Meta) > 0 {
     b, _ := json.Marshal(req.Meta)
-    meta["grove_meta_json"] = string(b) // round-tripped, not consumed by run.sh — caller's task ids etc.
+    meta["grove_meta_json"] = string(b) // request metadata; runtime Job.meta is withheld from readers
 }
-// artifact_prefix: server-assigned, e.g. the Job.ID, so build artifacts land at a predictable
-// path grove can later present as Artifact.URL.
+// artifact_prefix: legacy identifier retained for attempt bookkeeping and old-file retention.
+// It never enables artifact collection, listing or download.
 meta["artifact_prefix"] = jobID
 // build only: the image the main task runs in. Chosen here and nowhere else: the validated
 // req.Environment.Image, else the pool's runnerImage. Never copied from req.Meta (which rides in
@@ -236,7 +237,7 @@ would fail there anyway.
   up to the pending timeout (30 minutes).
 - **It fails loudly when no VM can come.** When no Mac can host the pool (none online, unpaused,
   matching its `workerSelector` and able to get its image), every one is paused, enrolment fails or
-  its VMs boot-loop, the job fails after 3 minutes with `failureReason` saying which.
+  its VMs boot-loop, the job fails after 3 minutes. Free-form failure diagnostics are withheld.
 - **No isolation downgrade.** Production placement, fallback and redispatch reject shared or
   unknown pools. Old shared jobs cannot be retried onto a shared template, including a Nomad
   replacement after loss. Any supported move must preserve the OS, isolation and job capabilities.
@@ -282,32 +283,30 @@ Real per-dispatch sizing would need either per-size parameterized jobs (`grove-s
 `-large`, ...) or a Nomad feature that doesn't exist yet; either is future work, not something a
 `Resources` field can paper over today.
 
-## Logs and the "no allocation yet" race
+## Job results and output quarantine
 
-`GET /api/v1/jobs/{id}/logs` (and its NDJSON mode) has to cope with the gap between "job
-submitted" and "Nomad actually placed an allocation" — `dispatch.Service.Get`/`List` show the job
-as `pending` the whole time, but there is nothing to stream logs from yet. `Service.Logs`/
-`LogLines` treat that gap differently depending on `follow`:
+All jobs are treated as untrusted. Logs, artifact bytes and artifact names are disabled for
+every kind, pool and caller, including operators and historical jobs. No request field,
+environment variable or configuration flag can enable them.
 
-- **`follow=false`** (a one-shot `grove logs <id>`) does a single check; if there's still no
-  allocation it returns `dispatch.ErrNoAllocationYet` immediately, which the HTTP handler turns
-  into **`200` with an empty body and an `X-Grove-Job-Status: pending` header** — not a `502`, since
-  "no output yet" is a legitimate state for a pending job. `apiclient.Client.JobLogs` retries this
-  a handful of times with a short backoff before giving up and handing the (still-empty) response
-  back to the caller, so `grove logs <id>` run moments after `grove dispatch` usually just works
-  rather than requiring the caller to poll by hand.
-- **`follow=true`** (`grove dispatch --follow` / `grove logs --follow`) instead *waits*: it polls
-  Nomad roughly once a second until an allocation appears, the job reaches a terminal status, or a
-  deadline passes, then streams normally. The HTTP handler bounds that wait with a context
-  deadline — `?wait=<duration>` on the request (`time.ParseDuration` syntax, e.g. `?wait=2m`),
-  defaulting to 10 minutes — so a job that Nomad can't place at all (no capacity, no matching pool)
-  doesn't hold the connection open forever; if the deadline elapses without an allocation, the
-  handler falls back to the same `200`/empty/`pending` response as the non-follow case.
+`grove dispatch --follow` waits for terminal status and returns the job's exit code without
+streaming output. Use `grove jobs get <id>` to inspect status later. `grove logs` reports that
+output is disabled. MCP exposes status and completion results, with no logs tool or log tail.
+The UI displays the policy instead of subscribing to logs or offering artifact links.
 
-This is the fix for a real bug: `grove dispatch --follow` used to 502 immediately with `job <id>
-has no allocation yet` the moment the job was still `pending`, which is the common case for the
-first second or two after submission (and much longer on a macOS pool waiting on a Tart VM to
-boot) — every `--follow` invocation would race the scheduler and usually lose.
+Authenticated requests to `/api/v1/jobs/{id}/logs` and
+`/api/v1/jobs/{id}/artifacts/{path}` receive 403 before any backing store is consulted. SSE,
+NDJSON, follow flags and offsets do not change this. Clients must poll `/jobs/{id}` for status.
+
+The source boundary is closed too: sealed Linux containers use Docker's `none` logging driver;
+sealed macOS jobs redirect stdout/stderr to `/dev/null`. Runners never fetch logs or artifacts.
+Legacy shared task launchers also redirect output, and dispatch refuses output collection and
+reads. No current submission can select those legacy shared templates.
+
+Status, exit codes, timestamps and typed placement/attempt outcomes remain available. Free-form
+runtime metadata, failure/pending messages and attempt, eviction and fallback reasons are
+withheld from job readers, including old records. Diagnostic errors cannot serve as an alternate
+output path. This policy does not remove timing or exit-status channels.
 
 ## Private repositories
 
@@ -420,6 +419,9 @@ plane; see “Sealed pools” below. No production job executes through these sh
      `T="${timeout_seconds:-3600}"`,
    - exits with `script.sh`'s exit code, which becomes the Nomad task's (and therefore the
      allocation's, and therefore `Job.ExitCode`'s) exit status.
+All source/main/cleanup task launchers discard stdout/stderr before invoking these scripts;
+local source diagnostics are not exported to Nomad or Grove readers.
+
 4. On the `macos` pool only, a root `cleanup` poststop task runs once `main` has ended (see the
    next section). It always exits 0; the job's exit code is still `main`'s.
 
@@ -498,15 +500,11 @@ unchanged; what differs is where each step happens:
   --pull never`, the preloaded pool runner image, `--cpus`/`--memory` from the pool's job sizing) in one of the pool's sealed VMs, through
   Orchard exec; the container checks out `ref` in `/workspace` (exit 1 if it can't), then runs
   `script.sh` there under `timeout $T`;
-- its stdout and stderr stream into the task's own (`docker logs --follow --timestamps`, resumed
-  without repeats if the stream drops), so `GET /jobs/{id}/logs` reads the same;
+- Docker uses `--log-driver none`; Grove never attaches to or fetches the job's stdout/stderr;
 - the task exits with the container's exit code; 124 on a timeout; 125 when the VM stopped
   answering for a minute, which `internal/dispatch` reports as `lost` for a sealed pool (a script's
   own 125 is reported as 1);
-- (build) `./artifacts/**` are copied out by the control plane and stored under
-  `<artifact_prefix>/` in its artifact store, a directory on its own disk (`artifacts.dir` in
-  `config.yaml`, default `~/.local/state/grove/artifacts`; files 0600, written by atomic rename).
-  Only regular files are taken, at paths that stay inside `artifacts/`; at most 2 GiB per job.
+- no artifacts are collected, regardless of kind, artifact prefix or uploader configuration.
 
 Both Linux and macOS VMs have exactly one slot and are deleted after the attempt, including
 failure and cancellation. A VM marked as previously used is discarded instead of reused.
@@ -519,9 +517,8 @@ processes, through `sudo` over the same Orchard exec:
   `ref` there), `grove/` (`run.sh`, `script.sh`, `env.sh`) and `tmp/` (the job's `TMPDIR`);
 - a detached root launcher starts `run.sh` as `_grovejob` in its own process group, with an
   empty environment plus `HOME`, `USER`, `LOGNAME`, `TMPDIR`, the image's `PATH` and the caller's
-  `env.sh`; the job's stdout, stderr and exit code go to a root-only directory
+  `env.sh`; stdout and stderr go to `/dev/null`. The exit code goes to a root-only directory
   `/private/var/grove-sandbox/<alloc>` that the job can't write;
-- logs are followed with `tail -c +<offset> -f`, resumed at the exact byte if the stream drops;
 - the job's timeout is kept by `run.sh` itself, on macOS and Linux alike (no `timeout(1)`: macOS
   has none, and uutils' — Ubuntu 26.04's default — exits 124 or dies leaving the job running when
   it is TERMed): the script runs in its own process group, which gets TERM at the limit and KILL
@@ -529,7 +526,7 @@ processes, through `sudo` over the same Orchard exec:
   the timeout (plus a minute) it sends TERM to the job's process group, then KILL to it and to every
   process of the job user. A cancel TERMs the job once and reports the job's own exit status, as
   `docker stop` would;
-- `./artifacts` is read back as a tar, as the job user;
+- `./artifacts` is never read back; files disappear with the disposable VM;
 - the job's CPU/memory sizing and runner image don't apply: the job has the whole VM. Once it's
   over, grove deletes the run directory and then the VM itself, which the fleet reconciler
   recreates from the image, so no job ever runs in a VM another job has used.
@@ -550,7 +547,7 @@ posted something.
 
 A job lost on 2 different Macs, after its script started, is a poison pill: it most likely takes
 the machines down itself. grove stops running it, and it ends `failed` with `quarantined: true`
-and a `failureReason` that names the Macs. A VM lost before the job's script started says nothing
+with typed attempt placement identifying where it ran. A VM lost before the job's script started says nothing
 about the job, so it doesn't count.
 
 The driver writes each job's runs to `<state>/grove/attempts/<job id>.json` on the control
@@ -569,11 +566,11 @@ with `grove worker snooze --now`, the driver stops the job in that Mac's VM and 
 another machine's, recording the first attempt as `evicted`. It is not a loss, so it never counts
 toward quarantine, the 3 runs or the health rules above.
 
-A job that cannot start because of a snooze is queued, not failed. Its `pendingReason` says so
-and `queuedUntil` is when the snoozed worker is due back. The queue belongs to the pool: any other
+A job that cannot start because of a snooze stays `pending`; `queuedUntil` is when the snoozed
+worker is due back. Free-form pending reasons are withheld. The queue belongs to the pool: any other
 matching worker takes the job as soon as it is free, and the 30 minute pending timeout counts
 from `queuedUntil`. A shared-pool job moved off a snoozed worker by `--now` lists the moves in
-`evictions` (`worker`, `at`, `reason`).
+`evictions` (`worker`, `at`); free-form reasons are withheld.
 
 ### When a shared pool's VM or Mac goes away: reruns and poison pills
 
@@ -612,11 +609,12 @@ every Mac that is up and can get the image").
 
 ### Artifact retention
 
-Artifacts are kept briefly, so the artifact store never grows without bound: `grove serve` deletes a
+No new job artifacts are collected or exposed. Historical files remain inaccessible through
+Grove and are deleted by the existing retention policy: `grove serve` deletes a
 job's `<artifact_prefix>/` **15 minutes** after the job succeeded and **1 hour** after any other end
 (failed, canceled, lost), counting from the later of the job's finish and its last upload. Files
 under `jobs/` that belong to no job grove knows about expire 1 hour after their last write. Once
-deleted, the job's `artifacts` list is empty and `artifactsExpiredAt` says when. Both durations
+deleted, `artifactsExpiredAt` says when. The job's `artifacts` list is withheld even before deletion. Both durations
 are set in `config.yaml`:
 
 ```yaml
@@ -632,7 +630,7 @@ when artifacts lived in MinIO; they still load, are ignored (`grove serve` logs 
 re-running `grove install --role control-plane` removes them.
 
 The sweep runs with the job reconciler (every 30 seconds), so a deletion can land up to that much
-after its deadline. Download what you need to keep.
+after its deadline. Retention settings do not re-enable collection or downloads.
 
 ### Portable timeout: macOS raw_exec hosts have no GNU `timeout(1)`
 
@@ -689,7 +687,7 @@ extracts the real, HCL-unescaped `run.sh` body via `jobspec2` and runs it direct
 `/bin/bash`, so it exercises whichever of the two `run_with_timeout` paths matches the machine
 running `go test` (the fast path if that machine happens to have `timeout` on `PATH`, the fallback
 otherwise).
-4. `internal/dispatch` polls (or streams via `Logs`) the allocation the same way regardless of
+4. `internal/dispatch` polls the allocation status the same way regardless of
    pool — the pool-specific driver difference (`raw_exec` on macOS, `docker` on linux) is fully
    contained inside the job template and invisible to callers.
 

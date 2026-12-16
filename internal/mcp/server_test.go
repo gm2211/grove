@@ -339,8 +339,8 @@ func TestRunToolWaitsForTerminalStatus(t *testing.T) {
 	if res.Node != "mac-1" {
 		t.Errorf("Node = %q, want mac-1", res.Node)
 	}
-	if !strings.Contains(res.LogTail, "OK") {
-		t.Errorf("LogTail = %q, want it to contain OK", res.LogTail)
+	if res.LogTail != "" {
+		t.Errorf("LogTail = %q, want no output", res.LogTail)
 	}
 	if res.TimedOutWaiting {
 		t.Error("TimedOutWaiting = true, want false (job reached success before timeout)")
@@ -427,40 +427,14 @@ func TestJobStatusToolNotFound(t *testing.T) {
 	}
 }
 
-func TestJobLogsToolTailsOutput(t *testing.T) {
-	fake := newFakeGroveAPI()
-	var lines []string
-	for i := 1; i <= 500; i++ {
-		lines = append(lines, fmt.Sprintf("line-%d", i))
-	}
-	fake.logsByJobID["job-5"] = strings.Join(lines, "\n")
-	h := newTestHandlers(t, fake)
-
-	_, res, err := h.jobLogs(t.Context(), nil, jobLogsArgs{JobID: "job-5", TailLines: 3})
-	if err != nil {
-		t.Fatalf("jobLogs: %v", err)
-	}
-	want := "line-498\nline-499\nline-500"
-	if res.LogTail != want {
-		t.Errorf("LogTail = %q, want %q", res.LogTail, want)
-	}
-}
-
-func TestJobLogsToolDefaultsTailLines(t *testing.T) {
-	fake := newFakeGroveAPI()
-	var lines []string
-	for i := 1; i <= 500; i++ {
-		lines = append(lines, fmt.Sprintf("line-%d", i))
-	}
-	fake.logsByJobID["job-5"] = strings.Join(lines, "\n")
-	h := newTestHandlers(t, fake)
-
-	_, res, err := h.jobLogs(t.Context(), nil, jobLogsArgs{JobID: "job-5"})
-	if err != nil {
-		t.Fatalf("jobLogs: %v", err)
-	}
-	if got := strings.Count(res.LogTail, "\n") + 1; got != 200 {
-		t.Errorf("got %d lines, want default of 200", got)
+func TestJobLogsToolRefusesLegacyOutput(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; w.Write([]byte("synthetic-output")) }))
+	defer srv.Close()
+	h := &handlers{client: apiclient.New(srv.URL, "")}
+	_, res, err := h.jobLogs(t.Context(), nil, jobLogsArgs{JobID: "job"})
+	if err == nil || res != nil || calls != 0 {
+		t.Fatal("disabled logs tool requested or returned output")
 	}
 }
 
@@ -705,7 +679,7 @@ func TestFleetSummaryCountsSnoozedWorkers(t *testing.T) {
 	}
 }
 
-func TestRunResultCarriesPendingReasonAndProgress(t *testing.T) {
+func TestRunResultOmitsPendingReasonAndProgressOutput(t *testing.T) {
 	fake := newFakeGroveAPI()
 	h := newTestHandlers(t, fake)
 	until := time.Now().Add(time.Hour)
@@ -720,14 +694,14 @@ func TestRunResultCarriesPendingReasonAndProgress(t *testing.T) {
 	j.PendingReason = "queued: workers for pool macos snoozed (g-mac.local snoozed until 15:04)"
 	j.QueuedUntil = &until
 	fake.mu.Unlock()
-	_, out, err := h.awaitJob(t.Context(), nil, res.JobID, 10, time.Millisecond)
+	_, out, err := h.awaitJob(t.Context(), nil, res.JobID, time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !out.TimedOutWaiting || !strings.Contains(out.PendingReason, "snoozed") || out.QueuedUntil == "" {
+	if !out.TimedOutWaiting || out.PendingReason != "" || out.QueuedUntil == "" {
 		t.Errorf("result = %+v", out)
 	}
-	if msg := progressMessage("j", &dispatch.Job{Status: dispatch.StatusPending, PendingReason: "queued: x"}); msg != "job j: pending (queued: x)" {
+	if msg := progressMessage("j", &dispatch.Job{Status: dispatch.StatusPending, PendingReason: "queued: x"}); msg != "job j: pending" {
 		t.Errorf("progress = %q", msg)
 	}
 }

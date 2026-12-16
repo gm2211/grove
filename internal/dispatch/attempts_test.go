@@ -62,7 +62,7 @@ func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	}
 
 	allocs("running", nil)
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	time.Sleep(2 * time.Millisecond) // past the status cache
 	exit := 125
 	allocs("complete", &exit)
-	got, err = svc.Get(context.Background(), job.ID)
+	got, err = getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	if _, ok, _ := ReadAttempts(dir, job.ID); ok {
 		t.Fatal("the attempt record outlived its grace period")
 	}
-	again, _ := svc.Get(context.Background(), job.ID)
+	again, _ := getInternalJob(t, svc, job.ID)
 	if len(again.Attempts) != 2 || !again.Quarantined || again.Status != StatusFailed {
 		t.Fatalf("after the record was removed: %+v", again)
 	}

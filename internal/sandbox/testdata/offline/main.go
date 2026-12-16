@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -13,6 +14,32 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "deny" {
+		conn, err := net.DialTimeout("tcp", os.Args[2], 2*time.Second)
+		if conn != nil {
+			conn.Close()
+		}
+		if !isUnreachable(err) {
+			panic("expected a routing failure for the Mac's test listener")
+		}
+		fmt.Println("unreachable")
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "observe" {
+		conn, err := net.DialTimeout("tcp4", os.Args[2], 2*time.Second)
+		if err != nil {
+			panic(err)
+		}
+		defer conn.Close()
+		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if _, err := io.Copy(os.Stdout, io.LimitReader(conn, 256)); err != nil {
+			panic(err)
+		}
+		return
+	}
+	if len(os.Args) < 3 {
+		panic("missing fixture identity")
+	}
 	links, err := net.Interfaces()
 	if err != nil {
 		panic(err)
@@ -32,7 +59,8 @@ func main() {
 	if err != nil || !strings.Contains(string(status), "NoNewPrivs:\t1\n") || !strings.Contains(string(status), "CapEff:\t0000000000000000\n") {
 		panic("unexpected privilege state")
 	}
-	for _, ip := range []string{"192.0.2.10", "192.168.64.1", "172.17.0.2", "100.64.0.1", "fd7a:115c:a1e0::1", "2001:db8::1"} {
+	targets := []string{"192.0.2.10", "192.168.64.1", "172.17.0.2", "100.64.0.1", "fd7a:115c:a1e0::1", "2001:db8::1"}
+	for _, ip := range append(targets, os.Args[3:]...) {
 		c, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP(ip), Port: 9})
 		if c != nil {
 			c.Close()
@@ -42,7 +70,7 @@ func main() {
 		}
 	}
 	// Both concurrent jobs must be able to bind the same address independently.
-	l, err := net.Listen("tcp4", "127.0.0.1:39704")
+	l, err := net.Listen("tcp4", os.Args[1])
 	if err != nil {
 		panic(err)
 	}
@@ -51,8 +79,18 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println("offline", ns)
-	time.Sleep(60 * time.Second)
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		panic(err)
+	}
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			panic(err)
+		}
+		fmt.Fprint(conn, os.Args[2], " ", strings.TrimSpace(string(boot)), " ", ns)
+		conn.Close()
+	}
 }
 
 func isUnreachable(err error) bool {

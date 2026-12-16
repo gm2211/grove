@@ -7,8 +7,8 @@ An explicit shared pool is legacy fleet configuration, not permission to run job
 Missing/unsupported pools fail closed; there is no shared fallback or retry path.
 
 Each Linux or macOS VM has one slot, runs one job attempt and is deleted. Guests cannot reach
-the internet, their host, LAN, tailnet or control-plane services. Source, scripts, logs and
-artifacts travel through Orchard from outside. Linux containers use `--network none` and
+the internet, their host, LAN, tailnet or control-plane services. Source and scripts enter through Orchard; only status and exit codes return. Job logs and
+artifacts are disabled, including for historical jobs. Linux containers use `--network none` and
 `--pull never`; preload the runner image, tools and dependencies in the VM image.
 
 Broker credentials, named job secrets, GPU requests, custom job environments/toolchains and
@@ -240,7 +240,7 @@ also closes the ways a job user could use it (`macosLockdownScript`, `internal/f
   root still su's) and `/etc/pam.d/login`. `sudo`, which Orchard and grove use as admin, has its
   own PAM file and is untouched.
 - **SSH**: the job users' pf anchor (`com.apple/grove-jobs`) refuses their TCP connections to port
-  22 anywhere, the VM itself included. A sealed guest gets an anchor with just that rule.
+  22 anywhere, the VM itself included. Sealed guests also block job TCP and UDP on loopback and all outbound traffic off the VM.
 - **Privilege prompts**: the `system.privilege.admin` authorization right (`osascript ... with
   administrator privileges`, `AuthorizationExecuteWithPrivileges`) is set to `deny`.
 
@@ -450,15 +450,12 @@ Jobs do not fail because of a snooze, and the queue belongs to the pool, never t
   first; a snoozed worker holds nothing.
 - A job waits for the snooze to end only when no other worker could ever run it (a macOS job,
   and the snoozed Mac is the only Mac). It is accepted and stays `pending` with
-  `pendingReason: "queued: workers for pool macos snoozed (<host> snoozed until HH:MM)"` and a
-  `queuedUntil` time; it is never refused at submit.
-- If other workers exist but are busy, the job is not tied to the snoozed one. Its reason reads
-  `waiting for a free macos worker (<host> snoozed until HH:MM)`, and its 30 minute pending
+  a `queuedUntil` time; free-form pending reasons are withheld. The job is never refused at submit.
+- If other workers exist but are busy, the job is not tied to the snoozed one. Its 30 minute pending
   timeout counts from the end of the latest snooze among the pool's workers, so a snooze can
   never get a queued job marked lost.
-- Sealed pools behave alike: a job waiting for a VM while every machine is snoozed logs
-  `pool X: all machines snoozed until HH:MM; waiting`, and its no-VM timeout starts when the
-  snooze ends.
+- Sealed pools behave alike: a job waiting for a VM while every machine is snoozed stays pending,
+  and its no-VM timeout starts when the snooze ends.
 
 By default running jobs finish first (the nodes drain). With `--now`: build and shell jobs on the
 worker (the ones `retryLost` allows, true by default for them) are redispatched to the same pool,
@@ -525,7 +522,7 @@ HTTP: `POST /api/v1/emergency/cutoff` with `{"confirm": "CUT OFF"}`. In one go, 
 2. drops every join request, approved or not, and every keychain password waiting for a broker;
 3. revokes every node's credentials: each worker's broker and client credentials, every client
    Mac's `grove setup` credential, and older credentials named after a worker. Requests they hold
-   open (a log stream, a broker poll) are ended there and then. A node that tries again gets a 401
+   open (a status request, a broker poll) are ended there and then. A node that tries again gets a 401
    that says it was cut off and how to come back;
 4. cancels every pending and running job, so no broker is ever handed a job's tokens again;
 5. revokes every VM's Nomad token and drains every VM's Nomad node (not the control plane's own);
@@ -791,8 +788,7 @@ A server with no operator token, device store or Tailscale auth configured answe
 
 The listener (and the local socket) drops a connection that hasn't sent its request headers
 within 30 seconds and closes keep-alive connections idle for 2 minutes. There is deliberately no
-overall read or write deadline: following a job's logs is one response that stays open as long
-as the job runs. Request bodies are capped per route instead: 1 MiB for `POST /jobs` (far above
+overall read or write deadline. Job log streaming is disabled; clients poll job status. Request bodies are capped per route instead: 1 MiB for `POST /jobs` (far above
 the 16 KiB Nomad allows a dispatch payload, so a real job never meets it), 64 KiB for
 `PUT /jobs/{id}/credentials`, 16 KiB or less for everything else (4 KiB for a join request). A
 larger body gets a 400.
@@ -984,7 +980,7 @@ grove access list                       # shows the new device id and its scopes
 grove access revoke DEVICE_ID           # when it's no longer needed
 ```
 
-Scopes: `read` (fleet, and the jobs this credential submitted — status, logs, artifacts),
+Scopes: `read` (fleet and status for the jobs this credential submitted),
 `dispatch` (build + agent jobs), `dispatch:build`, `dispatch:agent`, `dispatch:shell` (raw `shell`
 jobs; never implied by `dispatch`), `worker:snooze:<worker>` (snooze and wake that one worker and
 nothing else; see "Snoozing your own Mac"), `emergency:cutoff` (pull the kill switch and read its
@@ -1150,10 +1146,9 @@ worker VM installs it natively, once, and every job with the same spec reuses it
   and roll the image as above. The `_grovetool` user, cache directory and installer come from the
   fleet startup script, so they appear on any VM created or restarted by a new grove, with no new
   image; the installer needs the image's mise, and a job whose environment names a toolchain on an
-  older image fails with exit 70 and "mise: not found" in its log.
-- **Debugging.** The installer's output (mise, rustup) is in the job's log, since `run.sh` replays
-  the source step's. On the VM: `ls -la /private/var/grove-toolchains`, and a failed entry is
-  deleted, so rerun the job.
+  older image fails with exit 70.
+- **Diagnostics.** Job and installer output is withheld. Current offline submissions reject
+  custom toolchains; required tools must be present in the VM image.
 
 ## Letting jobs clone private repos (and turning it back off)
 
@@ -1240,13 +1235,14 @@ sandbox-host client. This namespace cannot reuse a stale shared template. The ru
 3. Transfers the bundle through Orchard. Linux uses the preloaded runner image with Docker
    `--network none --pull never`; macOS runs as the unprivileged job user. All dependencies must
    already be available offline.
-4. Streams logs and collects exit status and supported artifacts through Orchard.
+4. Reads status and exit code through Orchard. Stdout/stderr are discarded at source and
+   artifacts are never collected.
 5. Deletes the VM after the attempt. A previously claimed or abandoned VM is discarded; the
    fleet reconciler recreates capacity from the image.
 
 Timeout, cancellation and lost-VM reporting still apply. Retries recheck the policy and never
 select a shared pool or shared template. A job cannot call an orchestrator, hosted AI API or
-package registry while it runs. The only supported result paths are logs, status and artifacts.
+package registry while it runs. The only supported results are status, exit code and typed lifecycle metadata.
 
 Use [OFFLINE.md](OFFLINE.md) for the staged upgrade and worker verification procedure. Configuration
 and synthetic tests do not by themselves prove the host's installed Softnet behavior.
@@ -1402,8 +1398,10 @@ is deleted after the attempt:
 | Nomad server | `~/Library/Logs/grove/nomad.log` | `journalctl --user -u grove-nomad` |
 | grove server | `~/Library/Logs/grove/server.log` | `journalctl --user -u grove-server` |
 
-Job logs themselves (build/agent/shell) come from Nomad — `grove dispatch`'s status/logs
-subcommands, or `GET /api/v1/jobs/{id}/logs?follow=1`.
+The locations above contain infrastructure diagnostics, not job output. Job stdout/stderr and
+artifacts are disabled for build, agent and shell jobs. `grove dispatch --follow` waits for status
+only; `grove jobs get <id>` reads status later. Log/artifact API routes return 403 for historical
+and new jobs, and `grove logs` reports the policy refusal.
 
 ## Upgrading
 
@@ -1444,25 +1442,21 @@ subcommands, or `GET /api/v1/jobs/{id}/logs?follow=1`.
   `launchctl print system/com.grove.<name>` shows (KeepAlive starts it again); Linux —
   `systemctl --user restart grove-<name>`.
 
-## Artifacts
+## Historical artifact retention
 
-Build artifacts live in a plain directory on the control plane: `artifacts.dir` in `config.yaml`,
-`~/.local/state/grove/artifacts` unless you changed it, laid out as `jobs/<job id>/<path>`
-(directories 0700, files 0600). Nothing else serves or holds them: `grove serve` lists them,
-streams them through `GET /api/v1/jobs/{id}/artifacts/{path}` and deletes them once their
-retention runs out (docs/JOBS.md "Artifact retention"); `grove sandbox run` writes the ones it
-copies out of sealed VMs. Only sealed pools' builds produce artifacts today.
+No new artifacts are copied from jobs, enumerated, listed in job responses or downloaded.
+This applies to every caller, including operators, and cannot be changed through job fields,
+environment variables or configuration.
 
-- **Disk use**: at most 2 GiB per job, gone 15 min / 1 h after the job ends. `du -sh
-  ~/.local/state/grove/artifacts` shows what's there now.
-- **Moving it**: stop `grove serve`, move the directory, `grove config set artifacts.dir <new>`,
-  start `grove serve` again. Jobs running at that moment lose their artifacts.
-- **Upgrading from MinIO**: re-run `grove install --role control-plane`. It stops and removes the
-  old `com.grove.minio` / `grove-minio` service and drops the S3 keys from `config.yaml`. Then
-  delete what MinIO left behind yourself: `rm -rf ~/.config/grove/minio` (its data, root
-  credential and policy file), plus `~/.local/bin/minio` and `~/.local/bin/grove-mc` on Linux, or
-  `brew uninstall minio/stable/minio && brew untap minio/stable` on macOS. Artifacts stored in
-  MinIO are not migrated; they were due to expire within the hour anyway.
+Files left by older releases may remain in `artifacts.dir` (default
+`~/.local/state/grove/artifacts`) under `jobs/<job id>/<path>`, with directories 0700 and files
+0600. They remain inaccessible through Grove while retention removes them: by default 15
+minutes after success and 1 hour after other terminal outcomes, measured from the later of
+finish or last upload. Unowned files expire after an hour. See [JOBS.md](JOBS.md#artifact-retention)
+for retention settings. Enabling quarantine does not immediately delete historical files.
+
+`artifacts.dir` and retention settings manage this legacy data only; they cannot re-enable
+collection or serving. Old MinIO data is not migrated by the installer.
 
 ## Re-checking health
 

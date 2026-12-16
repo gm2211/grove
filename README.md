@@ -24,7 +24,7 @@ have been upgraded or physically verified.
 
 ## The live map
 
-![grove's live map: the queue of waiting jobs on the left, then worker Macs, their Tart VMs, jobs associated with each VM, and the selected job's lifecycle and live log](docs/screenshots/map.png)
+![grove's live map: the queue of waiting jobs on the left, then worker Macs, their Tart VMs, jobs associated with each VM, and the selected job's lifecycle](docs/screenshots/map.png)
 
 Walk left to right the way a job does: it waits in its pool's queue until the control-plane sandbox runner finds an eligible
 VM on a worker Mac. The job then runs alone in that disposable VM. Select a queued job to see
@@ -34,7 +34,7 @@ worker can be paused, snoozed or woken, a VM recycled, a job followed or cancell
 <details>
 <summary>Walkthrough (approve a Mac, walk the fleet, follow a job)</summary>
 
-![A walkthrough of the grove UI: approving two Macs, walking from a worker to its VMs and jobs, the queue, the table view, the jobs list and a job's live log](docs/screenshots/walkthrough.gif)
+![A walkthrough of the grove UI: approving two Macs, walking from a worker to its VMs and jobs, the queue, the table view, the jobs list and a job's lifecycle](docs/screenshots/walkthrough.gif)
 
 </details>
 
@@ -64,14 +64,14 @@ grove join approve <CODE>
 # from anywhere on the tailnet: create the worker VMs from fleet.yaml
 grove fleet apply
 
-# run a one-off shell command on the macos pool, streaming logs live
-grove dispatch --pool macos --kind shell --follow -- 'echo hi'
+# run a one-off shell command and wait for its status/exit code
+grove dispatch --pool macos --kind shell --follow -- 'test -d /tmp'
 
 # run a build on the linux pool against a real repo/ref
 grove dispatch --pool linux --kind build --repo https://github.com/you/app --ref main -- 'make test'
 
 # watch, list, and check on jobs after the fact
-grove logs <id> --follow
+grove jobs get <id>
 grove jobs ls
 grove fleet status
 
@@ -95,8 +95,8 @@ claude mcp add grove -- grove mcp
 ```
 
 `grove mcp` exposes the fleet over MCP (stdio) — `grove_fleet`, `grove_run`, `grove_job_status`,
-`grove_job_logs`, `grove_job_cancel`, `grove_recycle_vm`, `grove_pause_worker` — so an agent can
-dispatch and follow its own jobs without shelling out to the CLI. Example prompt:
+`grove_job_cancel`, `grove_recycle_vm`, `grove_pause_worker` — so an agent can
+dispatch and wait for its own jobs without shelling out to the CLI. No log tool or log tail is exposed. Example prompt:
 
 > Run this repo's test suite on the `linux` pool and tell me if it passes.
 
@@ -105,8 +105,7 @@ See [docs/MCP.md](docs/MCP.md) for Codex / Claude Desktop registration and the f
 ## Use from an agent orchestrator
 
 An orchestrator's `grove` executor drives grove over the same HTTP API as everything else: `POST
-/jobs` to submit a work unit, `GET /jobs/{id}` to poll, NDJSON log streaming with offset-based
-resume, and an `idempotencyKey` convention (`<orchestrator>:<taskId>:<runId>`) that makes retries
+/jobs` to submit a work unit, `GET /jobs/{id}` to poll status and exit code, and an `idempotencyKey` convention (`<orchestrator>:<taskId>:<runId>`) that makes retries
 safe. See [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) for the full work unit → JobRequest mapping
 and status vocabulary.
 
@@ -124,8 +123,8 @@ can run on Linux or a Mac; the diagram separates roles for clarity.
 The diagram retains the legacy shared-pool topology: guest Nomad clients and job-to-broker
 arrows do **not** describe current submissions. Current guests run neither Nomad nor Tailscale;
 Orchard carries control-plane-initiated transfers. The sandbox runner uses
-`grove-sealed-v1-<kind>-<pool>` Nomad templates, separate from legacy shared templates. Artifacts
-are kept on the control-plane host. See [OFFLINE.md](docs/OFFLINE.md) for the current rollout.
+`grove-sealed-v1-<kind>-<pool>` Nomad templates, separate from legacy shared templates. Job logs and artifacts are disabled;
+old artifact files remain subject to retention on the control-plane host. See [OFFLINE.md](docs/OFFLINE.md) for the current rollout.
 
 See [docs/FLOW.md](docs/FLOW.md) for historical flow diagrams; [docs/OFFLINE.md](docs/OFFLINE.md)
 defines the current offline execution and migration requirements.
@@ -135,7 +134,7 @@ Three separate systems, deliberate seams:
 | Layer | Owns | Never knows about |
 |---|---|---|
 | **Orchard** (our fork) | VM lifecycle: create, place, restart, TTL, delete | jobs, Nomad |
-| **Nomad** | sandbox-runner scheduling on the control plane, queueing and logs | VMs, Tart, Orchard |
+| **Nomad** | sandbox-runner scheduling on the control plane, queueing and status | VMs, Tart, Orchard |
 | **grove** | desired fleet state, job submission API, UI, install | — it's the only layer that sees both |
 
 Full design, fleet spec, job model, and HTTP API reference: [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -149,8 +148,8 @@ calling a hosted AI API or pushing to GitHub from the guest is unavailable.
 Repository sourcing happens on the control plane, only for canonical
 `https://github.com/<owner>/<repo>[.git]` URLs. The fetch uses a validated public destination
 pinned for the connection and refuses redirects. An authorized private-repository clone token
-stays on the control plane and is removed before the bundle enters the guest. Logs, exit status
-and artifacts return through Orchard. Legacy broker and named-secret documentation describes
+stays on the control plane and is removed before the bundle enters the guest. Only status and exit codes return through Orchard. Job stdout/stderr are discarded, and no
+artifacts are collected or served, including from historical jobs. Legacy broker and named-secret documentation describes
 older deployments, not an escape hatch from this policy.
 
 ## What's proved, and how
@@ -223,11 +222,11 @@ assumptions: [spec/README.md](spec/README.md).
   shutdown hooks, plus a background reconcile loop in `grove serve`
   (`--fleet-reconcile-interval`, `--no-fleet-reconcile`)
 - parameterized Nomad jobs for `build` / `agent` / `shell`, dispatched and tracked end to end,
-  with resumable NDJSON log streaming and stuck/orphaned-job detection (`lost` status)
+  with status/exit-code reporting and stuck/orphaned-job detection (`lost` status)
 - offline admission for every job kind, disposable one-job VMs and separate sealed Nomad templates;
   broker job entries and credential updates are disabled on the strict server
 - HTTP API (`/api/v1/...`) + embedded control-plane UI (a live map of workers, VMs, jobs and the
-  queue; job list; job detail with live logs; dispatch form; settings)
+  queue; job list; job detail with status and output-quarantine information; dispatch form; settings)
 - MCP server for orchestrators (Claude Code, Codex, your own agent runner) to dispatch and follow
   jobs over stdio
 - `grove install` role bootstrap (`worker` / `control-plane` / `client`) and `grove doctor`
@@ -264,7 +263,7 @@ grove installs everything else itself (Tart, Nomad, Orchard).
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Full design: layering, fleet spec, job model, HTTP API |
 | [docs/FLOW.md](docs/FLOW.md) | Mermaid diagrams: layering, one job end to end, the recycling loop |
 | [docs/INSTALL.md](docs/INSTALL.md) | Role-by-role install walkthrough and failure modes |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Day-2 ops: recycling, image rollouts, pausing a Mac, logs, upgrading |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Day-2 ops: recycling, image rollouts, pausing a Mac, infrastructure logs, upgrading |
 | [docs/JOBS.md](docs/JOBS.md) | The `JobRequest` ↔ Nomad job contract |
 | [docs/MCP.md](docs/MCP.md) | The MCP server: tools, resources, client registration |
 | [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) | The agent-orchestrator executor contract |

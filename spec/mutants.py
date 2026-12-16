@@ -195,6 +195,38 @@ MUTANTS = [
         "test": "TestSpec_OfflineFirewall",
         "pkg": "./internal/sandbox",
     },
+    {
+        "name": "S30 runner fails to bind the authorized UID on exec",
+        "file": "internal/sandbox/runner.go",
+        "old": "ExpectedUID: j.uid, Stdin: stdin",
+        "new": "Stdin: stdin",
+        "test": "TestUIDReplacementBetweenCheckAndAction",
+        "pkg": "./internal/sandbox",
+    },
+    {
+        "name": "S30 cleanup drops the original VM UID",
+        "file": "internal/sandbox/macos.go",
+        "old": "DeleteVM(ctx, j.vm, j.uid)",
+        "new": 'DeleteVM(ctx, j.vm, "")',
+        "test": "TestUIDReplacementBetweenCheckAndAction",
+        "pkg": "./internal/sandbox",
+    },
+    {
+        "name": "S31 historical artifact metadata escapes the read boundary",
+        "file": "internal/dispatch/output.go",
+        "old": "job.Artifacts = nil",
+        "new": "",
+        "test": "TestSpec_JobOutput",
+        "pkg": "./internal/server",
+    },
+    {
+        "name": "S31 the generic output gate allows collection",
+        "file": "internal/joboutput/policy.go",
+        "old": "func Allowed() bool { return false }",
+        "new": "func Allowed() bool { return true }",
+        "test": "TestUntrustedOutputNeverFetched",
+        "pkg": "./internal/sandbox",
+    },
 ]
 
 

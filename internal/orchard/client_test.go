@@ -348,6 +348,7 @@ func (fc *fakeController) handle(w http.ResponseWriter, r *http.Request) {
 		var vm v1.VM
 		_ = json.NewDecoder(r.Body).Decode(&vm)
 		vm.Status = v1.VMStatusRunning
+		vm.UID = "21f38893-226d-4128-b4d7-b0500115aa54"
 		fc.vms[vm.Name] = vm
 		w.WriteHeader(http.StatusOK)
 	case strings.HasPrefix(path, "/v1/vms/") && r.Method == http.MethodGet:
@@ -359,7 +360,11 @@ func (fc *fakeController) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, vm)
 	case strings.HasPrefix(path, "/v1/vms/") && r.Method == http.MethodDelete:
-		name := strings.TrimPrefix(path, "/v1/vms/")
+		name, uid, bound := strings.Cut(strings.TrimPrefix(path, "/v1/vms/"), "/uid/")
+		if !bound || uid == "" || fc.vms[name].UID != uid {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
 		delete(fc.vms, name)
 		w.WriteHeader(http.StatusOK)
 	default:
@@ -477,7 +482,10 @@ func TestClient_EndToEnd(t *testing.T) {
 		t.Fatalf("want 1 vm, got %d", len(vms))
 	}
 
-	if err := c.DeleteVM(ctx, "linux-mac1-0"); err != nil {
+	if err := c.DeleteVM(ctx, got.Name, "7322b63b-4c98-4f2b-b11f-d536822c8f35"); err == nil {
+		t.Fatal("delete accepted stale UID")
+	}
+	if err := c.DeleteVM(ctx, got.Name, got.UID); err != nil {
 		t.Fatalf("DeleteVM: %v", err)
 	}
 

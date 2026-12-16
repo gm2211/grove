@@ -113,6 +113,8 @@ type VMSpec struct {
 
 // ExecOptions controls a remote command.
 type ExecOptions struct {
+	// ExpectedUID must identify the incarnation the caller authorized.
+	ExpectedUID string
 	// Session lets a caller reattach to a still-running exec after a disconnect.
 	Session string
 	// Stdin, when set, is copied to the command's standard input; its EOF closes that input, so
@@ -145,7 +147,7 @@ type Client interface {
 	ListVMs(ctx context.Context) ([]VM, error)
 	GetVM(ctx context.Context, name string) (*VM, error)
 	CreateVM(ctx context.Context, spec VMSpec) (*VM, error)
-	DeleteVM(ctx context.Context, name string) error
+	DeleteVM(ctx context.Context, name, expectedUID string) error
 
 	Exec(ctx context.Context, vm string, command []string, opts ExecOptions) (ExecSession, error)
 

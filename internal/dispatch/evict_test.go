@@ -22,7 +22,7 @@ func evictSetup(t *testing.T, kind Kind) (*fakeNomad, *service, string) {
 		t.Fatal(err)
 	}
 	nc.allocationsByJob = map[string][]nomad.Allocation{"grove-" + string(kind) + "-macos/dispatch-1": {{ID: "a1", NodeID: "n1", NodeName: "vm", ClientStatus: "running", CreatedAt: time.Now()}}}
-	if got, err := svc.Get(context.Background(), job.ID); err != nil || got.Status != StatusRunning {
+	if got, err := getInternalJob(t, svc, job.ID); err != nil || got.Status != StatusRunning {
 		t.Fatalf("not running: %+v %v", got, err)
 	}
 	return nc, svc, job.ID
@@ -59,7 +59,7 @@ func TestEvict_ShellJobRequeuedOnceOldStoppedAndPurged(t *testing.T) {
 	if len(nc.stopCalls) != 1 || nc.stopCalls[0].jobID != "grove-shell-macos/dispatch-1" || !nc.stopCalls[0].purge {
 		t.Errorf("stop calls = %+v, want the old job stopped and purged", nc.stopCalls)
 	}
-	got, err := svc.Get(context.Background(), id)
+	got, err := getInternalJob(t, svc, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestEvict_FailedRedispatchLeavesOriginal(t *testing.T) {
 	if len(nc.stopCalls) != 0 {
 		t.Errorf("original stopped despite failed redispatch: %+v", nc.stopCalls)
 	}
-	got, _ := svc.Get(context.Background(), id)
+	got, _ := getInternalJob(t, svc, id)
 	if got.Status != StatusRunning || len(got.Evictions) != 0 {
 		t.Errorf("status=%v evictions=%v", got.Status, got.Evictions)
 	}

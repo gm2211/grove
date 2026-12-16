@@ -50,7 +50,7 @@ func TestSnooze_OnlyWorkerSnoozedQueuesInsteadOfFailing(t *testing.T) {
 	nc, svc, job := waitSetup(t, w)
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-macos/dispatch-1": noLinuxNodes()}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestSnooze_BusyPoolPushesPendingTimeout(t *testing.T) {
 	nc, svc, job := waitSetup(t, w)
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-macos/dispatch-1": busyEvals()}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestSnooze_BusyPoolPushesPendingTimeout(t *testing.T) {
 func TestSnooze_NoSnoozeStillTimesOut(t *testing.T) {
 	nc, svc, job := waitSetup(t, fakeWaiter{})
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-macos/dispatch-1": busyEvals()}
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSnooze_PastSnoozeDoesNotMoveClockBack(t *testing.T) {
 	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, PoolHealth: w, PendingTimeout: time.Hour})
 	job, _, _ := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "macos", Script: "true"})
 	// SubmittedAt is after `until` here, so PendingSince must not move the clock backwards.
-	got, _ := svc.Get(context.Background(), job.ID)
+	got, _ := getInternalJob(t, svc, job.ID)
 	if got.Status != StatusPending {
 		t.Fatalf("status = %v", got.Status)
 	}

@@ -303,7 +303,7 @@ func (r *Reconciler) enrolVM(ctx context.Context, state *EnrolState, vm orchard.
 	defer cancel()
 	payload := enrolPayload(nonce, token, registryConfig, cert)
 	session, err := r.Client.Exec(ctx, vm.Name, []string{"sudo", "-n", "/bin/sh", "-c", shQuote(enrolScriptFor(r.Options.NomadRPCAddress))},
-		orchard.ExecOptions{Stdin: strings.NewReader(payload), Wait: enrolExecTimeout / 2})
+		orchard.ExecOptions{ExpectedUID: vm.UID, Stdin: strings.NewReader(payload), Wait: enrolExecTimeout / 2})
 	if err != nil {
 		return time.Time{}, "", err
 	}
