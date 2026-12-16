@@ -195,6 +195,9 @@ func (u *updater) update(ctx context.Context, latest string, out io.Writer) erro
 	if !install.NewerVersion(latest, u.destVersion(ctx)) {
 		return nil // another process installed it while this one waited
 	}
+	if strings.TrimPrefix(latest, "v") == install.RefusedVersion(u.dir) {
+		return fmt.Errorf("grove %s kept crashing on this machine, which went back to %s; waiting for a newer release", strings.TrimPrefix(latest, "v"), u.destVersion(ctx))
+	}
 	// Written first: if this process dies between the new binary and the worker install (the
 	// install restarts the broker, which may be this process), the next start finishes it.
 	if err := os.WriteFile(u.pendingPath(), []byte(latest+"\n"+u.destination()+"\n"), 0o600); err != nil {
