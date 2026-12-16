@@ -35,6 +35,7 @@ JOBUID
 PFINFO
 Status: Enabled for 0 days 00:01:00 Debug: Urgent
 PFROOT
+scrub-anchor "com.apple/*" all fragment reassemble
 anchor "com.apple/*" all
 PFRULES
 block return out quick proto tcp all user = 7462
@@ -56,7 +57,11 @@ func TestGuestReadinessPolicyOutput(t *testing.T) {
 		{"mac numeric uid", OSDarwin, fakeMacReady, true},
 		{"mac named uid", OSDarwin, strings.ReplaceAll(fakeMacReady, "user = 7462", "user = _grovejob"), true},
 		{"mac disabled", OSDarwin, strings.ReplaceAll(fakeMacReady, "Status: Enabled", "Status: Disabled"), false},
-		{"mac missing root hook", OSDarwin, strings.ReplaceAll(fakeMacReady, `anchor "com.apple/*" all`, ""), false},
+		{"mac no scrub hook", OSDarwin, strings.Replace(fakeMacReady, "scrub-anchor \"com.apple/*\" all fragment reassemble\n", "", 1), true},
+		{"mac missing root hook", OSDarwin, strings.Replace(fakeMacReady, "\nanchor \"com.apple/*\" all\n", "\n", 1), false},
+		{"mac unexpected scrub", OSDarwin, strings.Replace(fakeMacReady, "fragment reassemble", "no-df", 1), false},
+		{"mac duplicate scrub", OSDarwin, strings.Replace(fakeMacReady, "PFROOT\n", "PFROOT\nscrub-anchor \"com.apple/*\" all fragment reassemble\n", 1), false},
+		{"mac late scrub", OSDarwin, strings.Replace(fakeMacReady, "PFRULES\n", "scrub-anchor \"com.apple/*\" all fragment reassemble\nPFRULES\n", 1), false},
 		{"mac root bypass", OSDarwin, strings.ReplaceAll(fakeMacReady, "PFROOT\n", "PFROOT\npass out quick all\n"), false},
 		{"mac wrong user", OSDarwin, strings.ReplaceAll(fakeMacReady, "user = 7462", "user = 7463"), false},
 		{"mac missing udp", OSDarwin, strings.ReplaceAll(fakeMacReady, "block return out quick proto udp all user = 7462\n", ""), false},
