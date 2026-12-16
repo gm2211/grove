@@ -143,11 +143,15 @@ func TestSubmit_GPUMemoryVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.Submit(context.Background(), req); err == nil || len(fn.registerCalls) != 0 || len(fn.dispatchCalls) != 0 {
-		t.Fatal("production dispatch must reject GPU variants before registration")
+	for _, pool := range []string{"", "cuda"} {
+		req.Pool = pool
+		if _, _, err := svc.Submit(context.Background(), req); err == nil || len(fn.registerCalls) != 0 || len(fn.dispatchCalls) != 0 {
+			t.Fatal("production dispatch must reject GPU variants before registration")
+		}
 	}
 
 	// Retain upstream coverage of the legacy template in a test-only service.
+	req.Pool = "cuda"
 	opts.allowLegacyShared = true
 	svc, err = New(fn, opts)
 	if err != nil {
