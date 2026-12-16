@@ -785,8 +785,12 @@ attestation failed (Sigstore's log answering 500; release.yml tries three times)
 installs, so the next green main cuts the following patch version from the same code
 (`lacks_provenance` in next-release-tag.sh; an unknown answer never releases). Never ask the operator to
 push a tag for a patch release; a hand-pushed `v*` tag is only for a new minor or major version.
-goreleaser also regenerates `Formula/grove.rb` in
-this same repo — grove is its own Homebrew tap, no separate `gm2211/homebrew-tap` repo or PAT.
+goreleaser also regenerates `Formula/grove.rb`, on
+the branch `formula-update` of this same repo, which reaches `main` by pull request — grove is its own
+Homebrew tap, no separate `gm2211/homebrew-tap` repo or PAT.
+
+`main` takes only pull requests that passed `argos/validate`: Argos runs `scripts/check.sh` on its own
+Mac for each one. Run it before pushing. GitHub's CI is extra, not what a merge waits for.
 
 ## If asked to install grove on this machine
 
