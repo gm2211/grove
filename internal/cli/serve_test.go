@@ -303,7 +303,7 @@ func (f *fakeReconcileOrchard) CreateVM(_ context.Context, spec orchard.VMSpec) 
 	return &vm, nil
 }
 
-func (f *fakeReconcileOrchard) DeleteVM(_ context.Context, name string) error {
+func (f *fakeReconcileOrchard) DeleteVM(_ context.Context, name, expectedUID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleteCalls++

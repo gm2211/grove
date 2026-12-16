@@ -107,7 +107,7 @@ func (o *fakeOrchard) GetVM(_ context.Context, name string) (*orchard.VM, error)
 func (o *fakeOrchard) CreateVM(context.Context, orchard.VMSpec) (*orchard.VM, error) {
 	return nil, nil
 }
-func (o *fakeOrchard) DeleteVM(_ context.Context, name string) error {
+func (o *fakeOrchard) DeleteVM(_ context.Context, name, expectedUID string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.deleteErr > 0 {

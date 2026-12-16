@@ -487,7 +487,7 @@ func (r *Runner) newJob(req Request, vm string) *job {
 var errLost = errors.New("lost contact with the VM")
 
 // checkIdentity refuses to touch a replacement VM or a VM whose isolation changed.
-// Orchard's name-only API cannot make this check and the following operation atomic.
+// Orchard also enforces the pinned UID when it dispatches exec or commits a delete.
 func (j *job) checkIdentity(ctx context.Context) error {
 	vm, err := j.r.Orchard.GetVM(ctx, j.vm)
 	if err != nil || vm == nil || j.uid == "" || vm.UID != j.uid || !fleet.IsolatedVM(*vm) {
@@ -513,7 +513,7 @@ func (j *job) exec(ctx context.Context, timeout time.Duration, cmd string, stdin
 	if err := j.checkIdentity(ctx); err != nil {
 		return 0, err
 	}
-	session, err := j.r.Orchard.Exec(ctx, j.vm, []string{cmd}, orchard.ExecOptions{Stdin: stdin, Stderr: stderr, Wait: vmWait})
+	session, err := j.r.Orchard.Exec(ctx, j.vm, []string{cmd}, orchard.ExecOptions{ExpectedUID: j.uid, Stdin: stdin, Stderr: stderr, Wait: vmWait})
 	if err != nil {
 		return 0, fmt.Errorf("%w: %v", errLost, err)
 	}

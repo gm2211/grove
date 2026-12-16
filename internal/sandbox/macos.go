@@ -220,6 +220,14 @@ func (macBackend) remove(j *job) {
 	deleteVM(j)
 }
 
+// Each retry retains the UID acquired for the job, even if its name is reused.
+func (j *job) deleteOnce(ctx context.Context) error {
+	if err := j.checkIdentity(ctx); err != nil {
+		return err
+	}
+	return j.r.Orchard.DeleteVM(ctx, j.vm, j.uid)
+}
+
 // deleteVM deletes the job's VM through Orchard, retrying a little.
 func deleteVM(j *job) {
 	var err error
@@ -228,10 +236,7 @@ func deleteVM(j *job) {
 			time.Sleep(macDeleteBackoff)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-		err = j.checkIdentity(ctx)
-		if err == nil {
-			err = j.r.Orchard.DeleteVM(ctx, j.vm)
-		}
+		err = j.deleteOnce(ctx)
 		cancel()
 		if err == nil {
 			j.r.say("deleted %s: a sealed VM runs one job; the fleet reconciler recreates it", j.vm)

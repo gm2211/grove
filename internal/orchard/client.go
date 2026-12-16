@@ -210,8 +210,8 @@ func (c *client) CreateVM(ctx context.Context, spec VMSpec) (*VM, error) {
 	return c.GetVM(ctx, spec.Name)
 }
 
-func (c *client) DeleteVM(ctx context.Context, name string) error {
-	return c.raw.VMs().Delete(ctx, name)
+func (c *client) DeleteVM(ctx context.Context, name, expectedUID string) error {
+	return c.raw.VMs().DeleteWithUID(ctx, name, expectedUID)
 }
 
 func vmFromV1(vm v1.VM) VM {
@@ -341,12 +341,16 @@ func hostDirsToV1(hostDirs []HostDir) []v1.HostDir {
 // Exec.
 
 func (c *client) Exec(ctx context.Context, vm string, command []string, opts ExecOptions) (ExecSession, error) {
+	if opts.ExpectedUID == "" {
+		return nil, errors.New("expected VM UID is required for exec")
+	}
 	waitSeconds := uint16(opts.Wait / time.Second)
 	if opts.Wait > 0 && waitSeconds == 0 {
 		waitSeconds = 1
 	}
 
 	conn, err := c.raw.VMs().ExecSession(ctx, vm, orchardclient.ExecSessionOptions{
+		ExpectedUID: opts.ExpectedUID,
 		Command:     strings.Join(command, " "),
 		Interactive: opts.Stdin != nil,
 		TTY:         opts.TTY,

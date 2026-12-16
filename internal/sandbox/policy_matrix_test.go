@@ -26,9 +26,9 @@ func (o *matrixOrchard) Exec(ctx context.Context, vm string, command []string, o
 	return o.fakeOrchard.Exec(ctx, vm, command, opts)
 }
 
-func (o *matrixOrchard) DeleteVM(ctx context.Context, vm string) error {
+func (o *matrixOrchard) DeleteVM(ctx context.Context, vm, expectedUID string) error {
 	o.deletes.Add(1)
-	return o.fakeOrchard.DeleteVM(ctx, vm)
+	return o.fakeOrchard.DeleteVM(ctx, vm, expectedUID)
 }
 
 // Each row pairs an independently varied observed VM with a harmless synthetic

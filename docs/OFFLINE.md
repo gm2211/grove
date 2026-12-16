@@ -102,9 +102,14 @@ containers with the production launch flags, and removes them and the image.
 It checks network namespace separation and route selection without sending
 datagrams. Neither suite establishes hypervisor safety or live fleet isolation.
 
-Orchard currently accepts a VM name for exec and delete. Grove verifies UID and
-policy again before each operation. The check and action are separate API calls.
-Atomic protection against concurrent replacement requires an Orchard API that
-accepts an expected UID. Keep administrative VM changes out of active allocations.
+Upgrade the Orchard controller to the commit pinned by Grove before starting
+runners. Every exec and delete requires the VM UID observed at admission or
+planning time. Orchard checks the UID inside the delete transaction and binds
+exec, including session reattachment, to that incarnation. Grove's worker wrapper
+requires the guest-agent transport so the worker dials the UID-specific Tart VM.
+A stale UID or an older controller fails the operation. There is no retry by name.
+Legacy Orchard routes remain available to trusted administrators and older clients.
+Drain those clients before upgrading. This guarantee assumes unique, immutable
+controller-issued UIDs, trusted workers and the managed transport.
 If verification fails, keep submissions paused while restoring known-good isolated
 images and matching services.

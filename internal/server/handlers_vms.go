@@ -23,6 +23,16 @@ func (s *Server) handleRecycleVM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	// Pin before draining: the name may be reused during the two-hour wait.
+	vm, err := s.orchard.GetVM(ctx, name)
+	if err != nil {
+		s.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	if vm == nil || vm.UID == "" {
+		http.Error(w, "no VM with a verifiable identity", http.StatusNotFound)
+		return
+	}
 	nodes, err := s.nomad.ListNodes(ctx)
 	if err != nil {
 		s.writeError(w, http.StatusBadGateway, err)
@@ -41,8 +51,8 @@ func (s *Server) handleRecycleVM(w http.ResponseWriter, r *http.Request) {
 		// A sealed VM (network: isolated) runs no Nomad client to drain. Deleting it runs its
 		// shutdown script instead, which stops new jobs landing in it and waits for the running
 		// ones to finish (see internal/fleet's sealed shutdown script).
-		if vm, verr := s.orchard.GetVM(ctx, name); verr == nil && vm != nil && fleet.IsolatedVM(*vm) {
-			go s.deleteVM(name)
+		if fleet.IsolatedVM(*vm) {
+			go s.deleteVM(name, vm.UID)
 			s.writeJSON(w, http.StatusAccepted, map[string]any{"drainStarted": true})
 			return
 		}
@@ -55,12 +65,12 @@ func (s *Server) handleRecycleVM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	go s.finishRecycle(name, nodeID)
+	go s.finishRecycle(name, vm.UID, nodeID)
 
 	s.writeJSON(w, http.StatusAccepted, map[string]any{"drainStarted": true})
 }
 
-func (s *Server) finishRecycle(vmName, nodeID string) {
+func (s *Server) finishRecycle(vmName, uid, nodeID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), recycleDrainDeadline)
 	defer cancel()
 
@@ -71,7 +81,7 @@ func (s *Server) finishRecycle(vmName, nodeID string) {
 		select {
 		case <-ctx.Done():
 			s.log.Warn("recycle: drain deadline reached, deleting vm anyway", "vm", vmName, "node", nodeID)
-			s.deleteVM(vmName)
+			s.deleteVM(vmName, uid)
 			return
 		case <-ticker.C:
 			nodes, err := s.nomad.ListNodes(ctx)
@@ -84,7 +94,7 @@ func (s *Server) finishRecycle(vmName, nodeID string) {
 					continue
 				}
 				if n.RunningAllocs == 0 {
-					s.deleteVM(vmName)
+					s.deleteVM(vmName, uid)
 					return
 				}
 				break
@@ -93,10 +103,10 @@ func (s *Server) finishRecycle(vmName, nodeID string) {
 	}
 }
 
-func (s *Server) deleteVM(name string) {
+func (s *Server) deleteVM(name, uid string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := s.orchard.DeleteVM(ctx, name); err != nil {
+	if err := s.orchard.DeleteVM(ctx, name, uid); err != nil {
 		s.log.Error("recycle: delete vm failed", "vm", name, "err", err)
 	} else {
 		s.log.Info("recycle: vm deleted", "vm", name)

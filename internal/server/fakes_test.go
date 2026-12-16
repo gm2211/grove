@@ -101,7 +101,7 @@ func (f *fakeOrchard) CreateVM(ctx context.Context, spec orchard.VMSpec) (*orcha
 	return nil, nil
 }
 
-func (f *fakeOrchard) DeleteVM(ctx context.Context, name string) error {
+func (f *fakeOrchard) DeleteVM(ctx context.Context, name, expectedUID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleteCalls = append(f.deleteCalls, name)

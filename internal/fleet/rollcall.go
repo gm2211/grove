@@ -148,7 +148,7 @@ func (r *Reconciler) RollCall(ctx context.Context) ([]RollCallAction, error) {
 			actions = append(actions, RollCallAction{NodeID: n.ID, Name: name, Reason: reason})
 		}
 		if known && parsed {
-			if err := r.Client.DeleteVM(ctx, name); err != nil {
+			if err := r.Client.DeleteVM(ctx, name, vm.UID); err != nil {
 				errs = append(errs, fmt.Errorf("delete vm %s: %w", name, err))
 			} else {
 				deleted = name
