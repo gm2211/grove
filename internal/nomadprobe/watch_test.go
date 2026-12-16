@@ -120,3 +120,25 @@ func TestWatch_LeavesOfflineAndPausedWorkersAlone(t *testing.T) {
 		}
 	}
 }
+
+// A Mac that ran no job before an update proves nothing about the update; one that did, does.
+func TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes(t *testing.T) {
+	f := newWatchWorld()
+	f.pass(time.Hour)
+	if got := f.Proof("a", "0.1.8"); got != (Proof{Passed: true}) {
+		t.Fatalf("after a pass: %+v", got)
+	}
+	f.version, f.answer = "0.1.9", noVM
+	f.pass(time.Hour)
+	if got := f.Proof("a", "0.1.9"); got != (Proof{Failing: true}) {
+		t.Fatalf("broken by the update: %+v", got)
+	}
+	f.version = "0.1.10"
+	f.pass(time.Hour)
+	if got := f.Proof("a", "0.1.10"); got != (Proof{Failing: true, Broken: true}) {
+		t.Fatalf("broken before the update: %+v", got)
+	}
+	if got := f.Proof("a", "0.1.9"); got != (Proof{}) {
+		t.Fatalf("a version it no longer runs: %+v", got)
+	}
+}

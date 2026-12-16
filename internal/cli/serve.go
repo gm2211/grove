@@ -32,6 +32,7 @@ import (
 	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/registryauth"
+	"github.com/gm2211/grove/internal/rollout"
 	"github.com/gm2211/grove/internal/sandbox"
 	"github.com/gm2211/grove/internal/secrets"
 	"github.com/gm2211/grove/internal/server"
@@ -246,12 +247,20 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	rejoins := &fleet.RejoinRequests{}
 	serverOpts.Rejoins = rejoins
 	var jobChecks *nomadprobe.Watch
+	var order *rollout.Rollout
 	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
 		serverOpts.NomadProbe = prober // never a typed nil in the interface
 		jobChecks = &nomadprobe.Watch{Prober: prober, Workers: func(ctx context.Context) ([]orchard.Worker, error) {
 			return workersWithVMs(ctx, cfg.Fleet, gated)
 		}}
 		serverOpts.JobChecks = jobChecks.Problems
+		runner := install.ExecRunner{}
+		order = &rollout.Rollout{
+			Latest:  func(ctx context.Context) (string, error) { return install.LatestGroveRelease(ctx, runner) },
+			Workers: jobChecks.Workers,
+			Own:     install.InstalledWorkerName(install.Options{}),
+		}
+		serverOpts.Rollout = order
 	}
 	serverOpts.SSHProbe = newSSHProber()
 	serverOpts.WorkerVMImages = func(ctx context.Context, worker string) ([]string, error) {
@@ -308,6 +317,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	if jobChecks != nil {
 		jobChecks.Version = srv.WorkerGroveVersion
 		go jobChecks.Run(ctx, time.Minute)
+		order.Report, order.Proof = srv.WorkerGroveReport, jobChecks.Proof
+		go order.Run(ctx, time.Minute)
 	}
 	if cloudNodes != nil {
 		go cloudNodes.RunLoop(ctx, cloudNodeTick)
@@ -333,7 +344,18 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 		return true
 	}
-	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false)
+	var hold func() bool
+	if order != nil {
+		selfUpdate.strict = true
+		hold = func() bool {
+			if order.Hold() {
+				return true
+			}
+			selfUpdate.Turn(order.Allowed("")) // only the version the workers have proven
+			return false
+		}
+	}
+	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false, hold)
 	// Restarting this machine's tailscaled cuts every worker off the control plane for a moment.
 	go runTailscaleUpdates(ctx, idle, tailscaleSelf)
 	// The controller reload pauses scheduling for seconds, so it waits for idle too.

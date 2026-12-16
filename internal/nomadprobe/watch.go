@@ -51,6 +51,25 @@ type check struct {
 	due     time.Time
 	failing time.Time // when the checks began to fail; zero while they pass
 	detail  string
+	passed  string // the grove version on which a check last passed
+	// broken: checks were failing already when this version arrived, so they say nothing about it.
+	broken bool
+}
+
+// Proof is what the checks say about a worker's grove version. Broken: they were failing before it
+// got that version, so a failure is not the version's.
+type Proof struct{ Passed, Failing, Broken bool }
+
+// Proof is what is known about worker on version.
+func (w *Watch) Proof(worker, version string) Proof {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	c := w.checks[worker]
+	if c == nil || c.version != version {
+		return Proof{}
+	}
+	failing := !c.failing.IsZero()
+	return Proof{Passed: c.passed == version && !failing, Failing: failing, Broken: failing && c.broken}
 }
 
 func (w *Watch) now() time.Time {
@@ -111,6 +130,7 @@ func (w *Watch) due(workers []orchard.Worker) []string {
 		}
 		if v := w.Version(wrk.Name); v != "" && v != c.version {
 			// The first report after this control plane started is no update, but costs one check.
+			c.broken = !c.failing.IsZero()
 			c.version, c.due = v, now.Add(CheckAfterUpdate)
 		}
 		w.checks[wrk.Name] = c
@@ -138,6 +158,7 @@ func (w *Watch) record(worker string, res Result) {
 			slog.Info("job check: the worker runs jobs again", "worker", worker)
 		}
 		c.due, c.failing, c.detail = now.Add(CheckEvery), time.Time{}, ""
+		c.passed, c.broken = c.version, false
 	default:
 		if c.failing.IsZero() {
 			c.failing = now

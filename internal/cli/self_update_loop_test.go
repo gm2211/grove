@@ -188,3 +188,52 @@ func (r versionRunner) runner() *install.FakeRunner {
 	}
 	return f
 }
+
+// A worker installs only the version whose turn has come, unless an operator asks; the control
+// plane not even then. A control plane that orders no updates changes nothing.
+func TestMayInstallWaitsForTheTurn(t *testing.T) {
+	for name, c := range map[string]struct {
+		turn          string
+		asked, strict bool
+		want          bool
+	}{
+		"no order":                          {"", false, false, true},
+		"hold":                              {server.GroveHold, false, false, false},
+		"its turn":                          {"0.2.0", false, false, true},
+		"turn for another version":          {"0.1.9", false, false, false},
+		"hold, but an operator asks":        {server.GroveHold, true, false, true},
+		"control plane, an operator asks":   {"0.1.9", true, true, false},
+		"control plane, the proven version": {"0.2.0", false, true, true},
+	} {
+		st := newSelfUpdateState()
+		st.strict = c.strict
+		st.Turn(c.turn)
+		if c.asked {
+			st.Request()
+		}
+		if got := st.mayInstall("v0.2.0"); got != c.want {
+			t.Errorf("%s: may install = %t", name, got)
+		}
+		st.answered()
+		if !c.strict && c.turn == server.GroveHold && st.mayInstall("v0.2.0") {
+			t.Errorf("%s: an answered request still skips the order", name)
+		}
+	}
+}
+
+// While held, the control plane neither looks for an update nor restarts onto a grove its own
+// machine's worker installed: they share one binary.
+func TestHeldControlPlaneStaysOnItsVersion(t *testing.T) {
+	w := &fakeUpdateWorld{now: time.Unix(1_800_000_000, 0), idle: true, installed: true}
+	l := w.loop(true, nil)
+	held := true
+	l.hold = func() bool { return held }
+	if l.step(context.Background(), true) || w.restarted != 0 || w.checks != 0 {
+		t.Fatalf("held: %d restarts, %d look-ups", w.restarted, w.checks)
+	}
+	held = false
+	w.now = w.now.Add(autoUpdateTick)
+	if !l.step(context.Background(), false) || w.restarted != 1 {
+		t.Fatalf("not restarted once released: %d", w.restarted)
+	}
+}

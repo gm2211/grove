@@ -244,6 +244,25 @@ upgrade, or this user's own copy (`~/.local/bin/grove`) for a worker whose user 
 grove's doctor checks again. `grove doctor --fix` updates the same way before its other fixes. A
 failed look-up (no network) is a warning, never a failure.
 
+### The order of updates
+
+A new release reaches the fleet in this order: one worker, then the others one at a time, then GPU
+nodes and the control plane. The worker on the control plane's own machine goes last of the workers,
+since both run the same binary. Each step waits until the control plane's test job has run on the
+worker before it. If it keeps failing there, the rollout stops: the other machines stay on the
+version they have, the worker shows as a `job-check-failed` problem, and the next release starts
+again with the first worker. The log of `grove serve` says what a rollout waits for (`rollout: waiting`).
+
+- Offline, paused and snoozed workers, and those with `update.auto: false`, are passed over. One that
+  comes back updates then.
+- A worker that has not updated 6 hours after its turn came is passed over too.
+- A worker on which the test already failed before the update does not stop the others, but at least
+  one worker must pass before the control plane moves.
+- A worker that can't reach the control plane after its broker started stays on its version.
+- `grove worker update <name>` updates that worker at once, whatever the order.
+
+The order can only hold an update back. Each machine still installs only the latest verified release.
+
 ### Updating workers from the control plane (no SSH)
 
 Each worker's broker reports which grove it runs on its 30-second poll of the control plane. The
@@ -251,7 +270,7 @@ Map shows it (`grove on <worker>`, flagged when it trails the control plane's), 
 `grove worker ls` (GROVE column). To update now instead of waiting for the hourly round:
 
 - the Map: select the worker (or one of its VMs) and press **Update grove**, or, with nothing
-  selected, **Update grove everywhere** (every worker and the control plane itself);
+  selected, **Update grove everywhere** (looks for a release now; machines then update in order);
 - the CLI: `grove worker update <worker>...`, or `grove worker update --all`.
 
 The request names no version and carries no code: the worker looks up the latest release on GitHub

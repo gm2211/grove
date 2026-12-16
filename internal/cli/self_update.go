@@ -103,6 +103,8 @@ type updater struct {
 	// dest is where an update goes: exe, or, for a Homebrew grove this user can't upgrade,
 	// this user's own copy (install.UserGroveBin), when an operator asked (useOwnCopy).
 	dest string
+	// mayInstall, when set, is asked before a newer release is installed (selfUpdateState.mayInstall).
+	mayInstall func(version string) bool
 }
 
 // useOwnCopy points updates at this user's own grove (install.UserGroveBin) instead of the
