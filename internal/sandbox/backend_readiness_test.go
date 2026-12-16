@@ -31,15 +31,15 @@ EGRESS
 
 const fakeMacReady = `grove-readiness-v1
 JOBUID
-7462
+7460
 PFINFO
 Status: Enabled for 0 days 00:01:00 Debug: Urgent
 PFROOT
 scrub-anchor "com.apple/*" all fragment reassemble
 anchor "com.apple/*" all
 PFRULES
-block return out quick proto tcp all user = 7462
-block return out quick proto udp all user = 7462
+block return out quick proto tcp all user = 7460
+block return out quick proto udp all user = 7460
 block drop out quick on ! lo0 all
 `
 
@@ -55,7 +55,7 @@ func TestGuestReadinessPolicyOutput(t *testing.T) {
 		{"linux user chain bypass", "linux", strings.ReplaceAll(fakeLinuxReady, "-A DOCKER-USER -j GROVE-EGRESS", "-A DOCKER-USER -j RETURN\n-A DOCKER-USER -j GROVE-EGRESS"), false},
 		{"linux egress exception", "linux", strings.ReplaceAll(fakeLinuxReady, "-A GROVE-EGRESS -j DROP", "-A GROVE-EGRESS -j RETURN\n-A GROVE-EGRESS -j DROP"), false},
 		{"mac numeric uid", OSDarwin, fakeMacReady, true},
-		{"mac named uid", OSDarwin, strings.ReplaceAll(fakeMacReady, "user = 7462", "user = _grovejob"), true},
+		{"mac named uid", OSDarwin, strings.ReplaceAll(fakeMacReady, "user = 7460", "user = _grovejob"), true},
 		{"mac disabled", OSDarwin, strings.ReplaceAll(fakeMacReady, "Status: Enabled", "Status: Disabled"), false},
 		{"mac no scrub hook", OSDarwin, strings.Replace(fakeMacReady, "scrub-anchor \"com.apple/*\" all fragment reassemble\n", "", 1), true},
 		{"mac missing root hook", OSDarwin, strings.Replace(fakeMacReady, "\nanchor \"com.apple/*\" all\n", "\n", 1), false},
@@ -63,14 +63,15 @@ func TestGuestReadinessPolicyOutput(t *testing.T) {
 		{"mac duplicate scrub", OSDarwin, strings.Replace(fakeMacReady, "PFROOT\n", "PFROOT\nscrub-anchor \"com.apple/*\" all fragment reassemble\n", 1), false},
 		{"mac late scrub", OSDarwin, strings.Replace(fakeMacReady, "PFRULES\n", "scrub-anchor \"com.apple/*\" all fragment reassemble\nPFRULES\n", 1), false},
 		{"mac root bypass", OSDarwin, strings.ReplaceAll(fakeMacReady, "PFROOT\n", "PFROOT\npass out quick all\n"), false},
-		{"mac wrong user", OSDarwin, strings.ReplaceAll(fakeMacReady, "user = 7462", "user = 7463"), false},
-		{"mac missing udp", OSDarwin, strings.ReplaceAll(fakeMacReady, "block return out quick proto udp all user = 7462\n", ""), false},
+		{"mac unexpected account", OSDarwin, strings.ReplaceAll(fakeMacReady, "7460", "501"), false},
+		{"mac wrong user", OSDarwin, strings.ReplaceAll(fakeMacReady, "user = 7460", "user = 7463"), false},
+		{"mac missing udp", OSDarwin, strings.ReplaceAll(fakeMacReady, "block return out quick proto udp all user = 7460\n", ""), false},
 		{"mac missing offvm deny", OSDarwin, strings.ReplaceAll(fakeMacReady, "block drop out quick on ! lo0 all\n", ""), false},
 		{"mac unexpected pass", OSDarwin, fakeMacReady + "pass out quick all\n", false},
 		{"empty", OSDarwin, "", false},
 		{"duplicate section", OSDarwin, fakeMacReady + "PFRULES\n", false},
 	}
-	combined := strings.ReplaceAll(fakeMacReady, "block return out quick proto tcp all user = 7462\nblock return out quick proto udp all user = 7462", "block return out quick proto { tcp, udp } from any to any user _grovejob")
+	combined := strings.ReplaceAll(fakeMacReady, "block return out quick proto tcp all user = 7460\nblock return out quick proto udp all user = 7460", "block return out quick proto { tcp, udp } from any to any user _grovejob")
 	cases = append(cases, struct {
 		name, os, output string
 		ready            bool
