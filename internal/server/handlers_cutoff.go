@@ -31,6 +31,15 @@ type CutoffRequest struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// CloudNodeSeverer is what the cutoff needs of the cloud-node tunnels (*cloudnode.Manager).
+type CloudNodeSeverer interface {
+	Sever(now time.Time) ([]string, error)
+}
+
+// CloudNodeMeta is the Nomad client meta key a cloud node sets (gpunode.CloudNodeMetaKey): the
+// cutoff drains such a node.
+const CloudNodeMeta = "grove_cloud_node"
+
 // CutoffReport is what a cutoff did. Every step runs even when an earlier one failed; Errors
 // lists what didn't work, and a re-run (the request is idempotent) retries it.
 type CutoffReport struct {
@@ -45,6 +54,8 @@ type CutoffReport struct {
 	DrainedNodes      []string `json:"drainedNodes"`
 	DeletedVMs        []string `json:"deletedVMs"`
 	PausedWorkers     []string `json:"pausedWorkers"`
+	// SeveredCloudNodes are the cloud nodes whose tunnel was closed (internal/cloudnode).
+	SeveredCloudNodes []string `json:"severedCloudNodes,omitempty"`
 	Errors            []string `json:"errors,omitempty"`
 	// Remaining is what the control plane cannot revoke by itself, for the operator to know.
 	Remaining []string `json:"remaining,omitempty"`
@@ -166,6 +177,20 @@ func (s *Server) engageCutoff(ctx context.Context, by, reason string, now time.T
 	}
 	s.log.Warn("cutoff: EMERGENCY CUTOFF ENGAGED", "by", by, "reason", reason, "workers", len(s.opts.Cutoff.Status().Workers))
 
+	// 1b. Cloud nodes: every tunnel closed now, so a node's Nomad client reaches nothing at home,
+	// and every node severed until an operator adds it again (`grove cloud add`). Their names join
+	// the drain in step 5.
+	if s.opts.CloudNodes != nil {
+		names, err := s.opts.CloudNodes.Sever(now)
+		if err != nil {
+			fail("sever cloud nodes", err)
+		}
+		for _, n := range names {
+			gpuNodes[n] = true
+		}
+		report.SeveredCloudNodes = append([]string{}, names...)
+	}
+
 	// 2. Nothing half-joined survives: an approved request still holds credentials to collect.
 	s.joins.mu.Lock()
 	report.DroppedJoins = len(s.joins.byID)
@@ -239,7 +264,7 @@ func (s *Server) engageCutoff(ctx context.Context, by, reason string, now time.T
 		for _, n := range nodes {
 			// The control plane's own sandbox-host client is not a VM and is not drained; a GPU
 			// node is drained like a VM.
-			if n.Meta["vm"] == "" && !vmNames[n.Name] && !gpuNodes[n.Name] && n.Meta[GPUNodeMeta] == "" {
+			if n.Meta["vm"] == "" && !vmNames[n.Name] && !gpuNodes[n.Name] && n.Meta[GPUNodeMeta] == "" && n.Meta[CloudNodeMeta] == "" {
 				continue
 			}
 			if err := s.nomad.DrainNode(ctx, n.ID, true, time.Second); err != nil {

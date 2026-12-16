@@ -95,7 +95,25 @@ type Pool struct {
 	// (compute.LabelBackend, implied in Selector), only jobs that ask for a GPU are placed in it
 	// automatically, and its workers' GPUs are offered in GET /compute. See docs/GPU.md.
 	GPU *PoolGPU `yaml:"gpu,omitempty" json:"gpu,omitempty"`
+	// Cloud makes this a pool of cloud nodes: rented Linux machines grove trusts with nothing
+	// (docs/CLOUD.md). Like a GPU node pool it has no VMs: each node an operator added with
+	// `grove cloud add` runs its own Nomad client in this pool's node pool. The control plane dials
+	// OUT to each node over SSH and carries the node's Nomad RPC home inside that connection, so the
+	// node never connects to the operator's machines and never joins the tailnet. A job runs here
+	// only when it names the pool; it gets no named secret, no credential and no clone token.
+	Cloud *PoolCloud `yaml:"cloud,omitempty" json:"cloud,omitempty"`
 }
+
+// PoolCloud is Pool.Cloud. It has no settings yet; its presence is what marks the pool.
+type PoolCloud struct{}
+
+// CloudNodes reports whether p is a pool of cloud nodes (Pool.Cloud).
+func (p Pool) CloudNodes() bool { return p.Cloud != nil }
+
+// Machines reports whether p's members are machines with a Nomad client of their own (GPU nodes or
+// cloud nodes) rather than Orchard VMs: the reconciler makes no VM for it, and no job falls back
+// into it.
+func (p Pool) Machines() bool { return p.Nodes() || p.CloudNodes() }
 
 // PoolGPU is Pool.GPU.
 type PoolGPU struct {
@@ -165,22 +183,22 @@ const FallbackNone = "none"
 // (Nodes) runs no broker and is no VM grove made, so nothing falls back into either. Nothing falls
 // back by default.
 func (s *Spec) FallbackFor(p Pool) string {
-	if p.Isolated() || p.Fallback == "" || p.Fallback == FallbackNone {
+	if p.Isolated() || p.CloudNodes() || p.Fallback == "" || p.Fallback == FallbackNone {
 		return ""
 	}
 	for _, q := range s.Pools {
-		if q.Name == p.Fallback && q.Name != p.Name && !q.Isolated() && !q.Nodes() && q.MacOS() == p.MacOS() {
+		if q.Name == p.Fallback && q.Name != p.Name && !q.Isolated() && !q.Machines() && q.MacOS() == p.MacOS() {
 			return q.Name
 		}
 	}
 	return ""
 }
 
-// nodesFallback reports whether p names a GPU node pool (Nodes) as its fallback, which FallbackFor
-// ignores: a redispatch carries the first dispatch's payload, and that pool runs no broker.
+// nodesFallback reports whether p names a GPU or cloud node pool (Machines) as its fallback, which
+// FallbackFor ignores: a redispatch carries the first dispatch's payload, and that pool runs no broker.
 func (s *Spec) nodesFallback(p Pool) bool {
 	for _, q := range s.Pools {
-		if q.Name == p.Fallback && q.Nodes() {
+		if q.Name == p.Fallback && q.Machines() {
 			return true
 		}
 	}
