@@ -8,7 +8,7 @@
 ## cancel (`grove exec` cancel / DELETE /jobs/{id}) gives the agent process time to shut down
 ## cleanly instead of being SIGKILLed mid-write.
 
-job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
+job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.GPUMinMiB}}{{end}}" {
   datacenters = ["dc1"]
   type        = "batch"
 
@@ -82,7 +82,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
       config {
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
+        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
       }
 {{else}}
       driver = "docker"
@@ -90,7 +90,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
       config {
         image   = "{{.RunnerImage}}"
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
+        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/source.sh"]
 
         # Public resolvers, never the VM's own: a shared VM's resolver is its host Mac, and the
         # egress fence lets a container reach no private address at all.
@@ -450,7 +450,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
       config {
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"]
+        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"]
       }
 {{else}}
       driver = "docker"
@@ -458,13 +458,14 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
       config {
         image   = "{{.RunnerImage}}"
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"]
+        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/run.sh"{{if eq .GPU "cuda"}}, "${NVIDIA_VISIBLE_DEVICES}"{{end}}]
 
         # Public resolvers, never the VM's own: a shared VM's resolver is its host Mac, and the
         # egress fence lets a container reach no private address at all.
 {{if eq .GPU "cuda"}}
-        # The NVIDIA runtime hands the container the GPU Nomad assigned (NVIDIA_VISIBLE_DEVICES);
-        # the GPU node's docker plugin allows exactly runc and nvidia.
+        # The GPU node's docker plugin allows exactly runc and nvidia. On Linux the NVIDIA runtime
+        # hands the container only the GPU Nomad assigned; under WSL2 it hands over every card, so
+        # run.sh also holds the job to its own (grove:gpu).
         runtime = "nvidia"
 {{end}}        dns_servers = ["1.1.1.1", "8.8.8.8"]
         # Never the VM's docker socket: it would give the job root on the guest, past the fence
@@ -501,6 +502,9 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         # would share, so no dotfile, PATH shim or tool configuration of an earlier job is
         # there. "cleanup" deletes it. The temp directory is this task's own too.
         export HOME="$state/home" USER=_grovejob LOGNAME=_grovejob
+        # Xcode finds its folders through CoreFoundation, which takes the account's home from the
+        # password database, not $HOME. Without this every job built into one shared DerivedData.
+        export CFFIXED_USER_HOME="$HOME"
         if [ -L "$HOME" ] || [ ! -d "$HOME" ] || [ ! -O "$HOME" ]; then
           echo "grove: this job has no home directory of its own" >&2
           exit 1
@@ -639,7 +643,18 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
         # NOMAD_META_image is still accepted by the dispatch contract but ignored: every job runs
         # in this fixed runner image, and no job can reach the VM's docker daemon.
-        run_with_timeout "$T" bash -eo pipefail "$script_src"
+{{if eq .GPU "cuda"}}
+        # grove:gpu begin
+        # Under WSL2 every card comes through the one /dev/dxg, and the NVIDIA runtime blanks
+        # NVIDIA_VISIBLE_DEVICES ("void"), so without this two jobs could share a card. Nomad fills
+        # in the assigned GPU's id as this script's argument; CUDA takes it as is. Set last, so the
+        # job's own env can't undo it by accident (a script that sets it itself still can).
+        case "$${1:-}" in
+          GPU-*|MIG-*) export CUDA_VISIBLE_DEVICES="$1" ;;
+          *) echo "grove: Nomad named no GPU for this job" >&2; exit 70 ;;
+        esac
+        # grove:gpu end
+{{end}}        run_with_timeout "$T" bash -eo pipefail "$script_src"
         exit $?
         EOF
         destination = "local/run.sh"
@@ -660,7 +675,12 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         # GPU node); Nomad places it only where one is free.
         device "nvidia/gpu" {
           count = 1
-        }
+{{if .GPUMinMiB}}          constraint {
+            attribute = "${device.attr.memory}"
+            operator  = ">="
+            value     = "{{.GPUMinMiB}} MiB"
+          }
+{{end}}        }
 {{end}}      }
     }
 {{if .MacOS}}
@@ -678,7 +698,7 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
 
       config {
         command = "/bin/bash"
-        args    = ["-c", "exec /bin/bash \"$1\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/cleanup.sh"]
+        args    = ["-c", "exec /bin/bash \"$@\" >/dev/null 2>&1", "grove-output", "${NOMAD_TASK_DIR}/cleanup.sh"]
       }
 
       template {

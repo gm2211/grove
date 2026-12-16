@@ -139,7 +139,9 @@ VMs are then rebuilt.
 
 The guest selects `/Volumes/My Shared Files/grove-xcode.app/Contents/Developer`. Startup checks
 the mounted build against the one its Mac reported (and `buildVersion` when set) and Xcode's
-minimum macOS version, then performs guest first-launch setup before starting Nomad. Missing
+minimum macOS version, then performs guest first-launch setup before starting Nomad. It also
+raises `kern.maxvnodes`: a guest that runs out of vnodes sees shared files under new file IDs, and
+app builds then fail at random with `redefinition of module 'SwiftShims'`. Missing
 shares, changed builds, incompatible guest OS versions, or failed Xcode setup stop startup. For
 example, an Xcode build requiring macOS 26.6 cannot run in the Sequoia guest. Override the base
 image if the Tahoe profile does not meet your selected Xcode's minimum version.

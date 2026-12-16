@@ -166,11 +166,11 @@ func (c *Client) BrokerSyncRequest(ctx context.Context, caMade time.Time, report
 // GPUNodePoll is an approved GPU node's broker poll: it reports the node's GPU
 // (server.GPUReportHeader) and grove (GroveReport), and with wantIdentity asks for its Nomad
 // identity (?nomadNode=1). Nil reports send nothing.
-func (c *Client) GPUNodePoll(ctx context.Context, gpu *compute.GPU, report *server.GroveReport, wantIdentity bool) (*server.BrokerEntriesResponse, error) {
+func (c *Client) GPUNodePoll(ctx context.Context, gpus []compute.GPU, report *server.GroveReport, wantIdentity bool) (*server.BrokerEntriesResponse, error) {
 	var out server.BrokerEntriesResponse
 	header := http.Header{}
-	if gpu != nil {
-		server.SetGPUReport(header, *gpu)
+	if len(gpus) > 0 {
+		server.SetGPUReport(header, gpus)
 	}
 	if report != nil {
 		report.SetHeaders(header)

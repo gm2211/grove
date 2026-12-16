@@ -17,7 +17,7 @@ func TestUntrustedTaskOutputDescriptors(t *testing.T) {
 			for _, group := range job.TaskGroups {
 				for _, task := range group.Tasks {
 					args, ok := task.Config["args"].([]interface{})
-					if !ok || len(args) != 4 || args[0] != "-c" || args[1] != `exec /bin/bash "$1" >/dev/null 2>&1` || args[2] != "grove-output" {
+					if !ok || len(args) != 4 || args[0] != "-c" || args[1] != `exec /bin/bash "$@" >/dev/null 2>&1` || args[2] != "grove-output" {
 						t.Errorf("%s/%s/%s lacks output quarantine", kind, pool, task.Name)
 					}
 				}

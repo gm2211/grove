@@ -113,7 +113,7 @@ MUTANTS = [
     {
         "name": "a Dispatch error is taken as proof nothing was dispatched",
         "file": "internal/dispatch/service.go",
-        "old": "\t\ts.notDispatched(ctx, id, req, name, err)\n",
+        "old": "\t\ts.notDispatched(ctx, id, req, name, gpuMinMiB, err)\n",
         "new": "",
         "test": "TestS24_RefusedDispatchLeavesNoCopy",
     },

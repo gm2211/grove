@@ -1,6 +1,8 @@
 package nomadjobs
 
 import (
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/nomad/jobspec2"
@@ -79,6 +81,83 @@ func TestMachinePoolJobsAreHeldByNodePoolAlone(t *testing.T) {
 			}
 			if c.nodePool != "" && (job.NodePool == nil || *job.NodePool != c.nodePool) {
 				t.Errorf("%s/%s: node pool = %v, want %s", file, c.name, job.NodePool, c.nodePool)
+			}
+		}
+	}
+}
+
+// Under WSL2 the NVIDIA runtime shows a job every card, so a cuda job is held to the one Nomad
+// assigned by its id: handed to run.sh as an argument and exported after the job's own env.
+func TestCUDAJobIsHeldToItsAssignedGPU(t *testing.T) {
+	for _, file := range []string{"build.nomad.hcl", "agent.nomad.hcl", "shell.nomad.hcl"} {
+		for _, gpu := range []string{"cuda", ""} {
+			hcl := render(t, file, renderData{Kind: "build", Pool: "p", NodePool: "p", OS: "linux", GPU: gpu, Machines: gpu != ""})
+			job, err := jobspec2.ParseWithConfig(&jobspec2.ParseConfig{Path: "job.hcl", Body: []byte(hcl)})
+			if err != nil {
+				t.Fatalf("%s/%q: %v", file, gpu, err)
+			}
+			for _, task := range job.TaskGroups[0].Tasks {
+				if task.Name != "main" {
+					continue
+				}
+				args, _ := task.Config["args"].([]any)
+				var runSH string
+				for _, tpl := range task.Templates {
+					if tpl.DestPath != nil && *tpl.DestPath == "local/run.sh" {
+						runSH = *tpl.EmbeddedTmpl
+					}
+				}
+				if len(args) < 4 || args[0] != "-c" || args[1] != `exec /bin/bash "$@" >/dev/null 2>&1` || args[2] != "grove-output" {
+					t.Fatalf("%s: missing output quarantine wrapper", file)
+				}
+				args = args[3:]
+				if gpu == "" {
+					if len(args) != 1 || strings.Contains(runSH, "CUDA_VISIBLE_DEVICES") {
+						t.Errorf("%s: a job without a GPU got one: args %v", file, args)
+					}
+					continue
+				}
+				if len(args) != 2 || args[1] != "${NVIDIA_VISIBLE_DEVICES}" {
+					t.Fatalf("%s: args %v, want the assigned GPU's id second", file, args)
+				}
+				_, block, ok := strings.Cut(runSH, "# grove:gpu begin")
+				block, _, ok2 := strings.Cut(block, "# grove:gpu end")
+				if !ok || !ok2 || strings.Index(runSH, "# grove:gpu begin") < strings.LastIndex(runSH, "env_json") {
+					t.Fatalf("%s: no grove:gpu block after the job's env", file)
+				}
+				script := "set -euo pipefail\nexport CUDA_VISIBLE_DEVICES=0\n" + block + "\necho \"$CUDA_VISIBLE_DEVICES\""
+				out, err := exec.Command("/bin/bash", "-c", script, "run.sh", "GPU-1234-ab").CombinedOutput()
+				if err != nil || strings.TrimSpace(string(out)) != "GPU-1234-ab" {
+					t.Errorf("%s: CUDA_VISIBLE_DEVICES = %q %v", file, out, err)
+				}
+				for _, bad := range []string{"void", "all", "", "${NVIDIA_VISIBLE_DEVICES}"} {
+					if err := exec.Command("/bin/bash", "-c", script, "run.sh", bad).Run(); err == nil {
+						t.Errorf("%s: ran with no assigned GPU (%q)", file, bad)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The memory variant takes only a card with that much, under a name of its own.
+func TestCUDAMemoryVariantConstrainsTheDevice(t *testing.T) {
+	for _, file := range []string{"build.nomad.hcl", "agent.nomad.hcl", "shell.nomad.hcl"} {
+		hcl := render(t, file, renderData{Kind: "shell", Pool: "cuda", NodePool: "cuda", OS: "linux", GPU: "cuda", Machines: true, GPUMinMiB: 16239})
+		job, err := jobspec2.ParseWithConfig(&jobspec2.ParseConfig{Path: "job.hcl", Body: []byte(hcl)})
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", file, err, hcl)
+		}
+		if *job.ID != "grove-shell-cuda-gpu16239" {
+			t.Errorf("%s: job %s", file, *job.ID)
+		}
+		for _, task := range job.TaskGroups[0].Tasks {
+			if task.Name != "main" {
+				continue
+			}
+			c := task.Resources.Devices[0].Constraints
+			if len(c) != 1 || c[0].LTarget != "${device.attr.memory}" || c[0].Operand != ">=" || c[0].RTarget != "16239 MiB" {
+				t.Errorf("%s: device constraints %+v", file, c)
 			}
 		}
 	}

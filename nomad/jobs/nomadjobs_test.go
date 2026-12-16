@@ -31,6 +31,7 @@ type renderData struct {
 	Xcode       bool
 	GPU         string
 	Machines    bool
+	GPUMinMiB   int
 }
 
 // MacOS mirrors internal/dispatch templateData.MacOS.
