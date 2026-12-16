@@ -88,7 +88,7 @@ Examples
 			fmt.Fprintln(cmd.OutOrStdout(), id)
 
 			if follow {
-				return streamLogsToStdout(cmd, client, id, true)
+				return followJob(cmd, client, id)
 			}
 			return nil
 		},
@@ -103,6 +103,6 @@ Examples
 	cmd.Flags().StringVar(&gpu, "gpu", "", "legacy GPU request (unavailable offline)")
 	cmd.Flags().Float64Var(&gpuMem, "gpu-memory", 0, "least GPU memory the job needs, GiB (implies --gpu any)")
 	cmd.Flags().StringVar(&gpuPref, "gpu-prefer", "", "when several GPUs fit: fast (default) or big")
-	cmd.Flags().BoolVar(&follow, "follow", false, "stream logs until the job finishes")
+	cmd.Flags().BoolVar(&follow, "follow", false, "wait for terminal status and exit with the job status")
 	Root.AddCommand(cmd)
 }

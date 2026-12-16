@@ -54,7 +54,7 @@ func (f *fakeOrchardClient) CreateVM(_ context.Context, spec orchard.VMSpec) (*o
 	return &orchard.VM{Name: spec.Name, Labels: spec.Labels}, nil
 }
 
-func (f *fakeOrchardClient) DeleteVM(_ context.Context, name string) error {
+func (f *fakeOrchardClient) DeleteVM(_ context.Context, name, expectedUID string) error {
 	f.deleted = append(f.deleted, name)
 
 	return nil

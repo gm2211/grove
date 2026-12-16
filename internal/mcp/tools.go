@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
 	"github.com/gm2211/grove/internal/apiclient"
 	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/server"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -62,7 +62,6 @@ type runArgs struct {
 	Kind           string            `json:"kind,omitempty" jsonschema:"job kind: shell (default), build, or agent"`
 	Wait           *bool             `json:"wait,omitempty" jsonschema:"poll until the job reaches a terminal state and return its result; default true"`
 	Xcode          bool              `json:"xcode,omitempty" jsonschema:"legacy host Xcode request, unavailable offline"`
-	TailLines      int               `json:"tail_lines,omitempty" jsonschema:"trailing log lines to include in the result when wait is true; default 200"`
 	GPU            string            `json:"gpu,omitempty" jsonschema:"legacy GPU request, unavailable offline"`
 	GPUMemoryGiB   float64           `json:"gpu_memory_gib,omitempty" jsonschema:"unavailable offline"`
 	GPUPrefer      string            `json:"gpu_prefer,omitempty" jsonschema:"unavailable offline"`
@@ -145,22 +144,17 @@ func (h *handlers) run(ctx context.Context, req *mcpsdk.CallToolRequest, args ru
 		return nil, &runResult{JobID: jobID}, nil
 	}
 
-	tailLines := args.TailLines
-	if tailLines <= 0 {
-		tailLines = 200
-	}
-
 	waitFor := timeout
 	if waitFor <= 0 || waitFor > maxWait {
 		waitFor = maxWait
 	}
 
-	return h.awaitJob(ctx, req, jobID, tailLines, waitFor)
+	return h.awaitJob(ctx, req, jobID, waitFor)
 }
 
 // awaitJob polls a job until it reaches a terminal status or waitFor elapses, sending MCP
 // progress notifications on the way if the caller attached a progress token.
-func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jobID string, tailLines int, waitFor time.Duration) (*mcpsdk.CallToolResult, *runResult, error) {
+func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jobID string, waitFor time.Duration) (*mcpsdk.CallToolResult, *runResult, error) {
 	deadline := time.Now().Add(waitFor)
 	var progressToken any
 	var session *mcpsdk.ServerSession
@@ -201,15 +195,10 @@ func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jo
 			if !isTerminal(job.Status) {
 				res.TimedOutWaiting = true
 			}
-			res.PendingReason = job.PendingReason
 			if job.QueuedUntil != nil && job.Status == dispatch.StatusPending {
 				res.QueuedUntil = job.QueuedUntil.Format(time.RFC3339)
 			}
-			if rc, lerr := h.client.JobLogs(ctx, jobID, false); lerr == nil {
-				data, _ := io.ReadAll(rc)
-				rc.Close()
-				res.LogTail = tail(string(data), tailLines)
-			}
+
 			return nil, res, nil
 		}
 
@@ -223,13 +212,10 @@ func (h *handlers) awaitJob(ctx context.Context, req *mcpsdk.CallToolRequest, jo
 	}
 }
 
-// progressMessage is the progress line for a polled job: its status, plus why it is still
-// pending when grove says so (queued behind a snooze, waiting for a free worker).
+// progressMessage exposes only the public job ID and status.
 func progressMessage(jobID string, job *dispatch.Job) string {
 	msg := fmt.Sprintf("job %s: %s", jobID, job.Status)
-	if job.Status == dispatch.StatusPending && job.PendingReason != "" {
-		msg += " (" + job.PendingReason + ")"
-	}
+
 	return msg
 }
 
@@ -240,18 +226,6 @@ func isTerminal(s dispatch.Status) bool {
 	default:
 		return false
 	}
-}
-
-// tail returns the last n lines of s.
-func tail(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	if len(lines) <= n {
-		return strings.Join(lines, "\n")
-	}
-	return strings.Join(lines[len(lines)-n:], "\n")
 }
 
 // --- grove_job_status ------------------------------------------------------------------------
@@ -284,23 +258,7 @@ type jobLogsResult struct {
 }
 
 func (h *handlers) jobLogs(ctx context.Context, _ *mcpsdk.CallToolRequest, args jobLogsArgs) (*mcpsdk.CallToolResult, *jobLogsResult, error) {
-	if strings.TrimSpace(args.JobID) == "" {
-		return nil, nil, errors.New("job_id is required")
-	}
-	tailLines := args.TailLines
-	if tailLines <= 0 {
-		tailLines = 200
-	}
-	rc, err := h.client.JobLogs(ctx, args.JobID, false)
-	if err != nil {
-		return nil, nil, err
-	}
-	data, err := io.ReadAll(rc)
-	rc.Close()
-	if err != nil {
-		return nil, nil, fmt.Errorf("read job logs: %w", err)
-	}
-	return nil, &jobLogsResult{JobID: args.JobID, LogTail: tail(string(data), tailLines)}, nil
+	return nil, nil, joboutput.ErrDisabled
 }
 
 // --- grove_job_cancel ------------------------------------------------------------------------

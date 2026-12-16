@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"math"
 	"os"
 	"os/signal"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/sandbox"
@@ -128,16 +126,9 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 	if err != nil {
 		return err
 	}
-	var uploader artifacts.Uploader
-	if ac, err := artifacts.New(cfg.Artifacts); err == nil {
-		uploader, _ = ac.(artifacts.Uploader)
-	} else {
-		slog.Warn("sandbox: artifact store unavailable; build artifacts won't be collected", "err", err)
-	}
 
 	runner := &sandbox.Runner{
 		Orchard:     oc,
-		Uploader:    uploader,
 		Slots:       sandbox.Slots{Dir: sandboxStateDir("sandbox-slots"), PerVM: 1},
 		Queue:       sandbox.Queue{Dir: sandboxStateDir("sandbox-queue")},
 		AttemptsDir: dispatch.DefaultAttemptsDir(),
@@ -145,8 +136,7 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 		WorkDir:     os.Getenv("NOMAD_TASK_DIR"),
 	}
 	if f.kind == sandbox.KindAgent {
-		// The sandbox template gives an agent a 10m kill_timeout; leave time to collect its
-		// output and remove its container.
+		// The sandbox template gives an agent a 10m kill_timeout. Reserve time for cleanup.
 		runner.StopGrace = 8 * time.Minute
 	}
 

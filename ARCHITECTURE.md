@@ -14,7 +14,7 @@ CLI / orchestrator -> Grove API -> Nomad sandbox allocation (control plane)
                              Orchard worker -> Tart VM
                                       |         one offline job
                                       |         then delete VM
-                              logs and artifacts
+                              status and exit code
 ```
 
 Current production submissions are offline-only for all three job kinds. See
@@ -28,7 +28,7 @@ Three separate responsibilities, three separate systems, and the seams are delib
 | Layer | Owns | Never knows about |
 |---|---|---|
 | **Orchard** (our fork) | VM lifecycle: create, place, restart, TTL, delete | jobs, Nomad |
-| **Nomad** | sandbox-runner scheduling on the control plane, queueing and logs | VMs, Tart, Orchard |
+| **Nomad** | sandbox-runner scheduling on the control plane, queueing and status | VMs, Tart, Orchard |
 | **grove** | desired fleet state, job submission API, UI, install | — it's the only layer that sees both |
 
 The VM is the job boundary. Nomad runs the sandbox driver on the control plane; no Nomad client
@@ -39,7 +39,7 @@ deleted afterwards. macOS concurrency is therefore bounded by the number of avai
 
 | Role | Runs | Where |
 |---|---|---|
-| `control-plane` | Orchard controller, Nomad server, grove server (API + UI), the artifact store (a local directory) | the always-on Linux box, or one Mac |
+| `control-plane` | Orchard controller, Nomad server, grove server (API + UI), historical artifact retention (a local directory) | the always-on Linux box, or one Mac |
 | `worker` | Orchard worker (+ tart), launchd-supervised | every Mac |
 | `client` | just the `grove` CLI / MCP server pointed at the control plane | your laptop |
 
@@ -79,10 +79,10 @@ internal/config/           ~/.config/grove/config.yaml  (CONTRACT — see below)
 internal/orchard/          Orchard client interface + impl over github.com/cirruslabs/orchard/pkg/client (fork)
 internal/nomad/            Nomad client interface + impl over github.com/hashicorp/nomad/api
 internal/fleet/            fleet.yaml spec → desired VMs; reconciler loop
-internal/dispatch/         JobRequest → parameterized Nomad job; status; logs
+internal/dispatch/         JobRequest → parameterized Nomad job; status; output quarantine
 internal/server/           HTTP API (/api/v1/…) + embedded UI; token auth
 internal/gitauth/          operator-armed credential for cloning private repos (off by default)
-internal/mcp/              MCP server (stdio) exposing dispatch/status/logs/fleet tools
+internal/mcp/              MCP server (stdio) exposing dispatch/status/fleet tools
 internal/install/          role bootstrap: brew deps, launchd plists, configs, tailscale checks
 ui/                        Vite + React + TS SPA; built output embedded by internal/server/ui.go
 images/                    Packer templates: linux-worker, macos-worker (nomad + tailscale + tools)
@@ -191,7 +191,7 @@ all kinds require a configured isolated non-GPU pool, even when a shared pool is
 named. Automatic placement considers compatible isolated pools only. Credentials, named secrets,
 GPU requests, custom environments/toolchains and host Xcode requests are refused.
 
-- `build`: fetch source on the control plane, run the script in an offline VM and collect artifacts.
+- `build`: fetch source on the control plane, run the script in an offline VM and report status/exit code.
 - `agent`: offline work against a checkout; hosted API access from the guest is unavailable.
 - `shell`: an offline command in a disposable VM, with no repository required.
 
@@ -204,7 +204,8 @@ Repository URLs must be canonical `https://github.com/<owner>/<repo>[.git]`. The
 fetch pins a validated public destination, refuses redirects and performs no checkout there.
 Private sourcing still requires an operator-armed credential and an authorized submitter;
 the token never enters the guest. The checkout, tools and dependencies must support offline
-execution. Logs, exit status and artifacts return through Orchard. See [docs/JOBS.md](docs/JOBS.md)
+execution. Status and exit codes return through Orchard. Job logs and artifacts are denied at source and
+at the API, including for old records. There is no output opt-in. See [docs/JOBS.md](docs/JOBS.md)
 and [docs/OFFLINE.md](docs/OFFLINE.md).
 
 ## grove HTTP API (v1)
@@ -226,11 +227,11 @@ wins: a bad one is a 401 even from a granted peer. See `internal/tsauth` and doc
 | POST | `/workers/{name}/tailscale/update` · `/fleet/tailscale/update` | operator-only: ask a worker's Mac (or every one, and the control plane's machine) to update Tailscale now → `{worker, requested, version, latest, note}` per machine. `GET /fleet` shows each worker's `tailscale` (`variant`, `version`, `latest`, `updateAvailable`, `updateBlocked`, `updateState`, `updateResult`) and `controlPlaneTailscale`. The request names no version; the Mac's root helper installs Tailscale's signed pkg or upgrades Homebrew's — docs/OPERATIONS.md "Updating Tailscale from the control plane" |
 | POST | `/vms/{name}/recycle` | drain (via Nomad) then delete; reconciler recreates |
 | POST | `/workers/{name}/pause` · `/resume` | Orchard cordon, recorded as an operator reason. A paused worker's VMs drain and are deleted on the next reconcile tick. `resume` does not end a snooze (409) |
-| POST · GET | `/workers/{name}/snooze` · `/wake` | timed pause that resumes by itself (`{for? , until? , now?, note?}`, at most 24h, default 2h) → `{worker, until, mode, reasons, requeued, leftRunning}`; GET reads it; `wake` → `{worker, resumed, stillPausedBecause}`. Operator, or a credential with scope `worker:snooze:<name>` for that worker only. Jobs queue (`pendingReason`, `queuedUntil`) instead of failing; see docs/OPERATIONS.md "Snoozing your own Mac" |
+| POST · GET | `/workers/{name}/snooze` · `/wake` | timed pause that resumes by itself (`{for? , until? , now?, note?}`, at most 24h, default 2h) → `{worker, until, mode, reasons, requeued, leftRunning}`; GET reads it; `wake` → `{worker, resumed, stillPausedBecause}`. Operator, or a credential with scope `worker:snooze:<name>` for that worker only. Jobs queue (`status: pending`, `queuedUntil`) instead of failing; see docs/OPERATIONS.md "Snoozing your own Mac" |
 | GET | `/jobs` · `/jobs/{id}` | list / status. An operator sees every job; any other credential sees only the jobs it submitted (403 on someone else's). `request.env` keeps its keys but every value reads `[redacted]`, for every caller |
 | POST | `/jobs` | JobRequest → `{id}`; JobRequest.idempotencyKey replays the existing job (no re-dispatch) instead of creating a new one; JobRequest.timeout is a duration string ("30m", "2h") or a number of *seconds* (never nanoseconds) — see `docs/JOBS.md` |
-| GET | `/jobs/{id}/logs?follow=1` | same ownership rule as `/jobs/{id}`. SSE / chunked log stream; `Accept: application/x-ndjson` + `&sinceOffset=N` streams `{offset,ts,stream,line}` objects, resumable by offset |
-| GET | `/jobs/{id}/artifacts/{path}` | streams one artifact from the control plane's artifact store; same ownership rule as `/jobs/{id}`. A path with a `.`/`..`/empty segment or a leading `/` (checked after URL-decoding) is a 400. Always served `Content-Disposition: attachment` + `X-Content-Type-Options: nosniff`, so a browser downloads it rather than rendering job output on grove's origin |
+| GET | `/jobs/{id}/logs` | Always 403 for authenticated requests, including historical jobs. `follow`, offsets and response formats cannot enable output. |
+| GET | `/jobs/{id}/artifacts/{path}` | Always 403 for authenticated requests. No artifact enumeration or download, including historical files; retention still removes old files. |
 | DELETE | `/jobs/{id}` · POST `/jobs/{id}/cancel` | cancel (same operation, two spellings) |
 | GET · POST · DELETE | `/access/devices` · `/access/devices/{id}` | operator-only: list device credentials / mint one (`{name, scopes}` → `{token, device}`; the raw token is returned only here, once) / revoke one |
 | GET | `/compute` | every GPU a job can ask for: per GPU pool and worker, backend (`cuda`/`metal`), model, memory (unified on Apple silicon), `usableMemoryMiB`, online/paused, and each GPU pool's running/pending counts. Read scope; names no job. inventory only for current submissions; offline admission refuses GPU jobs — docs/GPU.md |

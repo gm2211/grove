@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gm2211/grove/internal/artifacts"
+	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/nomad"
 )
 
@@ -291,7 +290,7 @@ func TestSubmit_DifferentOrEmptyIdempotencyKeys_BothDispatch(t *testing.T) {
 func TestGet_NotFound(t *testing.T) {
 	nc := &fakeNomad{}
 	svc := newTestService(t, nc)
-	_, err := svc.Get(context.Background(), "nope")
+	_, err := getInternalJob(t, svc, "nope")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -314,7 +313,7 @@ func TestGet_ReconcilesFromAllocations(t *testing.T) {
 		},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -343,7 +342,7 @@ func TestGet_FailedExitCodeMapsToFailed(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "complete", ExitCode: &exit, CreatedAt: time.Now()}},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -366,7 +365,7 @@ func TestGet_ExitCode124MapsToTimedOut(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "complete", ExitCode: &exit, CreatedAt: time.Now()}},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -390,7 +389,7 @@ func TestGet_SignalPopulatesHumanName(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "complete", ExitCode: &exit, Signal: &sig, CreatedAt: time.Now()}},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -414,7 +413,7 @@ func TestGet_LostAllocationSetsFailureReason(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "lost", CreatedAt: time.Now()}},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -439,7 +438,7 @@ func TestGet_InfraFaultSetsFailureReasonFromNomadEvent(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "failed", FailureReason: "failed to pull image", CreatedAt: time.Now()}},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -466,7 +465,7 @@ func TestGet_PopulatesPlacementFromNode(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", NodeID: "node-1", ClientStatus: "complete", ExitCode: &exit, CreatedAt: time.Now()}},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -514,7 +513,7 @@ func TestCancel_MarksCanceledAndStopsQuerying(t *testing.T) {
 		t.Fatalf("expected 1 StopJob call, got %d", len(nc.stopCalls))
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -524,7 +523,7 @@ func TestCancel_MarksCanceledAndStopsQuerying(t *testing.T) {
 
 	// A terminal (canceled) job must never be re-queried against Nomad.
 	nc.allocationsErr = errors.New("must not be called for a terminal job")
-	if _, err := svc.Get(context.Background(), job.ID); err != nil {
+	if _, err := getInternalJob(t, svc, job.ID); err != nil {
 		t.Fatalf("Get after cancel unexpectedly queried nomad: %v", err)
 	}
 }
@@ -562,102 +561,7 @@ func TestStore_PersistsAcrossRestart(t *testing.T) {
 	}
 }
 
-func TestLogs_MergesStdoutAndStderr(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestService(t, nc)
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-
-	dispatchedJobID := nc.dispatchCalls[0].jobName + "/dispatch-1"
-	nc.allocationsByJob = map[string][]nomad.Allocation{
-		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "running", CreatedAt: time.Now()}},
-	}
-	nc.logsFunc = func(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
-		if stream == "stdout" {
-			return io.NopCloser(strings.NewReader("out-line\n")), nil
-		}
-		return io.NopCloser(strings.NewReader("err-line\n")), nil
-	}
-
-	rc, err := svc.Logs(context.Background(), job.ID, false)
-	if err != nil {
-		t.Fatalf("Logs: %v", err)
-	}
-	defer rc.Close()
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
-	combined := string(data)
-	if !strings.Contains(combined, "out-line") || !strings.Contains(combined, "err-line") {
-		t.Errorf("combined logs missing content: %q", combined)
-	}
-}
-
-func TestLogs_NoAllocationYet(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestService(t, nc)
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	if _, err := svc.Logs(context.Background(), job.ID, false); !errors.Is(err, ErrNoAllocationYet) {
-		t.Fatalf("Logs err = %v, want ErrNoAllocationYet", err)
-	}
-}
-
-func TestLogLines_TagsStreamPerLine(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestService(t, nc)
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-
-	dispatchedJobID := nc.dispatchCalls[0].jobName + "/dispatch-1"
-	nc.allocationsByJob = map[string][]nomad.Allocation{
-		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "running", CreatedAt: time.Now()}},
-	}
-	nc.logsFunc = func(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
-		if stream == "stdout" {
-			return io.NopCloser(strings.NewReader("out-1\nout-2\n")), nil
-		}
-		return io.NopCloser(strings.NewReader("err-1\n")), nil
-	}
-
-	lines, err := svc.LogLines(context.Background(), job.ID, false)
-	if err != nil {
-		t.Fatalf("LogLines: %v", err)
-	}
-
-	var stdoutLines, stderrLines []string
-	for ln := range lines {
-		switch ln.Stream {
-		case "stdout":
-			stdoutLines = append(stdoutLines, ln.Line)
-		case "stderr":
-			stderrLines = append(stderrLines, ln.Line)
-		default:
-			t.Errorf("unexpected stream %q for line %q", ln.Stream, ln.Line)
-		}
-		if ln.Time.IsZero() {
-			t.Errorf("line %q has zero Time", ln.Line)
-		}
-	}
-
-	if len(stdoutLines) != 2 || stdoutLines[0] != "out-1" || stdoutLines[1] != "out-2" {
-		t.Errorf("stdoutLines = %v, want [out-1 out-2]", stdoutLines)
-	}
-	if len(stderrLines) != 1 || stderrLines[0] != "err-1" {
-		t.Errorf("stderrLines = %v, want [err-1]", stderrLines)
-	}
-}
-
-func TestGet_PopulatesArtifactsOnTerminalStatus(t *testing.T) {
+func TestGet_NeverEnumeratesArtifactsOnTerminalStatus(t *testing.T) {
 	nc := &fakeNomad{}
 	fa := &fakeArtifacts{
 		objectsByPrefix: map[string][]artifacts.Object{},
@@ -687,48 +591,25 @@ func TestGet_PopulatesArtifactsOnTerminalStatus(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "complete", ExitCode: &exit, CreatedAt: time.Now()}},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if len(got.Artifacts) != 1 {
-		t.Fatalf("artifacts = %+v, want 1 entry", got.Artifacts)
-	}
-	art := got.Artifacts[0]
-	if art.Path != "out.bin" || art.Size != 42 || art.ContentType != "application/octet-stream" {
-		t.Errorf("artifact = %+v", art)
-	}
-	wantURL := "/api/v1/jobs/" + job.ID + "/artifacts/out.bin"
-	if art.URL != wantURL {
-		t.Errorf("artifact URL = %q, want %q", art.URL, wantURL)
-	}
-	if len(fa.listCalls) != 1 || fa.listCalls[0] != prefix {
-		t.Errorf("listCalls = %v, want [%s]", fa.listCalls, prefix)
+	if len(got.Artifacts) != 0 || len(fa.listCalls) != 0 {
+		t.Fatal("artifact metadata was accessed")
 	}
 
-	// A second Get shouldn't re-list — Artifacts are already populated.
-	if _, err := svc.Get(context.Background(), job.ID); err != nil {
+	// Repeated reads must also leave the artifact store untouched.
+	if _, err := getInternalJob(t, svc, job.ID); err != nil {
 		t.Fatalf("Get (second): %v", err)
 	}
-	if len(fa.listCalls) != 1 {
-		t.Errorf("listCalls after second Get = %d, want still 1 (terminal job, no re-list)", len(fa.listCalls))
-	}
-}
-
-func TestLogLines_NoAllocationYet(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestService(t, nc)
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	if _, err := svc.LogLines(context.Background(), job.ID, false); !errors.Is(err, ErrNoAllocationYet) {
-		t.Fatalf("LogLines err = %v, want ErrNoAllocationYet", err)
+	if len(fa.listCalls) != 0 {
+		t.Errorf("listCalls after second Get = %d, want 0", len(fa.listCalls))
 	}
 }
 
 // newTestServiceWithOpts is like newTestService but lets the caller tweak Options (e.g.
-// AllocationPollInterval, Pools) before New is called.
+// Pools) before New is called.
 func newTestServiceWithOpts(t *testing.T, nc *fakeNomad, opts Options) Service {
 	t.Helper()
 	opts.StorePath = filepath.Join(t.TempDir(), "jobs.json")
@@ -743,356 +624,6 @@ func newTestServiceWithOpts(t *testing.T, nc *fakeNomad, opts Options) Service {
 		t.Fatalf("New: %v", err)
 	}
 	return svc
-}
-
-// TestLogs_FollowWaitsForAllocation reproduces the live-run defect: `grove dispatch --follow`
-// used to 502 immediately ("job has no allocation yet") because Logs/LogLines never waited for
-// Nomad to actually place the job. With follow=true, Logs must instead poll until an allocation
-// shows up (here, ListAllocations returns empty for the first 3 calls, simulating a job that
-// takes a few polls to get placed) and then stream normally.
-func TestLogs_FollowWaitsForAllocation(t *testing.T) {
-	nc := &fakeNomad{allocationsEmptyCalls: 3}
-	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, AllocationPollInterval: 5 * time.Millisecond})
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-
-	dispatchedJobID := nc.dispatchCalls[0].jobName + "/dispatch-1"
-	nc.allocationsByJob = map[string][]nomad.Allocation{
-		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "running", CreatedAt: time.Now()}},
-	}
-	nc.logsFunc = func(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
-		if stream == "stdout" {
-			return io.NopCloser(strings.NewReader("out-line\n")), nil
-		}
-		return io.NopCloser(strings.NewReader("")), nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	rc, err := svc.Logs(ctx, job.ID, true)
-	if err != nil {
-		t.Fatalf("Logs: %v", err)
-	}
-	defer rc.Close()
-	data, err := io.ReadAll(rc)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
-	if !strings.Contains(string(data), "out-line") {
-		t.Errorf("logs = %q, want to contain out-line", string(data))
-	}
-	if nc.allocationsCallCount < 4 {
-		t.Errorf("allocationsCallCount = %d, want >= 4 (3 empty + 1 hit)", nc.allocationsCallCount)
-	}
-}
-
-// TestLogs_FollowGivesUpAtContextDeadline asserts that a follow=true request bounded by a short
-// ctx deadline (mirroring the HTTP handler's `?wait=` timeout) gives up with ErrNoAllocationYet
-// instead of blocking forever when an allocation never shows up.
-func TestLogs_FollowGivesUpAtContextDeadline(t *testing.T) {
-	nc := &fakeNomad{} // ListAllocations always returns empty — no allocation ever appears.
-	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, AllocationPollInterval: 5 * time.Millisecond})
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	_, err = svc.Logs(ctx, job.ID, true)
-	elapsed := time.Since(start)
-	if !errors.Is(err, ErrNoAllocationYet) {
-		t.Fatalf("Logs err = %v, want ErrNoAllocationYet", err)
-	}
-	if elapsed > 2*time.Second {
-		t.Errorf("Logs took %s to give up, want well under its bounding context's budget", elapsed)
-	}
-}
-
-// TestLogs_FollowOnAlreadyTerminalJobDoesNotHang is the direct regression test for the live-run
-// defect: `curl .../jobs/<id>/logs?follow=1` hung forever (no response headers for 60s+) against a
-// job that was already `failed` with an allocation, because Nomad's AllocFS Logs API keeps a
-// follow=true stream open past task completion. Logs must recognize the job is already terminal
-// and fetch the captured log the same way a one-shot request would (nomad.Client.Logs called with
-// follow=false), never handing the already-terminal case to a follow=true nomad call at all.
-func TestLogs_FollowOnAlreadyTerminalJobDoesNotHang(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
-		LogTerminalPollInterval: 10 * time.Millisecond,
-		LogStreamGracePeriod:    10 * time.Millisecond,
-	})
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-
-	dispatchedJobID := nc.dispatchCalls[0].jobName + "/dispatch-1"
-	nc.allocationsByJob = map[string][]nomad.Allocation{
-		dispatchedJobID: {{
-			ID: "alloc-1", ClientStatus: "failed", ExitCode: ptrInt(127),
-			CreatedAt: time.Now(), FinishedAt: ptrTime(time.Now()),
-		}},
-	}
-
-	var sawFollow bool
-	nc.logsFunc = func(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
-		if follow {
-			sawFollow = true
-			// If Logs actually used this (instead of downgrading to a one-shot fetch), the test
-			// would hang until its own context deadline — exactly the live defect.
-			return &blockingFollowReader{ctx: ctx}, nil
-		}
-		if stream == "stdout" {
-			return io.NopCloser(strings.NewReader("boom\n")), nil
-		}
-		return io.NopCloser(strings.NewReader("")), nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	start := time.Now()
-	rc, err := svc.Logs(ctx, job.ID, true)
-	if err != nil {
-		t.Fatalf("Logs: %v", err)
-	}
-	defer rc.Close()
-	data, err := io.ReadAll(rc)
-	elapsed := time.Since(start)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
-	if elapsed > 2*time.Second {
-		t.Errorf("Logs on an already-terminal job took %s, want near-instant (no follow wait)", elapsed)
-	}
-	if sawFollow {
-		t.Error("Logs called nomad.Logs with follow=true for an already-terminal job — want it downgraded to a one-shot fetch")
-	}
-	if !strings.Contains(string(data), "boom") {
-		t.Errorf("logs = %q, want to contain boom", string(data))
-	}
-}
-
-// TestLogLines_FollowAndNoFollowAgreeOnTerminalJob is the regression test for the reported
-// "follow=1 may return only stdout" defect: for an already-terminal job with both stdout and
-// stderr non-empty, follow=true (which streamContext/isTerminal downgrades to a one-shot,
-// follow=false fetch against Nomad — see TestLogs_FollowOnAlreadyTerminalJobDoesNotHang) and
-// follow=false must return the exact same merged set of lines. Verified live against a real grove
-// server that the actual root cause was one layer deeper (internal/nomad/client.go's Logs — see
-// TestStreamLogs_FramesDrainedBeforeConcurrentErrSignal): both follow=true and follow=false
-// nondeterministically dropped lines there, not just follow=true relative to follow=false. This
-// test guards the dispatch-layer contract (both modes agree) regardless of which layer a future
-// regression reintroduces a discrepancy in.
-func TestLogLines_FollowAndNoFollowAgreeOnTerminalJob(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
-		LogTerminalPollInterval: 10 * time.Millisecond,
-		LogStreamGracePeriod:    10 * time.Millisecond,
-	})
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	dispatchedJobID := nc.dispatchCalls[0].jobName + "/dispatch-1"
-	nc.allocationsByJob = map[string][]nomad.Allocation{
-		dispatchedJobID: {{
-			ID: "alloc-1", ClientStatus: "failed", ExitCode: ptrInt(1),
-			CreatedAt: time.Now(), FinishedAt: ptrTime(time.Now()),
-		}},
-	}
-	nc.logsFunc = func(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
-		if stream == "stdout" {
-			return io.NopCloser(strings.NewReader("out1\nout2\n")), nil
-		}
-		return io.NopCloser(strings.NewReader("err1\nerr2\n")), nil
-	}
-
-	collect := func(follow bool) []string {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		lines, err := svc.LogLines(ctx, job.ID, follow)
-		if err != nil {
-			t.Fatalf("LogLines(follow=%v): %v", follow, err)
-		}
-		var got []string
-		for ln := range lines {
-			got = append(got, ln.Stream+":"+ln.Line)
-		}
-		sort.Strings(got) // merge order across the two streams is best-effort; compare as sets
-		return got
-	}
-
-	want := []string{"stderr:err1", "stderr:err2", "stdout:out1", "stdout:out2"}
-	if got := collect(false); !slicesEqual(got, want) {
-		t.Fatalf("follow=false lines = %v, want %v", got, want)
-	}
-	if got := collect(true); !slicesEqual(got, want) {
-		t.Fatalf("follow=true lines = %v, want %v", got, want)
-	}
-}
-
-func slicesEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// TestLogs_FollowEndsPromptlyWhenJobBecomesTerminal covers the other half of the same defect: a
-// job that's still running when the follow request starts but finishes while the stream is open.
-// nomad.Logs is (correctly) called with follow=true here and returns a reader that never EOFs —
-// Logs must notice (via watchForTerminal polling job status) once the allocation flips to a
-// terminal status and sever the stream within a few seconds, not hang for the rest of the
-// request's context budget.
-func TestLogs_FollowEndsPromptlyWhenJobBecomesTerminal(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
-		AllocationPollInterval:  5 * time.Millisecond,
-		LogTerminalPollInterval: 10 * time.Millisecond,
-		LogStreamGracePeriod:    20 * time.Millisecond,
-	})
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-
-	dispatchedJobID := nc.dispatchCalls[0].jobName + "/dispatch-1"
-	nc.allocationsByJob = map[string][]nomad.Allocation{
-		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "running", CreatedAt: time.Now()}},
-	}
-
-	nc.logsFunc = func(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
-		if !follow {
-			return io.NopCloser(strings.NewReader("")), nil
-		}
-		var data []byte
-		if stream == "stdout" {
-			data = []byte("out-line\n")
-		}
-		return &blockingFollowReader{ctx: ctx, data: data}, nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	rc, err := svc.Logs(ctx, job.ID, true)
-	if err != nil {
-		t.Fatalf("Logs: %v", err)
-	}
-	defer rc.Close()
-
-	// Flip the allocation to terminal shortly after the stream opens, mimicking the job finishing
-	// mid-follow.
-	go func() {
-		time.Sleep(30 * time.Millisecond)
-		nc.mu.Lock()
-		nc.allocationsByJob[dispatchedJobID] = []nomad.Allocation{{
-			ID: "alloc-1", ClientStatus: "complete", ExitCode: ptrInt(0),
-			CreatedAt: time.Now(), FinishedAt: ptrTime(time.Now()),
-		}}
-		nc.mu.Unlock()
-	}()
-
-	start := time.Now()
-	data, err := io.ReadAll(rc)
-	elapsed := time.Since(start)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
-	if !strings.Contains(string(data), "out-line") {
-		t.Errorf("logs = %q, want to contain out-line", string(data))
-	}
-	if elapsed > 3*time.Second {
-		t.Errorf("Logs took %s to end after its job went terminal, want well under a few seconds", elapsed)
-	}
-}
-
-// TestLogLines_FollowEndsPromptlyWhenJobBecomesTerminal is the NDJSON-mode (LogLines) counterpart
-// of TestLogs_FollowEndsPromptlyWhenJobBecomesTerminal.
-func TestLogLines_FollowEndsPromptlyWhenJobBecomesTerminal(t *testing.T) {
-	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
-		AllocationPollInterval:  5 * time.Millisecond,
-		LogTerminalPollInterval: 10 * time.Millisecond,
-		LogStreamGracePeriod:    20 * time.Millisecond,
-	})
-
-	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-
-	dispatchedJobID := nc.dispatchCalls[0].jobName + "/dispatch-1"
-	nc.allocationsByJob = map[string][]nomad.Allocation{
-		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "running", CreatedAt: time.Now()}},
-	}
-
-	nc.logsFunc = func(ctx context.Context, allocID, task, stream string, follow bool) (io.ReadCloser, error) {
-		if !follow {
-			return io.NopCloser(strings.NewReader("")), nil
-		}
-		var data []byte
-		if stream == "stdout" {
-			data = []byte("out-line\n")
-		}
-		return &blockingFollowReader{ctx: ctx, data: data}, nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	lines, err := svc.LogLines(ctx, job.ID, true)
-	if err != nil {
-		t.Fatalf("LogLines: %v", err)
-	}
-
-	go func() {
-		time.Sleep(30 * time.Millisecond)
-		nc.mu.Lock()
-		nc.allocationsByJob[dispatchedJobID] = []nomad.Allocation{{
-			ID: "alloc-1", ClientStatus: "complete", ExitCode: ptrInt(0),
-			CreatedAt: time.Now(), FinishedAt: ptrTime(time.Now()),
-		}}
-		nc.mu.Unlock()
-	}()
-
-	start := time.Now()
-	var got []LogLine
-	done := make(chan struct{})
-	go func() {
-		for ln := range lines {
-			got = append(got, ln)
-		}
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("LogLines channel did not close within 3s of its job going terminal")
-	}
-	elapsed := time.Since(start)
-	if elapsed > 3*time.Second {
-		t.Errorf("LogLines took %s to end after its job went terminal, want well under a few seconds", elapsed)
-	}
-	found := false
-	for _, ln := range got {
-		if ln.Stream == "stdout" && ln.Line == "out-line" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("lines = %+v, want a stdout \"out-line\" entry", got)
-	}
 }
 
 func TestSubmit_RejectsResourceHintExceedingPoolDefaults(t *testing.T) {
@@ -1144,7 +675,7 @@ func TestGet_OrphanedNomadJobMarksLost(t *testing.T) {
 
 	nc.allocationsErr = fmt.Errorf("job not found: %w", nomad.ErrNotFound)
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -1160,7 +691,7 @@ func TestGet_OrphanedNomadJobMarksLost(t *testing.T) {
 
 	// The job is now terminal — a further Get must never re-query Nomad for it.
 	nc.allocationsErr = errors.New("must not be called for a terminal (lost) job")
-	if _, err := svc.Get(context.Background(), job.ID); err != nil {
+	if _, err := getInternalJob(t, svc, job.ID); err != nil {
 		t.Fatalf("Get after orphan-detection unexpectedly re-queried nomad: %v", err)
 	}
 }
@@ -1179,7 +710,7 @@ func TestGet_StuckPendingPastTimeoutMarksLost(t *testing.T) {
 
 	time.Sleep(5 * time.Millisecond)
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -1206,11 +737,11 @@ func TestGet_StuckPendingStopFailsStaysPending(t *testing.T) {
 	}
 	time.Sleep(5 * time.Millisecond)
 
-	if _, err := svc.Get(context.Background(), job.ID); err == nil {
+	if _, err := getInternalJob(t, svc, job.ID); err == nil {
 		t.Fatal("Get should report the failed stop")
 	}
 	nc.stopErr = nil
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil || got.Status != StatusLost {
 		t.Fatalf("after Nomad recovers: status=%v err=%v, want lost", got, err)
 	}
@@ -1251,7 +782,7 @@ func TestGet_PendingWithinTimeoutStaysPending(t *testing.T) {
 		t.Fatalf("Submit: %v", err)
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -1288,7 +819,7 @@ func TestGet_PendingReasonFromBlockedEvaluation(t *testing.T) {
 		},
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -1314,7 +845,7 @@ func TestGet_PendingReasonEmptyWithoutEvaluations(t *testing.T) {
 		t.Fatalf("Submit: %v", err)
 	}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -1342,7 +873,7 @@ func TestGet_PendingReasonClearedOnceRunning(t *testing.T) {
 			},
 		}},
 	}
-	if got, err := svc.Get(context.Background(), job.ID); err != nil || got.PendingReason == "" {
+	if got, err := getInternalJob(t, svc, job.ID); err != nil || got.PendingReason == "" {
 		t.Fatalf("Get (pending): got=%+v err=%v, want a non-empty PendingReason", got, err)
 	}
 
@@ -1350,7 +881,7 @@ func TestGet_PendingReasonClearedOnceRunning(t *testing.T) {
 		dispatchedJobID: {{ID: "alloc-1", ClientStatus: "running", CreatedAt: time.Now()}},
 	}
 	time.Sleep(2 * time.Millisecond) // let the newTestService StatusTTL cache entry from the pending Get expire
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatalf("Get (running): %v", err)
 	}
@@ -1425,7 +956,7 @@ func TestGet_SealedPoolExit125IsLost(t *testing.T) {
 		nc.allocationsByJob = map[string][]nomad.Allocation{
 			nc.dispatchCalls[0].jobName + "/dispatch-1": {{ID: "alloc-1", ClientStatus: "complete", ExitCode: &exit, CreatedAt: time.Now()}},
 		}
-		got, err := svc.Get(context.Background(), job.ID)
+		got, err := getInternalJob(t, svc, job.ID)
 		if err != nil {
 			t.Fatalf("Get: %v", err)
 		}
@@ -1440,4 +971,48 @@ func TestGet_SealedPoolExit125IsLost(t *testing.T) {
 			t.Errorf("failure reason = %v, want it to name the sealed VM", got.FailureReason)
 		}
 	}
+}
+
+func TestAllLogReadersRefuseBeforeAnyLookup(t *testing.T) {
+	svc := &service{} // No Nomad client or store: neither may be accessed.
+	for _, id := range []string{"", "missing", "historical"} {
+		for _, follow := range []bool{false, true} {
+			rc, err := svc.Logs(context.Background(), id, follow)
+			if rc != nil || !errors.Is(err, joboutput.ErrDisabled) {
+				t.Fatal("log reader not quarantined")
+			}
+			lines, err := svc.LogLines(context.Background(), id, follow)
+			if lines != nil || !errors.Is(err, joboutput.ErrDisabled) {
+				t.Fatal("structured log reader not quarantined")
+			}
+		}
+	}
+}
+
+// getInternalJob keeps tests of internal scheduling diagnostics independent from
+// the public output quarantine. Every call first checks the public reader.
+func getInternalJob(t *testing.T, svc Service, id string) (*Job, error) {
+	t.Helper()
+	exposed, err := svc.Get(context.Background(), id)
+	if err != nil {
+		return nil, err
+	}
+	if len(exposed.Artifacts) != 0 || exposed.Meta != nil || exposed.FailureReason != nil || exposed.PendingReason != "" || exposed.Signal != nil {
+		t.Fatal("public job reader leaked output metadata")
+	}
+	for _, a := range exposed.Attempts {
+		if a.Reason != "" {
+			t.Fatal("attempt reason leaked")
+		}
+	}
+	for _, e := range exposed.Evictions {
+		if e.Reason != "" {
+			t.Fatal("eviction reason leaked")
+		}
+	}
+	rec, ok := svc.(*service).store.get(id)
+	if !ok {
+		t.Fatal("reconciled record missing")
+	}
+	return &rec.Job, nil
 }

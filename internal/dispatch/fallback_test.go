@@ -41,7 +41,7 @@ func TestFallback_NoLinuxNodes_MovesToMacOS(t *testing.T) {
 	original := nc.dispatchCalls[0]
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-agent-linux/dispatch-1": noLinuxNodes()}
 
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestFallback_NoLinuxNodes_MovesToMacOS(t *testing.T) {
 
 	// Moved once only.
 	svc.cache = map[string]cachedStatus{}
-	if _, err := svc.Get(context.Background(), job.ID); err != nil {
+	if _, err := getInternalJob(t, svc, job.ID); err != nil {
 		t.Fatal(err)
 	}
 	if len(nc.dispatchCalls) != 2 {
@@ -82,7 +82,7 @@ func TestFallback_BusyPoolWaitsForFallbackAfter(t *testing.T) {
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": {{Status: "blocked", FailedTGAllocs: map[string]nomad.AllocationMetric{
 		"main": {DimensionExhausted: map[string]int{"memory": 1}, NodesEvaluated: 1},
 	}}}}
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestFallback_PinPoolStays(t *testing.T) {
 			t.Fatal(err)
 		}
 		nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
-		got, err := svc.Get(context.Background(), job.ID)
+		got, err := getInternalJob(t, svc, job.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestFallback_StopsAfterRepeatedFailuresThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-agent-linux/dispatch-1": noLinuxNodes()}
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestFallback_SkipsAPoolWithNoReadyNode(t *testing.T) {
 				t.Fatal(err)
 			}
 			nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-agent-linux/dispatch-1": noLinuxNodes()}
-			got, err := svc.Get(context.Background(), job.ID)
+			got, err := getInternalJob(t, svc, job.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -212,7 +212,7 @@ func TestFallback_NeverAcrossOperatingSystems(t *testing.T) {
 		t.Fatal(err)
 	}
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestFallback_NeverIntoAGPUNodePool(t *testing.T) {
 		t.Fatal(err)
 	}
 	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-shell-linux/dispatch-1": noLinuxNodes()}
-	got, err := svc.Get(context.Background(), job.ID)
+	got, err := getInternalJob(t, svc, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

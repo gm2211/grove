@@ -1,8 +1,9 @@
 id: broker
 name: Credential broker
 prose: >-
-  A job holds gph1_ placeholders; the broker on its worker swaps them for real tokens on the way to
-  a fixed set of upstreams.
+  Legacy jobs used placeholders that the worker broker swapped for tokens on the way to
+  fixed upstreams. S8 concerns substitution only. See S28 for provider effects and the
+  offline dispatcher's empty publication.
 behaviors:
   - id: broker-swaps-safely
     description: >-

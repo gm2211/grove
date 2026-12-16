@@ -3,8 +3,11 @@
 Every build, agent and shell command requires a fresh, isolated Linux or macOS VM.
 Assume any dependency can read the checkout and environment, control the result, and
 write arbitrary logs and artifacts. Keep signing, publishing, deployment, and release
-credentials in a separate trusted process. Never run returned binaries on a worker
-or control plane as a verification step.
+credentials in a separate trusted process. Jobs cannot submit logs or artifacts
+for retrieval. Grove also
+withholds historical output and free-form diagnostics. Old data remains subject to
+retention and direct administrative access. Exit code, timing and resource use
+remain observable, so never send secrets to a job.
 
 ## Upgrade order
 
@@ -16,7 +19,9 @@ or control plane as a verification step.
    preloads the default runner by digest. A custom runner must be preloaded under the
    exact reference in the pool. Bake dependencies into the runner or vendor them in
    source. The macOS [image build](../images/macos-worker/macos-worker.pkr.hcl) uses
-   RPC without clipboard support. Include Xcode in the guest when needed. Keep
+   RPC without clipboard support. Rebuild macOS images with the PAM gates for
+   su and login. Isolated startup verifies them and refuses older images with a
+   missing or misplaced rule. Include Xcode in the guest when needed. Keep
    credentials, user data and previous build state out of both images.
 3. Upgrade the control plane and worker binaries together. Rerender the Orchard
    controller, Nomad and worker services with the matching installer. The controller
@@ -35,7 +40,7 @@ or control plane as a verification step.
    Grove automatically migrates byte-for-byte matches of either earlier starter
    fleet to one Linux VM and one macOS VM per eligible worker. This increases idle
    memory use compared with scaling from zero. Edited files are never rewritten.
-   Missing or empty `network` selects `isolated`. Explicit `shared` entries are ineligible
+   Missing or empty `network` selects `isolated`. Cloud machines and explicit `shared` entries are ineligible
    for dispatch. Remove elastic sizing, GPU settings, `hostXcode`, custom job
    environments and live toolchain downloads from job pools. A minimal example follows.
    Replace both image references with your own reviewed versions.
@@ -88,6 +93,49 @@ can time out. Never fall back to a shared template.
   arbitrary values supplied by callers are visible to dependencies. Job outputs can
   carry private data or malicious content even with all networking disabled.
 
+## Disposable Tart check on Apple silicon
+
+Set GROVE_OFFLINE_TART_IMAGE to the digest-qualified reference of a trusted,
+locally cached Grove Linux worker image. Run the following from the repo root.
+
+    go test -timeout 12m -count=1 -v ./internal/sandbox -run '^TestTartOfflineRuntime$'
+
+The harness creates two new VM clones. Each NIC terminates on its own disconnected
+datagram socket. The harness applies Grove's generated Linux startup script inside
+each guest and checks the live firewall and services both before and after a
+Docker restart. It uses the guest agent to launch one static Docker fixture per
+VM with the same flags Grove uses for jobs. Each job and the Mac bind the same
+loopback port concurrently. Each must receive only its own marker. The fixtures
+check kernel route selection for synthetic host, private, peer and tailnet addresses
+and this Mac's local unicast addresses. No UDP data is sent. The test verifies
+separate boots, disabled logging, no mounts, no effective capabilities and the
+no-new-privileges bit, then deletes the two clones.
+
+For an extra positive control, set GROVE_OFFLINE_TAILNET_CONTROL to 4 or 6.
+This opens a short-lived TCP listener on the Mac's own Tailscale address for
+that family. The Mac must reach the listener before and after both containers
+report a routing failure. No application data is exchanged. A timeout or
+missing control fails the test. No other tailnet node is contacted.
+
+This tests live Linux job containers inside Tart. It does not submit through
+Nomad or Orchard, exercise Softnet, verify a macOS guest or contact a real peer.
+Keep the full worker admission and consented endpoint checks above as rollout gates.
+
+## Disposable macOS firewall check
+
+Set GROVE_OFFLINE_MACOS_IMAGE to a trusted, locally cached macOS worker
+digest and run the following on Apple silicon with capacity for one more VM.
+
+    go test -timeout 9m -count=1 -v ./internal/sandbox -run '^TestTartMacOfflinePF$'
+
+The test installs only the generated account and network configuration in a
+disconnected clone. It checks the job UID against a local TCP control before
+and after loading the PF rules. A privileged client must still reach it.
+It checks the live PF listing and verifies that a missing PAM gate prevents
+full admission even with PF enabled. It never sends a job payload. Run full
+startup and admission on the provisioned image separately, including password
+rotation and the authorization database check.
+
 ## Repeatable checks
 
 ```sh
@@ -102,9 +150,14 @@ containers with the production launch flags, and removes them and the image.
 It checks network namespace separation and route selection without sending
 datagrams. Neither suite establishes hypervisor safety or live fleet isolation.
 
-Orchard currently accepts a VM name for exec and delete. Grove verifies UID and
-policy again before each operation. The check and action are separate API calls.
-Atomic protection against concurrent replacement requires an Orchard API that
-accepts an expected UID. Keep administrative VM changes out of active allocations.
+Upgrade the Orchard controller to the commit pinned by Grove before starting
+runners. Every exec and delete requires the VM UID observed at admission or
+planning time. Orchard checks the UID inside the delete transaction and binds
+exec, including session reattachment, to that incarnation. Grove's worker wrapper
+requires the guest-agent transport so the worker dials the UID-specific Tart VM.
+A stale UID or an older controller fails the operation. There is no retry by name.
+Legacy Orchard routes remain available to trusted administrators and older clients.
+Drain those clients before upgrading. This guarantee assumes unique, immutable
+controller-issued UIDs, trusted workers and the managed transport.
 If verification fails, keep submissions paused while restoring known-good isolated
 images and matching services.

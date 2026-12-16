@@ -122,6 +122,7 @@ type PlannedCreate struct {
 
 // PlannedDelete is one VM the Reconciler intends to delete.
 type PlannedDelete struct {
+	UID    string // incarnation observed while planning; never resolve again by name
 	Name   string
 	Pool   string
 	Worker string
@@ -316,6 +317,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 
 				if ok {
 					plan.Deletes = append(plan.Deletes, PlannedDelete{
+						UID:    existing.UID,
 						Name:   name,
 						Pool:   pool.Name,
 						Worker: worker.Name,
@@ -375,6 +377,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 		}
 
 		plan.Deletes = append(plan.Deletes, PlannedDelete{
+			UID:    vm.UID,
 			Name:   vm.Name,
 			Pool:   pool,
 			Worker: hostOf(vm, worker),
@@ -446,7 +449,7 @@ func (r *Reconciler) unhealthyVMDue(vm orchard.VM) (why string, due bool) {
 func (r *Reconciler) Apply(ctx context.Context, plan Plan) error {
 	r.drainBeforeDelete(ctx, plan.Deletes)
 	for _, d := range plan.Deletes {
-		if err := r.Client.DeleteVM(ctx, d.Name); err != nil {
+		if err := r.Client.DeleteVM(ctx, d.Name, d.UID); err != nil {
 			return fmt.Errorf("delete vm %s: %w", d.Name, err)
 		}
 	}

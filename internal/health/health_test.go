@@ -37,7 +37,7 @@ func (o *fakeOrchard) GetVM(_ context.Context, name string) (*orchard.VM, error)
 	}
 	return &orchard.VM{Name: name, UID: uid, CreatedAt: o.created[name]}, nil
 }
-func (o *fakeOrchard) DeleteVM(_ context.Context, name string) error {
+func (o *fakeOrchard) DeleteVM(_ context.Context, name, expectedUID string) error {
 	o.deleted = append(o.deleted, name)
 	return nil
 }

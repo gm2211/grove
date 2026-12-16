@@ -18,7 +18,7 @@ var mcpCmd = &cobra.Command{
 	Use:   "mcp",
 	Short: "Run grove's MCP server over stdio (for Claude Code, Codex, Claude Desktop)",
 	Long: `grove mcp runs a Model Context Protocol server on stdin/stdout, exposing the fleet and
-job-dispatch API (grove_fleet, grove_run, grove_job_status, grove_job_logs, grove_job_cancel,
+job-dispatch API (grove_fleet, grove_run, grove_job_status, grove_job_cancel,
 grove_recycle_vm, grove_pause_worker) as MCP tools, plus grove://fleet and grove://jobs/recent
 resources and a grove_ci prompt.
 

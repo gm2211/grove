@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +63,7 @@ func finishJob(nc *fakeNomad, code int) {
 // A shared pool's VM can't write to the artifact store, so the control plane pulls an agent
 // job's ./artifacts/** out of its allocation once it ends: regular files only, symlinks and odd
 // names skipped, and the job's artifacts list says what came back.
-func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
+func TestSharedPoolAgentJobArtifactsAreNeverCollected(t *testing.T) {
 	const dir = sharedArtifactsDir
 	nc := &fsNomad{
 		fakeNomad: &fakeNomad{},
@@ -92,30 +91,14 @@ func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	var paths []string
-	for _, a := range got.Artifacts {
-		paths = append(paths, a.Path)
+	if len(got.Artifacts) != 0 || nc.lists != 0 || len(nc.reads) != 0 {
+		t.Fatal("artifact output was accessed")
 	}
-	sort.Strings(paths)
-	if want := []string{"sub/log.txt", "work.bundle.b64", "work.none"}; strings.Join(paths, ",") != strings.Join(want, ",") {
-		t.Fatalf("artifacts = %v, want %v", paths, want)
-	}
-	rc, _, err := store.Get(context.Background(), artifactPrefix(job.ID)+"work.bundle.b64")
-	if err != nil {
-		t.Fatalf("store.Get: %v", err)
-	}
-	b, _ := io.ReadAll(rc)
-	rc.Close()
-	if string(b) != "YnVuZA" {
-		t.Fatalf("stored bundle = %q", b)
-	}
-	for _, r := range nc.reads {
-		if strings.HasSuffix(r, "/escape") || strings.HasSuffix(r, "/fifo") || strings.Contains(r, "..") {
-			t.Fatalf("read %s, which is not a regular file under artifacts", r)
-		}
+	if _, _, err := store.Get(context.Background(), artifactPrefix(job.ID)+"work.bundle.b64"); err == nil {
+		t.Fatal("artifact stored")
 	}
 
-	// Collected once: a terminal job's record is never walked again.
+	// Repeated terminal reads must not touch the allocation.
 	lists := nc.lists
 	if _, err := svc.Get(context.Background(), job.ID); err != nil {
 		t.Fatalf("Get: %v", err)
@@ -148,9 +131,7 @@ func TestSharedPoolArtifactCutShortIsNotStored(t *testing.T) {
 	}
 }
 
-// No ./artifacts is no artifacts; a shell job and a sealed pool's job are never walked (the
-// sandbox runner collects a sealed job's itself).
-func TestSharedPoolArtifactsOnlyForSharedAgentJobs(t *testing.T) {
+func TestNoSharedOrSealedArtifactReads(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		req  JobRequest
