@@ -1,0 +1,50 @@
+# The pools of the fleet grove runs on, without its logins. A grove that refuses them must not
+# be released: on 2026-12-16 v0.1.107 did, and no control plane could start.
+{
+  "pools": [
+    {
+      "name": "linux",
+      "image": "ghcr.io/gm2211/grove-linux-worker@sha256:f4e00a07e320e6037394e901f811b0c505617b98b6fdd6f8fb8e356cc67c0db5",
+      "cpu": 6,
+      "memory": 16384,
+      "ttl": "0s",
+      "runnerImage": "ghcr.io/gm2211/grove-runner@sha256:206f7ef0cada2c22a1cd916dc065fde1154b3ac12e89e7f2cf19c0cfc86d5be6",
+      "jobCPU": 10000,
+      "jobMemory": 14336,
+      "environments": {
+        "allow": [
+          "ghcr.io/gm2211/argos-ci"
+        ]
+      },
+      "perWorker": 1
+    },
+    {
+      "name": "macos",
+      "image": "ghcr.io/gm2211/grove-macos-worker@sha256:29ec034fdbcdbc9a08aaec002c59c65fb56d9406c79ce2086a22d767db3e2307",
+      "perWorker": 1,
+      "cpu": 8,
+      "memory": 12288,
+      "disk": 120,
+      "ttl": "0s",
+      "jobCPU": 10000,
+      "jobMemory": 10240,
+      "toolchains": {
+        "enabled": true
+      },
+      "hostXcode": {
+        "path": "/Applications/Xcode.app",
+        "components": [
+          "MetalToolchain"
+        ]
+      }
+    },
+    {
+      "name": "cuda",
+      "gpu": {
+        "backend": "cuda"
+      },
+      "jobCPU": 8000,
+      "jobMemory": 12288
+    }
+  ]
+}

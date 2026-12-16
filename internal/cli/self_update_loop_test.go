@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +236,26 @@ func TestHeldControlPlaneStaysOnItsVersion(t *testing.T) {
 	w.now = w.now.Add(autoUpdateTick)
 	if !l.step(context.Background(), false) || w.restarted != 1 {
 		t.Fatalf("not restarted once released: %d", w.restarted)
+	}
+}
+
+// A newer grove someone else put on disk is checked too: one that refuses this machine's settings
+// never replaces the process that runs, and the reason is reported.
+func TestNoRestartOntoAGroveThatRefusesTheSettings(t *testing.T) {
+	w := &fakeUpdateWorld{now: time.Unix(1_800_000_000, 0), idle: true, installed: true}
+	l := w.loop(true, nil)
+	refusal := errors.New("invalid fleet")
+	l.preflight = func(context.Context) error { return refusal }
+	if l.step(context.Background(), false) || w.restarted != 0 {
+		t.Fatalf("restarted onto it: %d", w.restarted)
+	}
+	if r := l.st.Report(); r.UpdateState != server.UpdateStateFailed || !strings.Contains(r.UpdateError, "invalid fleet") {
+		t.Fatalf("report = %+v", r)
+	}
+	refusal = nil
+	l.preflight = func(context.Context) error { return refusal }
+	w.now = w.now.Add(autoUpdateTick)
+	if !l.step(context.Background(), false) || w.restarted != 1 {
+		t.Fatalf("not restarted once it accepts them: %d", w.restarted)
 	}
 }

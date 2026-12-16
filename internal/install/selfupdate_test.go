@@ -72,6 +72,7 @@ type updateRunner struct {
 	calls    []string
 	exe      string
 	replaced bool
+	refuses  string // why the downloaded grove fails its preflight, or ""
 }
 
 func (u *updateRunner) Run(_ context.Context, name string, args ...string) (string, string, error) {
@@ -89,6 +90,11 @@ func (u *updateRunner) Run(_ context.Context, name string, args ...string) (stri
 	case name == "mv":
 		u.replaced = true
 		return "", "", os.Rename(args[1], args[2])
+	case args[0] == "preflight":
+		if u.refuses != "" {
+			return "", u.refuses, errors.New("exit status 1")
+		}
+		return "", "", nil
 	case name == u.exe:
 		return "grove version 0.1.43\n", "", nil
 	case strings.HasSuffix(name, "/grove"):
@@ -148,6 +154,19 @@ func TestSelfUpdate_RefusesABinaryOfAnotherVersion(t *testing.T) {
 	err := SelfUpdate(context.Background(), r, opts, r.exe, "v0.1.44", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "reports version") || r.replaced {
 		t.Fatalf("err = %v, replaced = %t", err, r.replaced)
+	}
+}
+
+// On 2026-12-16 a release that refused the fleet's fleet.yaml replaced one that ran it.
+func TestSelfUpdate_KeepsTheOldGroveWhenTheNewOneRefusesTheSettings(t *testing.T) {
+	r, opts := newUpdateRunner(t)
+	r.refuses = `grove: invalid fleet: pool "linux": a sealed pool can't be elastic`
+	err := SelfUpdate(context.Background(), r, opts, r.exe, "v0.1.44", io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "can't be elastic") || r.replaced {
+		t.Fatalf("err = %v, replaced = %t", err, r.replaced)
+	}
+	if got, _ := os.ReadFile(r.exe); string(got) != "old" {
+		t.Fatalf("binary touched: %q", got)
 	}
 }
 

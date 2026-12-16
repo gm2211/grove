@@ -24,7 +24,8 @@ var selfUpdateCmd = &cobra.Command{
 	Use:     "update",
 	Aliases: []string{"self-update"},
 	Short:   "Install the latest grove release over this binary (verified), then check this machine",
-	Long: `Downloads the latest grove release, verifies it against the release's checksums.txt, and
+	Long: `Downloads the latest grove release, verifies it against the release's checksums.txt,
+has it check this machine's settings (a grove that refuses them is not installed), and
 replaces this binary, keeping the old one beside it as grove.<version>.bak. If a worker is
 installed for this user, its install is re-run with the new binary (no sudo). When this grove is
 already the latest release, it still restarts the worker's broker or Orchard worker if it is
@@ -165,6 +166,15 @@ func (u *updater) upgradedUnderneath(ctx context.Context) bool {
 	return err == nil && install.NewerVersion(v, Version)
 }
 
+// preflightInstalled has the newer grove upgradedUnderneath found check this machine's settings.
+func (u *updater) preflightInstalled(ctx context.Context) error {
+	bin := u.exe
+	if !install.NewerVersion(u.diskVersion(ctx), Version) && u.invoked != "" {
+		bin = u.invoked // Homebrew's link, which now points at the new version
+	}
+	return install.Preflight(ctx, u.runner, bin)
+}
+
 // diskVersion is the version of the binary on disk, which is newer than this process once an
 // update was installed under it.
 func (u *updater) diskVersion(ctx context.Context) string {
@@ -186,6 +196,9 @@ func (u *updater) update(ctx context.Context, latest string, out io.Writer) erro
 	defer unlock()
 	if !install.NewerVersion(latest, u.destVersion(ctx)) {
 		return nil // another process installed it while this one waited
+	}
+	if strings.TrimPrefix(latest, "v") == install.RefusedVersion(u.dir) {
+		return fmt.Errorf("grove %s kept crashing on this machine, which went back to %s; waiting for a newer release", strings.TrimPrefix(latest, "v"), u.destVersion(ctx))
 	}
 	// Written first: if this process dies between the new binary and the worker install (the
 	// install restarts the broker, which may be this process), the next start finishes it.

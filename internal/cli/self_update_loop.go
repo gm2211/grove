@@ -150,9 +150,12 @@ type autoUpdateLoop struct {
 	installedNewer func(context.Context) bool
 	// hold, when set, says this process must neither install nor restart onto a newer grove yet:
 	// `grove serve` waits until the workers have proven it.
-	hold    func() bool
-	restart func()
-	now     func() time.Time
+	hold func() bool
+	// preflight has that binary check this machine's settings: one that would not start never
+	// replaces a process that runs.
+	preflight func(context.Context) error
+	restart   func()
+	now       func() time.Time
 
 	requested     bool
 	lastLookup    time.Time // zero: never
@@ -223,6 +226,15 @@ func (l *autoUpdateLoop) step(ctx context.Context, nudged bool) bool {
 		}
 	}
 	if l.installedNewer(ctx) {
+		if l.preflight != nil {
+			if err := l.preflight(ctx); err != nil {
+				l.st.update(func(r *server.GroveReport) {
+					r.UpdateState, r.UpdateError = server.UpdateStateFailed, "not restarting onto the grove now installed: "+err.Error()
+				})
+				slog.Warn(l.name+": not restarting onto the grove now installed", "err", err, "running", Version)
+				return false
+			}
+		}
 		l.st.setState(server.UpdateStateRestart)
 		slog.Info(l.name+": restarting onto the grove now installed", "running", Version)
 		l.restart()
@@ -282,8 +294,9 @@ func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) 
 			// Still restart onto a binary someone else (brew) upgraded underneath.
 			return u.upgradedUnderneath(ctx)
 		},
-		restart: restart,
-		now:     time.Now,
+		preflight: u.preflightInstalled,
+		restart:   restart,
+		now:       time.Now,
 	}
 	if mode == server.UpdateModeDev {
 		l.installedNewer = func(context.Context) bool { return false }
