@@ -57,8 +57,26 @@ func groveTartEntitlementsPath(opts Options) string {
 	return filepath.Join(opts.ConfigDir(), "tart-entitlements.plist")
 }
 
+// groveTartShim runs the Grove Tart copy. Before Orchard clones a VM it first removes a leftover of
+// that very name: Orchard's names carry the VM's UID and restart count, so one already on disk is
+// what a worker that stopped mid-create left behind, and `tart clone` would refuse it ("already
+// exists"), which fails the VM for good. Any other name is never touched.
 func groveTartShim(opts Options) string {
-	return fmt.Sprintf("#!/bin/sh\nexec %q \"$@\"\n", groveTartExecutable(opts))
+	return fmt.Sprintf(`#!/bin/sh
+tart=%q
+if [ "$#" -eq 3 ] && [ "$1" = clone ]; then
+  case "$3" in
+    */*) ;;
+    orchard-*)
+      if [ -d "${TART_HOME:-$HOME/.tart}/vms/$3" ]; then
+        "$tart" stop "$3" >/dev/null 2>&1 || true
+        "$tart" delete "$3" >&2 || true
+      fi
+      ;;
+  esac
+fi
+exec "$tart" "$@"
+`, groveTartExecutable(opts))
 }
 
 func groveTartEntitlements() string {
