@@ -4,6 +4,12 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A Mac that can't make its VMs says so.** When a worker can't get a pool's image, grove deletes
+  the failed VM and keeps the pool off that Mac until the next try. The problem then left `GET
+  /fleet`, and the Mac still showed its VM slots as free. It now stays in `problems`
+  (`image-unavailable`, with the reason and the next try) and reports no slots until one of its
+  VMs runs.
+
 - **Windows GPU nodes (CUDA).** An NVIDIA PC joins with one administrator PowerShell line
   (`scripts/install-windows.ps1`) and an Approve on the Map. It runs a WSL2 distro with Docker,
   the NVIDIA runtime and a Nomad client in a fleet.yaml pool with `gpu: {backend: cuda}`, and each

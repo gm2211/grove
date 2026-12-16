@@ -210,7 +210,13 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	if resp.ControlPlaneTailscale != nil && !operator {
 		resp.ControlPlaneTailscale.UpdateError, resp.ControlPlaneTailscale.UpdateBlocked = "", ""
 	}
-	resp.Problems = append(fleet.Problems(vms, nodes, now),
+	missing := s.fleetReconcile.imageMissing()
+	for i := range resp.Workers {
+		c := &resp.Workers[i].Capacity
+		c.VMSlots = fleet.UsableSlots(resp.Workers[i].Name, c.VMSlots, missing, vms)
+	}
+	resp.Problems = append(fleet.Problems(vms, nodes, now), fleet.HeldProblems(missing, vms)...)
+	resp.Problems = append(resp.Problems,
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
 	if resp.Problems == nil {
 		resp.Problems = []fleet.Problem{}

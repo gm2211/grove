@@ -60,3 +60,37 @@ func TestWorkerProblems_OnlyLongOfflineAndNotSnoozed(t *testing.T) {
 		t.Fatalf("detail = %q", got[0].Detail)
 	}
 }
+
+func TestHeldProblems_AHeldWorkerStaysListedAndOffersNoSlots(t *testing.T) {
+	now := time.Date(2026, 12, 16, 6, 30, 0, 0, time.UTC)
+	why := `failed to clone the VM: tart command failed: "": signal: trace/BPT trap`
+	missing := []ImageMissing{
+		{Pool: "macos", Worker: "studio", Image: "ghcr.io/x/macos@sha256:1", Reason: why, Since: now.Add(-time.Hour), RetryAt: now.Add(time.Hour)},
+		{Pool: "linux", Worker: "studio", Image: "ghcr.io/x/linux@sha256:2", Reason: why, Since: now.Add(-time.Hour), RetryAt: now.Add(time.Hour)},
+	}
+	elsewhere := orchard.VM{Name: "linux-mbp-0", Worker: "mbp", Status: "running"}
+
+	got := HeldProblems(missing, []orchard.VM{elsewhere})
+	if len(got) != 2 || got[0].VM != "linux-studio-0" || got[1].VM != "macos-studio-0" {
+		t.Fatalf("held problems = %+v, want both of the studio's", got)
+	}
+	if got[0].Kind != ProblemImageUnavailable || !strings.Contains(got[0].Detail, "trace/BPT trap") || !got[0].Since.Equal(now.Add(-time.Hour)) {
+		t.Errorf("held problem = %+v", got[0])
+	}
+	if n := UsableSlots("studio", 2, missing, []orchard.VM{elsewhere}); n != 0 {
+		t.Errorf("a worker that can make no VM offers %d slots, want 0", n)
+	}
+	if n := UsableSlots("mbp", 2, missing, []orchard.VM{elsewhere}); n != 2 {
+		t.Errorf("another worker offers %d slots, want 2", n)
+	}
+
+	// The retry is under way: the VM speaks for itself, and once it runs the slots are back.
+	retry := orchard.VM{Name: "linux-studio-0", Worker: "studio", Status: "failed", StatusMessage: why}
+	if got := HeldProblems(missing, []orchard.VM{retry}); len(got) != 1 || got[0].VM != "macos-studio-0" {
+		t.Errorf("held problems beside a listed VM = %+v", got)
+	}
+	retry.Status = "running"
+	if n := UsableSlots("studio", 2, missing, []orchard.VM{retry}); n != 2 {
+		t.Errorf("a worker that made a VM offers %d slots, want 2", n)
+	}
+}
