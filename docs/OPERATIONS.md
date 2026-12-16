@@ -1335,6 +1335,22 @@ the Mac's own addresses, is refused, and so is all IPv6 apart from neighbour dis
 own connections to its VMs (Orchard's SSH, port forwards) still work, because their replies match
 the state they opened.
 
+#### A worker with no VM firewall
+
+A shared pool's VMs run only on a Mac whose firewall is loaded. Each worker's broker tells the
+control plane, on its ordinary 30-second sync, whether the anchor is live (the root helper's
+status, or the `com.grove.pf-vm` LaunchDaemon being installed with a last run that succeeded). A
+Mac that says it is missing (a rootless install without `--firewall`, an anchor that failed to
+load) gets no new shared VM: the fleet plan reports the pool blocked on that worker and why,
+its idle shared VMs are deleted, and one still running a job is left to finish. The pool keeps
+running on the other workers. Run `grove doctor --fix` on the Mac; the next sync after the anchor
+loads unblocks it, with nothing to do on the control plane.
+
+The check is about the anchor being loaded, not about its rules being this release's (that is
+`grove doctor`'s `host-firewall` row), so a release that edits a rule never empties the fleet. A
+worker that has not reported yet (a grove older than this check, or the first seconds after the
+control plane restarts) is not blocked. Sealed pools are not affected: Softnet fences them.
+
 **Which address is the control plane's.** The control plane hands every VM port 4647 on the host of
 its own `nomad.url`, resolved to an IP. A worker is not told that address, so the install takes the
 host of, in this order: `nomad.url` in this user's `config.yaml` (the control plane's own Mac, or
