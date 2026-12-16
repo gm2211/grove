@@ -117,6 +117,49 @@ func Problems(vms []orchard.VM, nodes []nomad.Node, now time.Time) []Problem {
 	return out
 }
 
+// HeldProblems lists the pools a worker is kept off because it can't get their image (missing, the
+// reconciler's Plan.ImageMissing), as the problem of the VM it has no room to make. The reconciler
+// deletes the failed VM when it starts the hold, so without this the problem left the list while
+// the worker still ran nothing. A VM listed already explains itself and isn't repeated.
+func HeldProblems(missing []ImageMissing, vms []orchard.VM) []Problem {
+	exists := map[string]bool{}
+	for _, vm := range vms {
+		exists[vm.Name] = true
+	}
+	var out []Problem
+	for _, m := range missing {
+		name := VMName(m.Pool, m.Worker, 0)
+		if exists[name] {
+			continue
+		}
+		out = append(out, Problem{
+			Kind: ProblemImageUnavailable, VM: name, Pool: m.Pool, Worker: m.Worker, Since: m.Since,
+			Detail: fmt.Sprintf("the worker can't get image %s: %s; next try at %s", m.Image, m.Reason, m.RetryAt.UTC().Format(time.RFC3339)),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].VM < out[j].VM })
+	return out
+}
+
+// UsableSlots is how many of a worker's VM slots grove can fill: none while it is kept off a pool
+// for its image (missing) and runs no VM at all, so nobody counts on room that isn't there. One
+// running VM shows the worker can make them, and the slots count in full again.
+func UsableSlots(worker string, slots int, missing []ImageMissing, vms []orchard.VM) int {
+	held := false
+	for _, m := range missing {
+		held = held || m.Worker == worker
+	}
+	if !held {
+		return slots
+	}
+	for _, vm := range vms {
+		if _, host := PoolAndHost(vm); vm.Status == "running" && (vm.Worker == worker || host == worker) {
+			return slots
+		}
+	}
+	return 0
+}
+
 // WorkerProblems lists the workers that have been offline for WorkerOfflineAfter or longer and
 // that snoozed doesn't cover, by name. A snooze is how an owner says "this Mac is away on
 // purpose"; without one, a worker that stays gone is something to fix (bring it back, snooze it,

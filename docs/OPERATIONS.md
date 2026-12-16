@@ -390,7 +390,8 @@ which only the Mac that built it has), the pool stays off that Mac and tries it 
 minutes, then at doubling intervals up to 6 hours. Once a VM of the image runs there, the Mac is
 back for good. A VM of the pool still running a job on such a Mac stays until the job is done.
 `grove fleet plan`, the serve log and `GET /api/v1/fleet/reconcile` (`imageMissing`) list the Macs
-a pool is off and why; the memory is `images.json`. With no Mac left that has the image, the pool
+a pool is off and why; the memory is `images.json`. `GET /api/v1/fleet` keeps each in
+`problems` as `image-unavailable`, and such a Mac reports no VM slots until one of its VMs runs. With no Mac left that has the image, the pool
 has no worker, and its jobs fail saying so (docs/JOBS.md "A job runs on its pool's OS, or not at
 all"); they never run on macOS instead. So a pool
 on a local image needs no pin: it stays on the Mac that built the image, and spreads to every Mac
