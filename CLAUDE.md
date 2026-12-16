@@ -414,6 +414,13 @@ privileged step, printed for an admin. Keep it that way:
   never with the staged copy.
 - Every pass comes before the block. `hostfirewall_test.go` loads the anchor on the macOS CI
   runner's real pf (`GROVE_PF_TEST=1`).
+- A shared pool gets no VM on a Mac that says its firewall is missing (`fleet.VMFirewalls`,
+  `vmFirewallBlock`): the broker reports `install.VMFirewallState` on its poll (`Grove-Vm-Firewall`,
+  spec S5: no new route; only a bound worker credential is heard, only "loaded" or "missing"). The
+  state is whether an anchor is loaded, never whether its rules are this release's, and "missing"
+  needs two checks in a row, so a release or one odd answer never empties the fleet. A worker that
+  has said nothing is not blocked; a busy VM is never deleted for it. Keep it that way; never add a
+  flag that lets a shared pool run without the firewall.
 
 ## The root helper — an admin types a password once
 

@@ -73,6 +73,9 @@ type Options struct {
 	// BrokerCAs, when set, rebuilds an idle shared VM that booted before its worker's credential
 	// broker made the CA it serves now (see BrokerCAs). Nil never does.
 	BrokerCAs *BrokerCAs
+	// VMFirewalls, when set, keeps shared VMs off a worker Mac that says its VM firewall is not
+	// loaded (see VMFirewalls). Nil blocks nothing.
+	VMFirewalls *VMFirewalls
 	// Rejoins, when set, rebuilds, once and only while idle, a VM its worker asked to have rebuilt
 	// because it never joined Nomad (see RejoinRequests). Nil never does.
 	Rejoins *RejoinRequests
@@ -208,6 +211,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 	blocked := make(map[string]string)
 	unsafeHosts := make(map[string]string) // "pool/worker" → guestPasswordBlock
 	noImage := make(map[string]bool)       // "pool/worker" that can't get the pool's image for now
+	noFirewall := make(map[string]string)  // "pool/worker" → vmFirewallBlock
 	scaled := r.scale(workers, vms)
 
 	for _, pool := range r.Spec.Pools {
@@ -256,6 +260,15 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				plan.Blocked = append(plan.Blocked, PlannedBlock{Pool: pool.Name, Reason: problem})
 				unsafeHosts[pool.Name+"/"+worker.Name] = problem
 				continue // and any VM it has there is swept below
+			}
+			if problem := r.vmFirewallBlock(pool, worker.Name); problem != "" {
+				// No new VM here. One still running a job stays until the job is done (the guest's
+				// own fence holds it meanwhile); the sweep deletes the idle ones.
+				matched = true
+				plan.Blocked = append(plan.Blocked, PlannedBlock{Pool: pool.Name, Reason: problem})
+				noFirewall[pool.Name+"/"+worker.Name] = problem
+				r.keepUnlessIdle(pool, worker.Name, vms, desired)
+				continue
 			}
 			if !on[worker.Name] {
 				// This worker can't get the pool's image for now (ImageHolds), so the pool runs on
@@ -352,6 +365,8 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 		if problem, ok := blocked[pool]; ok {
 			reason = "pool blocked: " + problem
 		} else if problem, ok := unsafeHosts[pool+"/"+worker]; ok {
+			reason = "unsafe: " + problem
+		} else if problem, ok := noFirewall[pool+"/"+worker]; ok {
 			reason = "unsafe: " + problem
 		} else if why, ok := scaled.deleteReasons[vm.Name]; ok {
 			reason = why

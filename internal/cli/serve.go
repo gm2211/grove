@@ -241,6 +241,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	// One record of each worker broker's CA, written by its syncs and read by the reconciler.
 	brokerCAs := &fleet.BrokerCAs{}
 	serverOpts.BrokerCAs = brokerCAs
+	vmFirewalls := &fleet.VMFirewalls{}
+	serverOpts.VMFirewalls = vmFirewalls
 	rejoins := &fleet.RejoinRequests{}
 	serverOpts.Rejoins = rejoins
 	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
@@ -336,6 +338,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.health = poolHealth
 		loop.registry = registryStore
 		loop.brokerCAs = brokerCAs
+		loop.vmFirewalls = vmFirewalls
 		loop.rejoins = rejoins
 		loop.gpuNodes = srv.GPUNodePool
 		loop.nomadNodes = nc
@@ -496,7 +499,8 @@ type fleetReconcileLoop struct {
 	images *fleet.ImageHolds
 	// brokerCAs is when each worker's credential broker made its CA, as its syncs report it
 	// (shared with the HTTP server), so VMs that booted trusting an older one are rebuilt.
-	brokerCAs *fleet.BrokerCAs
+	brokerCAs   *fleet.BrokerCAs
+	vmFirewalls *fleet.VMFirewalls
 	// rejoins is the not-joined VMs each worker asked to have rebuilt (shared with the HTTP
 	// server).
 	rejoins *fleet.RejoinRequests
@@ -621,6 +625,7 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 
 	options.Load = l.jobLoad(ctx, time.Now())
 	options.BrokerCAs = l.brokerCAs
+	options.VMFirewalls = l.vmFirewalls
 	options.Rejoins = l.rejoins
 	options.GPUNodes = l.gpuNodes
 	if l.registry != nil {

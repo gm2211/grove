@@ -501,3 +501,37 @@ func TestHostFirewallSteps_UnresolvableControlPlaneFailsClosed(t *testing.T) {
 		t.Errorf("doctor = %+v, want the unresolved name reported", got)
 	}
 }
+
+// What the broker tells the control plane: loaded only on evidence (the root LaunchDaemon is
+// installed and its last run, which fails unless the anchor is live, succeeded), whatever rules an
+// older grove put in the plist; missing otherwise; nothing off macOS.
+func TestVMFirewallState(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	opts := Options{GOOS: "darwin", Home: t.TempDir(), LaunchDaemons: dir}
+	printed := func(out string, err error) *FakeRunner {
+		r := &FakeRunner{}
+		r.Script("launchctl print system/"+hostFirewallLabel, FakeResult{Stdout: out, Err: err})
+		return r
+	}
+	if got := VMFirewallState(ctx, printed("last exit code = 0", nil), opts); got != "missing" {
+		t.Fatalf("with no plist installed: %q, want missing", got)
+	}
+	_, installed := hostFirewallPaths(opts)
+	if err := os.WriteFile(installed, []byte("an older grove's plist"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := VMFirewallState(ctx, printed("\tstate = not running\n\tlast exit code = 0\n", nil), opts); got != "loaded" {
+		t.Fatalf("installed and its last run succeeded: %q, want loaded", got)
+	}
+	if got := VMFirewallState(ctx, printed("\tlast exit code = 1\n", nil), opts); got != "missing" {
+		t.Fatalf("its last run failed: %q, want missing", got)
+	}
+	if got := VMFirewallState(ctx, printed("", errors.New("Could not find service")), opts); got != "missing" {
+		t.Fatalf("not loaded into launchd: %q, want missing", got)
+	}
+	opts.GOOS = "linux"
+	if got := VMFirewallState(ctx, printed("last exit code = 0", nil), opts); got != "" {
+		t.Fatalf("off macOS: %q, want nothing", got)
+	}
+}
