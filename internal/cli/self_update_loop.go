@@ -34,6 +34,12 @@ type selfUpdateState struct {
 	mu     sync.Mutex
 	report server.GroveReport
 	nudge  chan struct{}
+	// rollout is the control plane's last word on this machine's turn (server.GroveRollout), or
+	// "" when it orders no updates; asked is an operator's own request, which needs no turn
+	// except on the control plane itself (strict): it goes last whoever asks.
+	rollout string
+	asked   bool
+	strict  bool
 }
 
 func newSelfUpdateState() *selfUpdateState {
@@ -53,6 +59,43 @@ func (s *selfUpdateState) Report() server.GroveReport {
 // Request asks for an update now (once idle). It never blocks, and many requests before the loop
 // gets to them are one.
 func (s *selfUpdateState) Request() {
+	s.mu.Lock()
+	s.asked = true
+	s.mu.Unlock()
+	s.wake()
+}
+
+// Turn records the control plane's word on this machine's turn, and looks for the update at once
+// when the turn has come. A machine that doesn't update by itself is never woken.
+func (s *selfUpdateState) Turn(rollout string) {
+	s.mu.Lock()
+	come := rollout != s.rollout && rollout != "" && rollout != server.GroveHold &&
+		install.NewerVersion(rollout, Version) && s.report.UpdateMode == server.UpdateModeAuto
+	s.rollout = rollout
+	s.mu.Unlock()
+	if come {
+		s.wake()
+	}
+}
+
+// mayInstall says whether this machine may install version now: an operator asked, its turn has
+// come for exactly that version, or the control plane orders no updates.
+func (s *selfUpdateState) mayInstall(version string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return (s.asked && !s.strict) || s.rollout == "" || sameVersion(s.rollout, version)
+}
+
+// answered ends an operator's request: the look-up it asked for has been done.
+func (s *selfUpdateState) answered() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = false
+}
+
+func sameVersion(a, b string) bool { return strings.TrimPrefix(a, "v") == strings.TrimPrefix(b, "v") }
+
+func (s *selfUpdateState) wake() {
 	select {
 	case s.nudge <- struct{}{}:
 	default:
@@ -105,6 +148,9 @@ type autoUpdateLoop struct {
 	stranded func(context.Context) string
 	// installedNewer says whether the binary on disk is newer than this process.
 	installedNewer func(context.Context) bool
+	// hold, when set, says this process must neither install nor restart onto a newer grove yet:
+	// `grove serve` waits until the workers have proven it.
+	hold func() bool
 	// preflight has that binary check this machine's settings: one that would not start never
 	// replaces a process that runs.
 	preflight func(context.Context) error
@@ -135,6 +181,12 @@ func (l *autoUpdateLoop) step(ctx context.Context, nudged bool) bool {
 	if !l.requested && !l.auto && !l.watchDisk {
 		return false
 	}
+	if l.hold != nil && l.hold() {
+		if l.requested {
+			l.st.setState(server.UpdateStateWaiting)
+		}
+		return false
+	}
 	if !l.idle(ctx) {
 		if l.requested {
 			l.st.setState(server.UpdateStateWaiting)
@@ -147,6 +199,7 @@ func (l *autoUpdateLoop) step(ctx context.Context, nudged bool) bool {
 		wasRequested := l.requested
 		l.st.setState(server.UpdateStateUpdating)
 		latest, err := l.check(ctx, ownCopy)
+		l.st.answered()
 		done := l.now()
 		l.lastLookup = done
 		l.requested = false
@@ -201,8 +254,8 @@ func (l *autoUpdateLoop) step(ctx context.Context, nudged bool) bool {
 //
 // ownCopy (the broker) lets a request reach a Homebrew grove this user can't upgrade: the update
 // goes to this user's own copy (install.UserGroveBin) and the worker install that follows makes
-// the worker's daemons or agents run it from then on.
-func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) bool, restart func(), st *selfUpdateState, ownCopy bool) {
+// the worker's daemons or agents run it from then on. hold is autoUpdateLoop's.
+func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) bool, restart func(), st *selfUpdateState, ownCopy bool, hold func() bool) {
 	if st == nil {
 		st = newSelfUpdateState()
 	}
@@ -211,6 +264,7 @@ func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) 
 		st.update(func(r *server.GroveReport) { r.UpdateMode, r.UpdateError = server.UpdateModeReadOnly, err.Error() })
 		return
 	}
+	u.mayInstall = st.mayInstall
 	auto := true
 	if cfg, _, err := config.Load(); err == nil && !cfg.AutoUpdate() {
 		slog.Info(name + ": self-update is off (update.auto: false); an operator's request still updates")
@@ -224,7 +278,7 @@ func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) 
 	l := &autoUpdateLoop{
 		name: name, st: st, auto: auto && blocked == nil, watchDisk: auto && mode != server.UpdateModeDev,
 		blocked: blocked, idle: idle, ownCopy: ownCopy && mode == server.UpdateModeHomebrew,
-		check: u.check,
+		check: u.check, hold: hold,
 		stranded: func(ctx context.Context) string {
 			own := install.UserGroveBin(u.opts)
 			if u.exe == own {
@@ -294,6 +348,9 @@ func (u *updater) check(ctx context.Context, ownCopy bool) (string, error) {
 	}
 	if !install.NewerVersion(latest, u.destVersion(ctx)) {
 		return latest, pendingErr
+	}
+	if u.mayInstall != nil && !u.mayInstall(latest) {
+		return latest, pendingErr // not this machine's turn yet (internal/rollout)
 	}
 	err = u.update(ctx, latest, &log)
 	for _, line := range strings.Split(strings.TrimSpace(log.String()), "\n") {

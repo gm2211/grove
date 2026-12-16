@@ -27,6 +27,9 @@ import (
 // (internal/provenance), and restart onto it once no job is using its broker. So the most a
 // request can make a worker do is that, sooner: never a downgrade, never another build, and never
 // while a job's credentials would be dropped. The worker's GET /fleet entry shows the result.
+//
+// The answer also says whether the machine's turn to update by itself has come (GroveRollout,
+// internal/rollout). That can only hold an update back.
 
 // Grove report headers, sent by a worker's broker on GET /broker/entries. They name versions,
 // states and times, never a secret.
@@ -253,6 +256,35 @@ func (s *Server) WorkerGroveVersion(worker string) string {
 	return ""
 }
 
+// GroveHold is BrokerEntriesResponse.GroveRollout for a machine whose turn has not come.
+const GroveHold = "hold"
+
+// GroveRollout orders the fleet's updates (internal/rollout.Rollout).
+type GroveRollout interface {
+	// Allowed is the version machine may update to by itself now, or "" while it must wait.
+	Allowed(machine string) string
+	// Refresh looks for a new release soon.
+	Refresh()
+}
+
+func (s *Server) groveRollout(machine string) string {
+	if s.opts.Rollout == nil {
+		return ""
+	}
+	if v := s.opts.Rollout.Allowed(machine); v != "" {
+		return v
+	}
+	return GroveHold
+}
+
+// WorkerGroveReport is what worker's broker last reported, and when; zero when it never did.
+func (s *Server) WorkerGroveReport(worker string) (GroveReport, time.Time) {
+	if g := s.workerGroves.status(worker); g != nil {
+		return g.GroveReport, g.ReportedAt
+	}
+	return GroveReport{}, time.Time{}
+}
+
 // observeGroveReport records the report a bound broker credential's sync carries and says
 // whether its worker should update now.
 func (s *Server) observeGroveReport(r *http.Request, worker string) bool {
@@ -339,11 +371,19 @@ func (s *Server) handleFleetUpdate(w http.ResponseWriter, r *http.Request) {
 		if !validWorkerName(wrk.Name) {
 			continue
 		}
+		if st := s.workerGroves.status(wrk.Name); s.opts.Rollout != nil && st != nil && st.UpdateMode == UpdateModeAuto {
+			resp.Workers = append(resp.Workers, WorkerUpdateResponse{Worker: wrk.Name,
+				Note: "updates in its turn: one worker first, then the others one at a time, the control plane last"})
+			continue
+		}
 		one, _, msg := s.requestWorkerUpdate(wrk.Name)
 		if msg != "" {
 			one = WorkerUpdateResponse{Worker: wrk.Name, Note: msg}
 		}
 		resp.Workers = append(resp.Workers, one)
+	}
+	if s.opts.Rollout != nil {
+		s.opts.Rollout.Refresh()
 	}
 	if s.opts.SelfUpdate != nil {
 		s.opts.SelfUpdate.Request()

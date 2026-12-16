@@ -513,12 +513,25 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 			name:        "server",
 			label:       "com.grove.server",
 			description: "grove server (API + UI)",
-			program:     "grove",
-			args:        []string{"serve"},
+			// Under the guard, which goes back to the last good grove (serverguard.go).
+			program: "/bin/sh",
+			argsFn: func() []string {
+				return []string{serverGuardPath(cfgDir), supervisorProgram(opts, "grove"), ServerGuardDir(cfgDir)}
+			},
 		},
 	}
 
-	var steps []Step
+	steps := []Step{{
+		Name:        "server-guard",
+		Description: fmt.Sprintf("Write %s, which runs `grove serve` and goes back to the last grove that stayed up when a new one keeps crashing.", serverGuardPath(cfgDir)),
+		Check:       fileHasContent(serverGuardPath(cfgDir), func() (string, error) { return serverGuardScript, nil }),
+		Apply: func(context.Context) error {
+			if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+				return err
+			}
+			return writeFile(serverGuardPath(cfgDir), serverGuardScript)
+		},
+	}}
 	for _, u := range units {
 		u := u
 		argv := func() []string {

@@ -49,3 +49,14 @@ behaviors:
       Only failures of the worker count: a test the control plane could not run says nothing about
       it. Offline, paused and snoozed workers are left alone. Pinned by nomadprobe's Watch tests.
     tags: [liveness]
+  - id: updates-go-one-worker-at-a-time
+    description: >-
+      A new grove version goes to one worker first, then to the others one at a time, then to GPU
+      nodes and the control plane. Each step waits until the control plane's test job has run on the
+      worker before it, so a version that stops a worker from running jobs goes no further.
+    details: >-
+      The order can only hold an update back: a machine still installs only the latest verified
+      release. An operator's request to one worker skips the order; the control plane never does. A
+      worker whose checks failed before the update neither blocks the others nor proves the version.
+      Offline and paused workers are passed over. Pinned by internal/rollout's tests.
+    tags: [liveness]

@@ -24,6 +24,7 @@ import (
 	"github.com/gm2211/grove/internal/gpunode"
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/secfile"
+	"github.com/gm2211/grove/internal/server"
 )
 
 // `grove gpu-node`: the machine side of a GPU node (docs/GPU.md "Windows and Linux GPU nodes"),
@@ -265,8 +266,9 @@ func runGPUNodeAgent(cmd *cobra.Command, _ []string) error {
 	defer stop()
 	runner := install.ExecRunner{}
 	selfUpdate := newSelfUpdateState()
+	selfUpdate.Turn(server.GroveHold) // until the control plane has answered
 	// Restarting this agent never touches Nomad (its own service), so a job never depends on it.
-	go runAutoUpdate(ctx, "gpu-node", func(context.Context) bool { return true }, restartSelf, selfUpdate, false)
+	go runAutoUpdate(ctx, "gpu-node", func(context.Context) bool { return true }, restartSelf, selfUpdate, false, nil)
 	for ctx.Err() == nil {
 		client, err := gpuNodeClient(ctx)
 		if err != nil {
@@ -282,6 +284,7 @@ func runGPUNodeAgent(cmd *cobra.Command, _ []string) error {
 			Detect: func(ctx context.Context) ([]compute.GPU, error) { return gpunode.Detect(ctx, runner, gpuNodeExists) },
 			Report: selfUpdate.Report,
 			Update: selfUpdate.Request,
+			Turn:   selfUpdate.Turn,
 		}
 		a.RunLoop(ctx)
 	}

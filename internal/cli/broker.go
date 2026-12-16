@@ -161,6 +161,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	store := broker.NewStore(0)
 	unlocks := newKeychainHandoff()
 	selfUpdate := newSelfUpdateState()
+	selfUpdate.Turn(server.GroveHold) // until the control plane has answered
 	tailscale := newTailscaleState()
 	syncer := &broker.Syncer{
 		Fetch:    brokerFetch(serverURL, ca.MadeAt(), config.ResolveBrokerToken, unlocks.offer, selfUpdate, tailscale),
@@ -173,7 +174,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced, NomadRelay: true}
 	go syncer.Run(ctx)
 	// No entries: no job on this Mac is using a credential that a restart would drop.
-	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true)
+	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true, nil)
 	// The same idle for Tailscale: its restart drops the tailnet under a job's VM for a moment.
 	go runTailscaleUpdates(ctx, func(context.Context) bool { return store.Len() == 0 }, tailscale)
 
@@ -276,7 +277,7 @@ var brokerRequestPath string
 // It reports this Mac's Tailscale the same way (tailscale.Report), and an answer asking for a
 // Tailscale update (POST /workers/{name}/tailscale/update) nudges tailscale. A nil tailscale
 // reports nothing.
-func brokerFetch(serverURL string, caMade time.Time, token func(context.Context) (string, error), unlock func(password string), selfUpdate server.SelfUpdater, tailscale server.TailscaleUpdater) func(context.Context) ([]broker.Entry, error) {
+func brokerFetch(serverURL string, caMade time.Time, token func(context.Context) (string, error), unlock func(password string), selfUpdate *selfUpdateState, tailscale server.TailscaleUpdater) func(context.Context) ([]broker.Entry, error) {
 	var mu sync.Mutex
 	var client *apiclient.Client
 	// The last answer to a worker request stays in the report, so a waiter that polls the file
@@ -349,8 +350,11 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		if resp.KeychainUnlock != "" && unlock != nil {
 			unlock(resp.KeychainUnlock)
 		}
-		if resp.UpdateGrove && selfUpdate != nil {
-			selfUpdate.Request()
+		if selfUpdate != nil {
+			selfUpdate.Turn(resp.GroveRollout)
+			if resp.UpdateGrove {
+				selfUpdate.Request()
+			}
 		}
 		if resp.UpdateTailscale && tailscale != nil {
 			tailscale.Request()

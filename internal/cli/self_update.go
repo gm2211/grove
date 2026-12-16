@@ -104,6 +104,8 @@ type updater struct {
 	// dest is where an update goes: exe, or, for a Homebrew grove this user can't upgrade,
 	// this user's own copy (install.UserGroveBin), when an operator asked (useOwnCopy).
 	dest string
+	// mayInstall, when set, is asked before a newer release is installed (selfUpdateState.mayInstall).
+	mayInstall func(version string) bool
 }
 
 // useOwnCopy points updates at this user's own grove (install.UserGroveBin) instead of the
@@ -194,6 +196,9 @@ func (u *updater) update(ctx context.Context, latest string, out io.Writer) erro
 	defer unlock()
 	if !install.NewerVersion(latest, u.destVersion(ctx)) {
 		return nil // another process installed it while this one waited
+	}
+	if strings.TrimPrefix(latest, "v") == install.RefusedVersion(u.dir) {
+		return fmt.Errorf("grove %s kept crashing on this machine, which went back to %s; waiting for a newer release", strings.TrimPrefix(latest, "v"), u.destVersion(ctx))
 	}
 	// Written first: if this process dies between the new binary and the worker install (the
 	// install restarts the broker, which may be this process), the next start finishes it.

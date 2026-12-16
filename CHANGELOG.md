@@ -4,6 +4,11 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Updates go to one Mac first and to the control plane last.** A new grove goes to the next Mac
+  only after the control plane's test job has run on the one before. A version that stops a Mac from
+  running jobs stays on that Mac. `grove worker update <name>` still updates one worker at once;
+  updating the whole fleet now follows the order.
+
 - **The control plane checks that each Mac really runs jobs.** It runs its test job on every worker
   soon after the worker updates grove and every 6 hours, and lists a worker where the job has not
   run for 30 minutes as a `job-check-failed` problem. Until now an update that broke a worker's VMs
