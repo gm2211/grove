@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/gitauth"
+	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/secrets"
 	"github.com/gm2211/grove/internal/server"
@@ -28,23 +28,15 @@ type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
-	// streamHTTP is used for /logs requests. It has no overall Timeout: net/http.Client.Timeout
-	// bounds the *entire* round trip including reading the response body, which is wrong for a
-	// potentially long-lived log stream (--follow keeps the connection open for as long as the job
-	// runs, and the server itself may now hold the connection open for up to ~10 minutes just
-	// waiting for an allocation — see internal/server/handlers_jobs.go's `?wait=`). doJSON's calls
-	// stay on the bounded http client; only streaming reads use this one.
-	streamHTTP *http.Client
 }
 
 // New builds a Client pointed at baseURL (e.g. config.Config.Server.URL), authenticating with
 // token (config.Config.Server.Token; empty is fine if the server has no token configured).
 func New(baseURL, token string) *Client {
 	return &Client{
-		baseURL:    strings.TrimRight(baseURL, "/"),
-		token:      token,
-		http:       &http.Client{Timeout: 30 * time.Second},
-		streamHTTP: &http.Client{},
+		baseURL: strings.TrimRight(baseURL, "/"),
+		token:   token,
+		http:    &http.Client{Timeout: 30 * time.Second},
 	}
 }
 
@@ -94,6 +86,9 @@ func (c *Client) doJSONHeader(ctx context.Context, method, path string, header h
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
+		if path == "/jobs" || strings.HasPrefix(path, "/jobs/") {
+			return fmt.Errorf("grove api: job request failed (HTTP %d)", resp.StatusCode)
+		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("grove api: %s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(data)))
 	}
@@ -101,7 +96,11 @@ func (c *Client) doJSONHeader(ctx context.Context, method, path string, header h
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil
 	}
-	return json.NewDecoder(resp.Body).Decode(respBody)
+	err = json.NewDecoder(resp.Body).Decode(respBody)
+	if err != nil && (path == "/jobs" || strings.HasPrefix(path, "/jobs/")) {
+		return fmt.Errorf("grove api: invalid job response")
+	}
+	return err
 }
 
 // BrokerEntries returns every live credential-broker entry for the worker this client's
@@ -450,6 +449,9 @@ func (c *Client) ListJobs(ctx context.Context) ([]dispatch.Job, error) {
 	if err := c.doJSON(ctx, http.MethodGet, "/jobs", nil, &out); err != nil {
 		return nil, err
 	}
+	for i := range out {
+		out[i] = dispatch.WithoutOutput(out[i])
+	}
 	return out, nil
 }
 
@@ -459,6 +461,7 @@ func (c *Client) GetJob(ctx context.Context, id string) (*dispatch.Job, error) {
 	if err := c.doJSON(ctx, http.MethodGet, "/jobs/"+url.PathEscape(id), nil, &out); err != nil {
 		return nil, err
 	}
+	out = dispatch.WithoutOutput(out)
 	return &out, nil
 }
 
@@ -467,57 +470,9 @@ func (c *Client) CancelJob(ctx context.Context, id string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/jobs/"+url.PathEscape(id), nil, nil)
 }
 
-// maxPendingLogRetries/pendingLogRetryBackoff bound JobLogs's client-side retry of a "not
-// allocated yet" response — see JobLogs's doc comment.
-const (
-	maxPendingLogRetries   = 5
-	pendingLogRetryBackoff = 500 * time.Millisecond
-)
-
-// JobLogs streams a job's combined stdout+stderr as plain text; follow keeps the connection open
-// until the job ends.
-//
-// A job with no Nomad allocation yet is not an error server-side (see
-// internal/server/handlers_jobs.go): the server responds 200 with an empty body and
-// X-Grove-Job-Status: pending rather than failing the request. With follow=true, the server itself
-// already waits (polling for an allocation up to its own bounded deadline) before responding, so
-// by the time a response comes back there's nothing left for the client to retry. With
-// follow=false (a one-shot `grove logs <id>`), the server does a single check and returns
-// "pending" immediately if there's still no allocation — that's normal for a job that was just
-// submitted, so JobLogs retries a few times with a short backoff before giving up and handing back
-// the (still empty) pending response, rather than making every caller reimplement this.
+// JobLogs refuses locally even when connected to a server predating output quarantine.
 func (c *Client) JobLogs(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-	path := "/jobs/" + url.PathEscape(id) + "/logs"
-	if follow {
-		path += "?follow=1"
-	}
-
-	for attempt := 0; ; attempt++ {
-		req, err := c.newRequest(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Accept", "text/plain")
-		resp, err := c.streamHTTP.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode >= 300 {
-			data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-			resp.Body.Close()
-			return nil, fmt.Errorf("grove api: GET %s: %s: %s", path, resp.Status, strings.TrimSpace(string(data)))
-		}
-		if !follow && resp.Header.Get("X-Grove-Job-Status") == "pending" && attempt < maxPendingLogRetries {
-			resp.Body.Close()
-			select {
-			case <-time.After(pendingLogRetryBackoff):
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-			continue
-		}
-		return resp.Body, nil
-	}
+	return nil, joboutput.ErrDisabled
 }
 
 // LogLine mirrors one NDJSON record from GET /jobs/{id}/logs (Accept: application/x-ndjson) — see
@@ -531,45 +486,9 @@ type LogLine struct {
 	Line   string `json:"line"`
 }
 
-// JobLogsNDJSON opens a streaming NDJSON connection for a job's logs. follow keeps the connection
-// open (bounded server-side by its own allocation-wait deadline, and now — see
-// internal/dispatch/service.go's watchForTerminal — cut short shortly after the job goes terminal
-// rather than staying open indefinitely). sinceOffset resumes after a previous disconnect,
-// skipping bytes already delivered (0 replays from the start). jobStatus reports the
-// X-Grove-Job-Status response header (e.g. "pending" for a not-yet-allocated job, or the job's
-// current status once it has one; empty if the server didn't set it).
-//
-// This is what the CLI's --follow flag uses (see internal/cli/logs.go) instead of the older
-// plain-text JobLogs: NDJSON gives per-line stream tagging (so stderr lines can be printed to
-// stderr) and a resumable offset, matching what the UI already does in ui/src/api/client.ts.
-func (c *Client) JobLogsNDJSON(ctx context.Context, id string, follow bool, sinceOffset int64) (body io.ReadCloser, jobStatus string, err error) {
-	path := "/jobs/" + url.PathEscape(id) + "/logs"
-	q := url.Values{}
-	if follow {
-		q.Set("follow", "1")
-	}
-	if sinceOffset > 0 {
-		q.Set("sinceOffset", strconv.FormatInt(sinceOffset, 10))
-	}
-	if len(q) > 0 {
-		path += "?" + q.Encode()
-	}
-
-	req, err := c.newRequest(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	req.Header.Set("Accept", "application/x-ndjson")
-	resp, err := c.streamHTTP.Do(req)
-	if err != nil {
-		return nil, "", err
-	}
-	if resp.StatusCode >= 300 {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		resp.Body.Close()
-		return nil, "", fmt.Errorf("grove api: GET %s: %s: %s", path, resp.Status, strings.TrimSpace(string(data)))
-	}
-	return resp.Body, resp.Header.Get("X-Grove-Job-Status"), nil
+// JobLogsNDJSON refuses locally without opening a legacy output stream.
+func (c *Client) JobLogsNDJSON(ctx context.Context, id string, follow bool, sinceOffset int64) (io.ReadCloser, string, error) {
+	return nil, "", joboutput.ErrDisabled
 }
 
 // Healthz reports control-plane health: {ok, version, orchard, nomad, serverTime}, orchard/nomad

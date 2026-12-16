@@ -18,7 +18,7 @@ func gpuService(offers []compute.Offer, err error, pools ...PoolConfig) *service
 }
 
 var (
-	gpuMacos  = PoolConfig{Name: "macos", OS: "darwin"}
+	gpuMacos  = PoolConfig{Name: "macos", OS: "darwin", Isolated: true}
 	gpuLinux  = PoolConfig{Name: "linux", OS: "linux"}
 	gpuMetal  = PoolConfig{Name: "metal", OS: "darwin", GPU: compute.BackendMetal}
 	gpuMetal2 = PoolConfig{Name: "metalsmall", OS: "darwin", GPU: compute.BackendMetal}
@@ -52,7 +52,7 @@ func TestPlaceGPU(t *testing.T) {
 		{"too big says the largest", compute.Request{MinMemoryGiB: 100}, "", "largest GPU is 72 GiB (m5 in pool metal)"},
 		{"no cuda anywhere", compute.Request{Backend: "cuda"}, "", "no GPU pool can run this job"},
 	} {
-		got, err := gpuService(offers, nil, pools...).placePool(ctx, JobRequest{GPU: &tc.req})
+		got, err := gpuService(offers, nil, pools...).placeGPU(ctx, JobRequest{GPU: &tc.req})
 		if tc.err != "" {
 			if err == nil || !strings.Contains(err.Error(), tc.err) {
 				t.Errorf("%s: got %q, %v; want error %q", tc.name, got, err, tc.err)
@@ -66,16 +66,16 @@ func TestPlaceGPU(t *testing.T) {
 	// An offline m5 loses to an available air for a job both fit.
 	off := m5Offer
 	off.Online = false
-	if got, _ := gpuService([]compute.Offer{off, airOffer}, nil, pools...).placePool(ctx, JobRequest{GPU: &compute.Request{}}); got != "metalsmall" {
+	if got, _ := gpuService([]compute.Offer{off, airOffer}, nil, pools...).placeGPU(ctx, JobRequest{GPU: &compute.Request{}}); got != "metalsmall" {
 		t.Errorf("offline first: got %q", got)
 	}
 	// The catalog failing is an error, never a guess.
-	if _, err := gpuService(nil, errors.New("orchard down"), pools...).placePool(ctx, JobRequest{GPU: &compute.Request{}}); err == nil || !strings.Contains(err.Error(), "orchard down") {
+	if _, err := gpuService(nil, errors.New("orchard down"), pools...).placeGPU(ctx, JobRequest{GPU: &compute.Request{}}); err == nil || !strings.Contains(err.Error(), "orchard down") {
 		t.Errorf("catalog error: %v", err)
 	}
 	// No catalog: first GPU pool of the backend by name.
 	s := placementService(pools...)
-	if got, err := s.placePool(ctx, JobRequest{GPU: &compute.Request{Backend: "metal"}}); err != nil || got != "metal" {
+	if got, err := s.placeGPU(ctx, JobRequest{GPU: &compute.Request{Backend: "metal"}}); err != nil || got != "metal" {
 		t.Errorf("no catalog: %q %v", got, err)
 	}
 }
@@ -131,17 +131,33 @@ func TestGPUMinMiB(t *testing.T) {
 // A job that needs 12 GiB goes to a variant registered just before it, and its record keeps which.
 func TestSubmit_GPUMemoryVariant(t *testing.T) {
 	fn := &fakeNomad{dispatchResult: &nomad.DispatchResult{DispatchedJobID: "d1"}}
-	svc, err := New(fn, Options{
+	opts := Options{
 		Pools:     []PoolConfig{{Name: "cuda", OS: "linux", GPU: compute.BackendCUDA, NoBroker: true, NodePool: "cuda"}},
 		StorePath: filepath.Join(t.TempDir(), "jobs.json"),
 		Compute: func(context.Context) ([]compute.Offer, error) {
 			return []compute.Offer{{Worker: "w", Pool: "cuda", GPU: compute.GPU{Backend: compute.BackendCUDA, MemoryMiB: 16303}, UsableMemoryMiB: 16303, Online: true}}, nil
 		},
-	})
+	}
+	req := JobRequest{Kind: KindShell, Script: "true", GPU: &compute.Request{Backend: "cuda", MinMemoryGiB: 12}}
+	svc, err := New(fn, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Script: "true", GPU: &compute.Request{Backend: "cuda", MinMemoryGiB: 12}}); err != nil {
+	for _, pool := range []string{"", "cuda"} {
+		req.Pool = pool
+		if _, _, err := svc.Submit(context.Background(), req); err == nil || len(fn.registerCalls) != 0 || len(fn.dispatchCalls) != 0 {
+			t.Fatal("production dispatch must reject GPU variants before registration")
+		}
+	}
+
+	// Retain upstream coverage of the legacy template in a test-only service.
+	req.Pool = "cuda"
+	opts.allowLegacyShared = true
+	svc, err = New(fn, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.Submit(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	const name = "grove-shell-cuda-gpu16239"

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/gm2211/grove/internal/fleet"
 )
 
 // The worker's daemon runs `tart run` through Orchard. Homebrew's tart.app is a regular foreground
@@ -62,21 +64,42 @@ func groveTartEntitlementsPath(opts Options) string {
 // what a worker that stopped mid-create left behind, and `tart clone` would refuse it ("already
 // exists"), which fails the VM for good. Any other name is never touched.
 func groveTartShim(opts Options) string {
+	// Match the pinned Orchard invocation exactly, including the optional
+	// policy-control socket added for newer Tart. Drop the socket so the
+	// offline policy is immutable for the lifetime of the guest.
 	return fmt.Sprintf(`#!/bin/sh
+set -eu
 tart=%q
 if [ "$#" -eq 3 ] && [ "$1" = clone ]; then
   case "$3" in
-    */*) ;;
+    *[!a-zA-Z0-9_.-]*) ;;
     orchard-*)
-      if [ -d "${TART_HOME:-$HOME/.tart}/vms/$3" ]; then
+      if printf '%%s\n' "$3" | /usr/bin/grep -Eq '^orchard-.+-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-[0-9]+$' &&
+         [ -d "${TART_HOME:-$HOME/.tart}/vms/$3" ]; then
         "$tart" stop "$3" >/dev/null 2>&1 || true
         "$tart" delete "$3" >&2 || true
       fi
       ;;
   esac
 fi
+if [ "${1-}" = run ]; then
+  [ "${2-}" = --net-softnet ] || exit 78
+  shift 2
+  if [ "${1-}" = --net-softnet-control-fd=3 ]; then
+    shift
+    exec 3>&-
+  fi
+  if [ "$#" != 6 ] || [ "$1" != --net-softnet-block ] || [ "$2" != %q ] ||
+     [ "$3" != --no-graphics ] || [ "$4" != --no-audio ] || [ "$5" != --no-clipboard ]; then
+    echo "grove: refusing a VM launch outside the offline policy" >&2
+    exit 78
+  fi
+  case "$6" in ""|-*) exit 78 ;; esac
+  %q sandbox check-worker </dev/null
+  set -- run --net-softnet "$@"
+fi
 exec "$tart" "$@"
-`, groveTartExecutable(opts))
+`, groveTartExecutable(opts), strings.Join(fleet.IsolatedSoftnetBlock(), ","), groveExecutable(opts))
 }
 
 func groveTartEntitlements() string {

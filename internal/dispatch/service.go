@@ -1,7 +1,6 @@
 package dispatch
 
 import (
-	"bufio"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -26,23 +25,12 @@ import (
 	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/grant"
+	"github.com/gm2211/grove/internal/joboutput"
 	"github.com/gm2211/grove/internal/nomad"
 )
 
 // ErrNotFound is returned by Get/Cancel/Logs when no job with the given id is known.
 var ErrNotFound = errors.New("dispatch: job not found")
-
-// ErrNoAllocationYet is returned by Logs/LogLines when a job has no Nomad allocation to stream
-// from: with follow=false this is returned immediately (no wait); with follow=true it is only
-// returned once allocIDFor has polled until ctx is done (deadline or cancellation) or the job
-// reached a terminal status without ever getting an allocation. The HTTP server handler treats
-// this as "200, empty body, X-Grove-Job-Status: pending" rather than an error response — see
-// internal/server/handlers_jobs.go.
-var ErrNoAllocationYet = errors.New("dispatch: job has no allocation yet")
-
-// defaultAllocationPollInterval is how often allocIDFor re-checks Nomad for a job's allocation
-// while waiting on follow=true, absent an Options.AllocationPollInterval override.
-const defaultAllocationPollInterval = 1 * time.Second
 
 // defaultPendingTimeout is how long a job may sit StatusPending with no Nomad allocation before
 // reconcile gives up on it and marks it StatusLost, absent an Options.PendingTimeout override —
@@ -90,6 +78,10 @@ const defaultLogStreamGracePeriod = 2 * time.Second
 
 // Options configures a dispatch Service.
 type Options struct {
+	// allowLegacyShared exists only for in-package legacy fixture tests. The zero
+	// value enforces isolation for every job kind; callers have no exported opt-out.
+	allowLegacyShared bool
+
 	// Deprecated: ArtifactsBase named the S3 bucket artifact paths were relative to, back when
 	// artifacts lived in one. Nothing reads it; the store is the directory Artifacts is rooted at.
 	ArtifactsBase string
@@ -139,9 +131,6 @@ type Options struct {
 	// /JobMemoryOrDefault — since a zero here is treated as "no configured limit for this pool" and
 	// skips validation entirely, not as "0 MHz/MiB allowed".
 	Pools []PoolConfig
-	// AllocationPollInterval overrides defaultAllocationPollInterval — mainly for tests, so a
-	// follow=true wait-for-allocation test isn't stuck sleeping in real seconds.
-	AllocationPollInterval time.Duration
 	// PendingTimeout overrides defaultPendingTimeout: how long a job may sit StatusPending with no
 	// Nomad allocation before reconcile marks it StatusLost (fleet full, or an unmatchable
 	// placement constraint — Nomad will otherwise leave it queued forever).
@@ -231,9 +220,6 @@ func New(nc nomad.Client, opts Options) (Service, error) {
 	if opts.StatusTTL <= 0 {
 		opts.StatusTTL = 3 * time.Second
 	}
-	if opts.AllocationPollInterval <= 0 {
-		opts.AllocationPollInterval = defaultAllocationPollInterval
-	}
 	if opts.UnplaceableGrace <= 0 {
 		opts.UnplaceableGrace = defaultUnplaceableGrace
 	}
@@ -285,6 +271,47 @@ func jobNameFor(req JobRequest, pool string) string {
 // envKeyPattern is what a JobRequest.Env key must look like: run.sh turns each one into a bash
 // `export KEY=...`, so anything else would be shell syntax rather than a name.
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validateBuildPolicy applies before any credential resolution or dispatch, including retries.
+func (s *service) validateBuildPolicy(req JobRequest) error {
+	if s.pools[req.Pool].Untrusted {
+		return fmt.Errorf("dispatch: cloud node pools cannot supply a disposable offline VM")
+	}
+	if !s.opts.allowLegacyShared {
+		pc, ok := s.pools[req.Pool]
+		if !ok || !pc.Isolated || pc.GPU != "" {
+			return fmt.Errorf("dispatch: this server requires a configured isolated non-GPU pool for every job")
+		}
+		if req.GPU != nil || len(req.Credentials) > 0 || len(req.Secrets) > 0 {
+			return fmt.Errorf("dispatch: isolated execution cannot accept GPUs, credentials, or named secrets")
+		}
+	}
+	if s.pools[req.Pool].Isolated && (req.Kind == KindBuild || req.Kind == KindAgent) {
+		if _, ok := broker.CloneRepoOf(req.Repo); !ok {
+			return fmt.Errorf("dispatch: isolated jobs require a canonical https://github.com/owner/repository URL")
+		}
+	}
+	if req.Kind != KindBuild {
+		return nil
+	}
+	pc, ok := s.pools[req.Pool]
+	if !ok || !pc.Isolated || pc.GPU != "" {
+		return fmt.Errorf("dispatch: builds require a configured isolated non-GPU pool; pool %s is not eligible", req.Pool)
+	}
+	if req.GPU != nil || len(req.Credentials) > 0 || len(req.Secrets) > 0 {
+		return fmt.Errorf("dispatch: builds cannot request GPUs, credentials, or named secrets")
+	}
+	return nil
+}
+
+// dispatchJobName keeps sealed jobs separate from legacy shared templates, even when a
+// pool is changed to isolated without deleting its old parameterized jobs.
+func (s *service) dispatchJobName(req JobRequest, pool string) string {
+	if s.pools[pool].Isolated {
+		return "grove-sealed-v1-" + string(req.Kind) + "-" + pool
+	}
+	return jobNameFor(req, pool)
+}
 
 func validate(req JobRequest) error {
 	switch req.Kind {
@@ -518,6 +545,9 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		}
 		req.Pool = pool
 	}
+	if err := s.validateBuildPolicy(req); err != nil {
+		return nil, false, err
+	}
 	if err := s.validateResources(req); err != nil {
 		return nil, false, err
 	}
@@ -680,7 +710,7 @@ func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error
 		meta["toolchain_hash"] = req.Environment.Toolchain.hash()
 	}
 
-	name := gpuJobName(jobNameFor(req, req.Pool), gpuMinMiB)
+	name := gpuJobName(s.dispatchJobName(req, req.Pool), gpuMinMiB)
 	if gpuMinMiB > 0 {
 		if err := s.registerGPUVariant(ctx, req, gpuMinMiB); err != nil {
 			s.creds.RemoveJob(id)
@@ -787,7 +817,7 @@ func (s *service) sweepNotDispatched(ctx context.Context, now time.Time) {
 			if !ok || rec.SweepUntil == nil {
 				return
 			}
-			name := gpuJobName(jobNameFor(rec.Request, rec.Request.Pool), rec.GPUMinMiB)
+			name := gpuJobName(s.dispatchJobName(rec.Request, rec.Request.Pool), rec.GPUMinMiB)
 			n, err := td.StopDispatched(ctx, name, rec.ID)
 			if err != nil {
 				slog.Warn("dispatch: checking for a copy of a refused dispatch failed", "id", rec.ID, "job", name, "err", err)
@@ -1094,11 +1124,11 @@ func (s *service) reconcileLocked(ctx context.Context, rec *record) (*Job, error
 	}
 
 	rec.Job = updated
-	if isTerminal(updated.Status) && s.artifacts != nil {
+	if joboutput.Allowed() && isTerminal(updated.Status) && s.artifacts != nil {
 		// Reached once per job: a terminal record returns at the top of reconcile.
 		s.collectSharedArtifacts(ctx, rec, &updated)
 	}
-	if isTerminal(updated.Status) && len(rec.Job.Artifacts) == 0 && s.artifacts != nil {
+	if joboutput.Allowed() && isTerminal(updated.Status) && len(rec.Job.Artifacts) == 0 && s.artifacts != nil {
 		if objs, aerr := s.artifacts.List(ctx, artifactPrefix(rec.ID)); aerr != nil {
 			// Artifact listing is best-effort — a store hiccup shouldn't fail the whole
 			// reconcile, since the running job itself already succeeded or failed on its own.
@@ -1300,9 +1330,8 @@ func (s *service) unplaceableReason(rec *record, evals []nomad.Evaluation, now t
 			return ""
 		}
 	}
-	if s.pools[pool].Isolated {
-		return "" // runs on the control plane, not on an enrolled VM
-	}
+	// An offline runner still needs an eligible worker. Honor operator
+	// pauses before its allocation starts, just as the runner does afterwards.
 	return s.opts.PoolHealth.UnplaceableReason(pool)
 }
 
@@ -1322,9 +1351,7 @@ func (s *service) poolWait(rec *record, now time.Time) poolWait {
 	if rec.Fallback != nil {
 		pool = rec.Fallback.To
 	}
-	if s.pools[pool].Isolated {
-		return poolWait{} // the sealed driver waits for its own machines
-	}
+	// Pending allocations have no running sandbox driver to handle snoozes.
 	reason, until, exclusive := waiter.WaitReason(pool, now)
 	if reason == "" {
 		return poolWait{}
@@ -1482,7 +1509,12 @@ func (s *service) Get(ctx context.Context, id string) (*Job, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	return s.reconcile(ctx, rec)
+	job, err := s.reconcile(ctx, rec)
+	if job != nil {
+		clean := WithoutOutput(*job)
+		job = &clean
+	}
+	return job, err
 }
 
 func (s *service) List(ctx context.Context) ([]Job, error) {
@@ -1493,236 +1525,21 @@ func (s *service) List(ctx context.Context) ([]Job, error) {
 		if err != nil {
 			// Don't fail the whole list because one job's refresh failed — fall back to its
 			// last known state.
-			out = append(out, recs[i].Job)
+			out = append(out, WithoutOutput(recs[i].Job))
 			continue
 		}
-		out = append(out, *job)
+		out = append(out, WithoutOutput(*job))
 	}
 	return out, nil
 }
 
-// allocIDFor resolves the current allocation id for a job, reconciling from Nomad if the store's
-// cached AllocID is still empty. Shared by Logs and LogLines.
-//
-// follow=false does a single check and returns ErrNoAllocationYet immediately if there's still no
-// allocation — no waiting. follow=true instead polls (see allocationPollInterval) until an
-// allocation appears, the job reaches a terminal status, or ctx is done (a caller wanting a
-// bounded wait should derive ctx via context.WithTimeout/WithDeadline before calling — the HTTP
-// handler does this for the `?wait=` query), at which point it also returns ErrNoAllocationYet.
-func (s *service) allocIDFor(ctx context.Context, id string, follow bool) (string, error) {
-	rec, ok := s.store.get(id)
-	if !ok {
-		return "", ErrNotFound
-	}
-
-	allocID, err := s.resolveAllocID(ctx, rec)
-	if err != nil {
-		return "", err
-	}
-	if allocID != "" {
-		return allocID, nil
-	}
-	if !follow {
-		return "", ErrNoAllocationYet
-	}
-
-	ticker := time.NewTicker(s.opts.AllocationPollInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return "", ErrNoAllocationYet
-		case <-ticker.C:
-			allocID, err := s.resolveAllocID(ctx, rec)
-			if err != nil {
-				return "", err
-			}
-			if allocID != "" {
-				return allocID, nil
-			}
-			if isTerminal(rec.Status) {
-				// The job ran its whole life without ever getting an allocation (e.g. it was
-				// canceled before Nomad placed it) — nothing will ever appear, so stop waiting.
-				return "", ErrNoAllocationYet
-			}
-		}
-	}
+// Never contact Nomad for output. Preserve the interface for older callers.
+func (*service) Logs(context.Context, string, bool) (io.ReadCloser, error) {
+	return nil, joboutput.ErrDisabled
 }
 
-// resolveAllocID returns rec's current allocation id, forcing a fresh (uncached) reconcile
-// against Nomad when the store doesn't already have one. rec is updated in place by reconcile, so
-// repeated calls from allocIDFor's poll loop observe the latest known status/AllocID.
-func (s *service) resolveAllocID(ctx context.Context, rec *record) (string, error) {
-	if rec.AllocID != "" {
-		return rec.AllocID, nil
-	}
-	// Bypass the status cache so a poll loop actually re-queries Nomad every call instead of
-	// replaying a stale "still no allocation" result for up to StatusTTL.
-	s.mu.Lock()
-	delete(s.cache, rec.ID)
-	s.mu.Unlock()
-	job, err := s.reconcile(ctx, rec)
-	if err != nil {
-		return "", err
-	}
-	return job.AllocID, nil
-}
-
-// streamContext decides how a Logs/LogLines call should ask Nomad for logs: nomadFollow is what's
-// actually passed to nomad.Client.Logs, streamCtx is the context those calls (and any scan
-// goroutines reading from them) should use, and cancel (non-nil only when a watcher was started)
-// must be invoked once the caller is done reading, to stop that watcher goroutine.
-//
-// follow=false is untouched (nomadFollow=follow=false, streamCtx=ctx, cancel=nil) — a one-shot
-// request never needs any of this. For follow=true it branches on whether id is *already*
-// terminal:
-//
-//   - Already terminal: there's nothing left to "follow" — Nomad's AllocFS Logs API keeps a
-//     follow=true stream open past task completion, waiting for frames that will never arrive
-//     (this is the root cause of `curl .../logs?follow=1` hanging forever on an already-finished
-//     job). So nomadFollow is downgraded to false: Nomad hands back the captured log and closes
-//     the stream itself, the same as a plain `grove logs <id>` would get.
-//   - Not yet terminal: nomadFollow stays true and watchForTerminal is started on a child context,
-//     so that if/when the job goes terminal *while* the stream is open, the stream is severed
-//     shortly after (rather than staying open for the caller's full context budget — up to the
-//     HTTP handler's 10-minute `?wait=` default).
-func (s *service) streamContext(ctx context.Context, id string, follow bool) (streamCtx context.Context, nomadFollow bool, cancel context.CancelFunc) {
-	if !follow {
-		return ctx, false, nil
-	}
-	if job, err := s.Get(ctx, id); err == nil && isTerminal(job.Status) {
-		return ctx, false, nil
-	}
-	streamCtx, cancel = context.WithCancel(ctx)
-	s.watchForTerminal(streamCtx, cancel, id)
-	return streamCtx, true, cancel
-}
-
-// watchForTerminal polls id's job status (every Options.LogTerminalPollInterval) for as long as
-// streamCtx is alive and, once the job is observed terminal, waits Options.LogStreamGracePeriod
-// (giving Nomad a moment to deliver any log frames it already had buffered) and then calls cancel
-// — which severs the underlying nomad.Client.Logs stream (see internal/nomad/client.go's Logs:
-// it selects on ctx.Done() and closes its pipe with ctx.Err(), which mergedLogReader/LogLines's
-// scan loop both treat as "this source is done" rather than a real error, so the caller sees a
-// clean end of stream, not a failure).
-func (s *service) watchForTerminal(streamCtx context.Context, cancel context.CancelFunc, id string) {
-	go func() {
-		ticker := time.NewTicker(s.opts.LogTerminalPollInterval)
-		defer ticker.Stop()
-		for {
-			job, err := s.Get(streamCtx, id)
-			if err == nil && isTerminal(job.Status) {
-				select {
-				case <-time.After(s.opts.LogStreamGracePeriod):
-				case <-streamCtx.Done():
-				}
-				cancel()
-				return
-			}
-			select {
-			case <-streamCtx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-}
-
-// cancelOnCloseReader wraps a ReadCloser so that Close also invokes cancel, stopping a
-// watchForTerminal goroutine as soon as the caller is done with the stream instead of leaking it
-// until the outer ctx's own deadline.
-type cancelOnCloseReader struct {
-	io.ReadCloser
-	cancel context.CancelFunc
-}
-
-func (c *cancelOnCloseReader) Close() error {
-	c.cancel()
-	return c.ReadCloser.Close()
-}
-
-func (s *service) Logs(ctx context.Context, id string, follow bool) (io.ReadCloser, error) {
-	allocID, err := s.allocIDFor(ctx, id, follow)
-	if err != nil {
-		return nil, err
-	}
-	streamCtx, nomadFollow, cancel := s.streamContext(ctx, id, follow)
-
-	stdout, err := s.nomad.Logs(streamCtx, allocID, "main", "stdout", nomadFollow)
-	if err != nil {
-		if cancel != nil {
-			cancel()
-		}
-		return nil, fmt.Errorf("dispatch: stdout logs: %w", err)
-	}
-	stderr, err := s.nomad.Logs(streamCtx, allocID, "main", "stderr", nomadFollow)
-	if err != nil {
-		stdout.Close()
-		if cancel != nil {
-			cancel()
-		}
-		return nil, fmt.Errorf("dispatch: stderr logs: %w", err)
-	}
-	rc := io.ReadCloser(newMergedLogReader(stdout, stderr))
-	if cancel != nil {
-		rc = &cancelOnCloseReader{ReadCloser: rc, cancel: cancel}
-	}
-	return rc, nil
-}
-
-// LogLines streams stdout/stderr as discrete, stream-tagged lines. See the Service interface doc
-// for the ordering caveat (best-effort across streams, same as Logs), and streamContext/
-// watchForTerminal for how a follow=true stream is kept from hanging past its job's terminal
-// status.
-func (s *service) LogLines(ctx context.Context, id string, follow bool) (<-chan LogLine, error) {
-	allocID, err := s.allocIDFor(ctx, id, follow)
-	if err != nil {
-		return nil, err
-	}
-	streamCtx, nomadFollow, cancel := s.streamContext(ctx, id, follow)
-
-	stdout, err := s.nomad.Logs(streamCtx, allocID, "main", "stdout", nomadFollow)
-	if err != nil {
-		if cancel != nil {
-			cancel()
-		}
-		return nil, fmt.Errorf("dispatch: stdout logs: %w", err)
-	}
-	stderr, err := s.nomad.Logs(streamCtx, allocID, "main", "stderr", nomadFollow)
-	if err != nil {
-		stdout.Close()
-		if cancel != nil {
-			cancel()
-		}
-		return nil, fmt.Errorf("dispatch: stderr logs: %w", err)
-	}
-
-	out := make(chan LogLine, 64)
-	var wg sync.WaitGroup
-	wg.Add(2)
-	scan := func(r io.ReadCloser, stream string) {
-		defer wg.Done()
-		defer r.Close()
-		sc := bufio.NewScanner(r)
-		sc.Buffer(make([]byte, 64*1024), 1<<20)
-		for sc.Scan() {
-			select {
-			case out <- LogLine{Stream: stream, Line: sc.Text(), Time: time.Now().UTC()}:
-			case <-streamCtx.Done():
-				return
-			}
-		}
-	}
-	go scan(stdout, "stdout")
-	go scan(stderr, "stderr")
-	go func() {
-		wg.Wait()
-		close(out)
-		if cancel != nil {
-			cancel()
-		}
-	}()
-	return out, nil
+func (*service) LogLines(context.Context, string, bool) (<-chan LogLine, error) {
+	return nil, joboutput.ErrDisabled
 }
 
 func (s *service) Cancel(ctx context.Context, id string) error {
@@ -1749,58 +1566,4 @@ func (s *service) Cancel(ctx context.Context, id string) error {
 	delete(s.cache, id)
 	s.mu.Unlock()
 	return nil
-}
-
-// mergedLogReader concatenates bytes from several readers as they arrive, closing all of them
-// (and the pipe) once every source is drained or the reader is closed early.
-type mergedLogReader struct {
-	pr      *io.PipeReader
-	closers []io.Closer
-}
-
-func newMergedLogReader(readers ...io.ReadCloser) io.ReadCloser {
-	pr, pw := io.Pipe()
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	wg.Add(len(readers))
-	for _, r := range readers {
-		r := r
-		go func() {
-			defer wg.Done()
-			buf := make([]byte, 32*1024)
-			for {
-				n, err := r.Read(buf)
-				if n > 0 {
-					mu.Lock()
-					_, werr := pw.Write(buf[:n])
-					mu.Unlock()
-					if werr != nil {
-						return
-					}
-				}
-				if err != nil {
-					return
-				}
-			}
-		}()
-	}
-	go func() {
-		wg.Wait()
-		pw.Close()
-	}()
-
-	closers := make([]io.Closer, len(readers))
-	for i, r := range readers {
-		closers[i] = r
-	}
-	return &mergedLogReader{pr: pr, closers: closers}
-}
-
-func (m *mergedLogReader) Read(p []byte) (int, error) { return m.pr.Read(p) }
-
-func (m *mergedLogReader) Close() error {
-	for _, c := range m.closers {
-		_ = c.Close()
-	}
-	return m.pr.Close()
 }

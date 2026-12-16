@@ -18,17 +18,24 @@ const (
 // softnetBlockHost refuses connections an isolated guest opens to its host Mac. Softnet's default
 // policy allows the host (the vmnet gateway) on purpose, which would leave every host service
 // listening on all interfaces reachable from a job. Blocking only the "out" direction keeps
-// host-initiated flows working, which Orchard needs to SSH in, run the startup script and drive
-// each job. Directional rules need softnet 0.22.0 or newer.
+// host-initiated replies possible. Grove uses the guest agent for control.
+// Directional rules need Softnet 0.22.0 or newer.
 const softnetBlockHost = "out @host"
+const softnetBlockAll = "out 0.0.0.0/0"
+
+// IsolatedSoftnetBlock returns the exact offline policy for an isolated VM.
+// Replies to host-initiated control connections remain available.
+func IsolatedSoftnetBlock() []string {
+	return []string{softnetBlockHost, softnetBlockAll}
+}
 
 // isolatedDNSServers replace the DHCP-provided resolver, which is the host Mac: unreachable once
 // softnetBlockHost applies, and on a shared guest a host service no job should reach. nomad/jobs'
 // dns_servers name the same two for job containers.
 var isolatedDNSServers = []string{"1.1.1.1", "8.8.8.8"}
 
-// Isolated reports whether p asks for network isolation (Pool.Network "isolated").
-func (p Pool) Isolated() bool { return p.Network == NetworkIsolated }
+// Isolated defaults VM pools to isolation. Cloud machines have no VM boundary.
+func (p Pool) Isolated() bool { return !p.CloudNodes() && p.Network != NetworkShared }
 
 // isolationProblem explains why grove can't build VMs for pool, or returns "" when it can. Every
 // pool can be sealed today: a Linux VM's jobs run in containers, a macOS VM's as plain processes
@@ -38,10 +45,13 @@ func isolationProblem(pool Pool) string {
 	return ""
 }
 
-// IsolatedVM reports whether an existing VM already runs behind an isolated pool's Softnet
-// fence, i.e. it is safe to leave running while its pool is blocked.
+// IsolatedVM checks the observed Orchard spec against the complete offline VM policy.
+// Missing integration flags and any unrecognized network policy fail closed. This is a
+// configuration admission check, not evidence that the hypervisor enforces the policy.
 func IsolatedVM(vm orchard.VM) bool {
-	return vm.Softnet && slices.Contains(vm.SoftnetBlock, softnetBlockHost)
+	return vm.Labels[WorkerLabelOffline] == WorkerOfflineVersion && vm.Headless && vm.NoClipboard && vm.NoAudio && !vm.Nested &&
+		len(vm.HostDirs) == 0 && vm.Bridged == "" && len(vm.SoftnetAllow) == 0 &&
+		vm.Softnet && slices.Equal(vm.SoftnetBlock, IsolatedSoftnetBlock())
 }
 
 // sealedStartupScript renders the generated part of a network: isolated (sealed) guest's startup
@@ -51,14 +61,9 @@ func sealedStartupScript(pool Pool) string {
 	if pool.MacOS() {
 		return sealedMacOSStartupScript()
 	}
-	var resolv strings.Builder
-	for _, server := range isolatedDNSServers {
-		fmt.Fprintf(&resolv, "nameserver %s\n", server)
-	}
-
 	return strings.NewReplacer(
 		"@GROVE_PRIV@", strings.TrimSuffix(grovePrivFunc, "\n"),
-		"@RESOLV_CONF@", strings.TrimSuffix(resolv.String(), "\n"),
+		"@RESOLV_CONF@", "nameserver 127.0.0.1",
 		"@EGRESS_FENCE_SCRIPT@", strings.TrimSuffix(egressFenceScript, "\n"),
 		"@EGRESS_FENCE_DROPIN@", strings.TrimSuffix(egressFenceDockerDropIn, "\n"),
 	).Replace(sealedStartupScriptTemplate)
@@ -68,9 +73,9 @@ func sealedStartupScript(pool Pool) string {
 func sealedMacOSStartupScript() string {
 	return strings.NewReplacer(
 		"@GROVE_PRIV@", strings.TrimSuffix(grovePrivFunc, "\n"),
-		"@PUBLIC_DNS@", strings.TrimSuffix(macosPublicDNSScript, "\n"),
+		"@PUBLIC_DNS@", strings.TrimSuffix(macosDNSScript("127.0.0.1"), "\n"),
 		"@JOB_USER@", strings.TrimSuffix(macosJobUserScript, "\n"),
-		"@LOCKDOWN@", strings.TrimSuffix(macosLockdownScript, "\n"),
+		"@LOCKDOWN@", strings.TrimSuffix(MacOSPAMCheck+macosAuthorizationScript, "\n"),
 		"@SSH_FENCE@", strings.TrimSuffix(macosPFInstall(sealedMacOSFenceRules, macosFenceLoader(false)), "\n"),
 	).Replace(sealedMacOSStartupScriptTemplate)
 }
@@ -95,8 +100,7 @@ const (
 )
 
 const sealedStartupScriptTemplate = `# --- network: isolated (sealed) ---
-# Softnet keeps this guest off its host Mac, the LAN and the tailnet: it reaches only public
-# addresses, and home reaches it only through Orchard. It runs no Nomad client and holds no
+# Softnet blocks guest-initiated traffic. Orchard initiates management operations. It runs no Nomad client and holds no
 # credential for anything at home: grove's control plane drives each job from outside, pushing
 # the job into a fresh container here, polling it and pulling its results back out (see
 # docs/OPERATIONS.md "Isolating a pool's network").
@@ -168,8 +172,7 @@ done
 // installed). Each is disabled, so launchd doesn't load it again at the next boot, and booted out,
 // which stops it now; either may be absent.
 const sealedMacOSStartupScriptTemplate = `# --- network: isolated (sealed, macOS) ---
-# Softnet keeps this guest off its host Mac, the LAN and the tailnet: it reaches only public
-# addresses, and home reaches it only through Orchard. It runs no Nomad client and holds no
+# Softnet blocks guest-initiated traffic. Orchard initiates management operations. It runs no Nomad client and holds no
 # credential for anything at home: grove's control plane drives its one job from outside, as the
 # unprivileged job user, then deletes the VM (see docs/OPERATIONS.md "Isolating a pool's
 # network").
@@ -196,20 +199,16 @@ grove_priv rm -f ` + SealedDrainingMarkerMacOS + `
 
 @LOCKDOWN@
 
-# The job user may not open SSH connections, to this VM or anywhere else.
+# Block all outbound job sockets and off-VM traffic, including resolver traffic.
 @SSH_FENCE@
 `
 
 // egressFenceScript is installed in isolated guests as /usr/local/sbin/grove-egress-fence. It is
 // idempotent: it rebuilds grove's own chains from scratch and adds each jump only once.
 //
-// GROVE-EGRESS sits in DOCKER-USER, the chain Docker evaluates first for every forwarded packet
-// and never rewrites. Job containers may still reach each other (docker0 and user-defined br-*
-// bridges) and the public internet, but not private, CGNAT (tailnet) or link-local addresses,
-// should Softnet ever let them through. GROVE-INGRESS keeps containers from opening connections
-// to the guest itself, whose SSH would otherwise be one hop away.
-// Creating DOCKER-USER here, if Docker hasn't yet, lets the fence run before Docker starts.
-var egressFenceScript = strings.Replace(egressFenceTemplate, "@BROKER_EXCEPTION@\n", "", 1)
+// Sealed guests have no reason to forward traffic, even on a Docker bridge.
+// Containers also start with --network none. The INPUT fence protects the guest.
+var egressFenceScript = strings.Replace(egressFenceTemplate, "@BROKER_EXCEPTION@\n", "iptables -w -A GROVE-EGRESS -j DROP\n", 1)
 
 const egressFenceTemplate = `#!/bin/sh
 # Installed by grove's fleet startup script for pools with network: isolated, and re-run before
@@ -218,8 +217,9 @@ set -eu
 
 iptables -w -N GROVE-EGRESS 2>/dev/null || true
 iptables -w -F GROVE-EGRESS
-iptables -w -A GROVE-EGRESS -o docker0 -j RETURN
-iptables -w -A GROVE-EGRESS -o br-+ -j RETURN
+iptables -w -A GROVE-EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+iptables -w -A GROVE-EGRESS -o docker0 -j DROP
+iptables -w -A GROVE-EGRESS -o br-+ -j DROP
 @BROKER_EXCEPTION@
 for grove_cidr in 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16; do
   iptables -w -A GROVE-EGRESS -d "$grove_cidr" -j REJECT --reject-with icmp-admin-prohibited
@@ -326,22 +326,29 @@ func macosSSHBlockRule(users ...string) string {
 	return "block return out quick proto tcp from any to any port 22 user { " + strings.Join(users, ", ") + " }\n"
 }
 
-// sealedMacOSFenceRules is a sealed macOS guest's whole pf anchor: Softnet already keeps it off
-// home, so all that is left for the guest to fence is SSH.
-var sealedMacOSFenceRules = macosSSHBlockRule(MacOSJobUser)
+// The job user cannot open TCP or UDP sockets even on loopback. Other
+// processes, including system resolvers, cannot originate off-VM traffic.
+// PF state preserves replies to management connections opened from outside.
+var sealedMacOSFenceRules = `block return out quick proto { tcp, udp } from any to any user ` + MacOSJobUser + `
+block drop out quick on ! lo0 all
+`
 
 // macosPublicDNSScript points every network service of a macOS guest at isolatedDNSServers instead
 // of the DHCP-provided resolver, which is the host Mac. A job's lookups go through mDNSResponder
 // (root, so past the pf fence), which would otherwise relay them to the host. The first line of
 // the listing is a legend; a leading * marks a disabled service.
-var macosPublicDNSScript = `grove_dns_services=$(networksetup -listallnetworkservices | sed -e 1d -e 's/^\*//')
+var macosPublicDNSScript = macosDNSScript(strings.Join(isolatedDNSServers, " "))
+
+func macosDNSScript(servers string) string {
+	return `grove_dns_services=$(networksetup -listallnetworkservices | sed -e 1d -e 's/^\*//')
 printf '%s\n' "$grove_dns_services" | while IFS= read -r grove_dns_service; do
   [ -n "$grove_dns_service" ] || continue
-  grove_priv networksetup -setdnsservers "$grove_dns_service" ` + strings.Join(isolatedDNSServers, " ") + `
+  grove_priv networksetup -setdnsservers "$grove_dns_service" ` + servers + `
 done
 grove_priv dscacheutil -flushcache >/dev/null 2>&1 || true
 grove_priv killall -HUP mDNSResponder >/dev/null 2>&1 || true
 `
+}
 
 // MacOSSourceUser is the unprivileged account a macOS job's "source" task runs git as
 // (nomad/jobs/*.nomad.hcl): the task itself must be root to hide the clone token from the job, and

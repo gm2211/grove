@@ -14,7 +14,7 @@ import (
 )
 
 func TestBuildStartupScript_Basic(t *testing.T) {
-	pool := Pool{Name: "linux"}
+	pool := Pool{Network: NetworkShared, Name: "linux"}
 	script := BuildStartupScript(pool, "mac1", "linux-mac1-0", "")
 
 	for _, want := range []string{
@@ -50,7 +50,7 @@ func TestBuildStartupScript_MacOSNomadRPCServer(t *testing.T) {
 		{name: "IPv6", address: "[2001:db8::60]:4647", want: `servers = ["[2001:db8::60]:4647"]`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			script := buildStartupScript(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{NomadRPCAddress: tt.address})
+			script := buildStartupScript(Pool{Network: NetworkShared, Name: "macos"}, "mac1", "macos-mac1-0", Options{NomadRPCAddress: tt.address})
 			configAt := strings.Index(script, tt.want)
 			restartAt := strings.Index(script, "launchctl kickstart -k system/com.grove.nomad")
 			if configAt < 0 || restartAt < 0 || configAt > restartAt {
@@ -65,7 +65,7 @@ func TestBuildStartupScript_MacOSNomadRPCServer(t *testing.T) {
 
 func TestBuildStartupScript_MacOSExplicitLoopbackAdvertisement(t *testing.T) {
 	for _, build := range []string{"", "27A266a"} {
-		script := buildStartupScriptFor(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{}, build)
+		script := buildStartupScriptFor(Pool{Network: NetworkShared, Name: "macos"}, "mac1", "macos-mac1-0", Options{}, build)
 		restartAt := strings.Index(script, "launchctl kickstart -k system/com.grove.nomad")
 		for _, line := range []string{`http = "127.0.0.1:4646"`, `rpc = "127.0.0.1:4647"`, `serf = "127.0.0.1:4648"`} {
 			at := strings.Index(script, line)
@@ -85,7 +85,7 @@ func TestBuildStartupScript_LinuxMatchesV010(t *testing.T) {
 	// arm64 cpu_total_compute and the docker registry-login block are the intended changes since
 	// v0.1.10: every Linux VM is recreated once to get them. Everything else must stay
 	// byte-identical.
-	got := BuildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", "")
+	got := BuildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "mac1", "linux-mac1-0", "")
 	got = strings.Replace(got, linuxCPUTotalComputeScript, "  grove_cpu_total_compute=\"\"\n", 1)
 	got = strings.Replace(got, linuxDockerAuthScript+"\n", "", 1)
 	got = strings.Replace(got, tailscaleOffScript+"\n", "", 1)
@@ -157,7 +157,7 @@ case "${1:-}" in
 esac
 `)
 
-	cmd := guestCmd(t, fakeBin, "-c", BuildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", ""))
+	cmd := guestCmd(t, fakeBin, "-c", BuildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "mac1", "linux-mac1-0", ""))
 	cmd.Env = append(cmd.Env, "GROVE_TEST_SUDO_LOG="+logPath)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("startup script failed through fake sudo: %v\n%s", err, output)
@@ -181,7 +181,7 @@ esac
 // No VM joins the tailnet any more, whatever key it is handed: a shared VM turns the image's
 // Tailscale off and reaches Nomad through its host Mac's NAT, at the address it is given.
 func TestBuildStartupScript_StaysOffTheTailnet(t *testing.T) {
-	for _, pool := range []Pool{{Name: "linux"}, {Name: "macos"}} {
+	for _, pool := range []Pool{{Name: "linux", Network: NetworkShared}, {Name: "macos", Network: NetworkShared}} {
 		script := buildStartupScript(pool, "mac1", pool.Name+"-mac1-0", Options{TailscaleAuthKey: "tskey-abc", NomadRPCAddress: "100.101.229.60:4647"})
 		if strings.Contains(script, "tailscale up") || strings.Contains(script, "tskey-abc") {
 			t.Errorf("%s: startup script joins the tailnet or carries the key:\n%s", pool.Name, script)
@@ -199,7 +199,7 @@ func TestBuildStartupScript_StaysOffTheTailnet(t *testing.T) {
 			t.Errorf("%s: Tailscale not turned off, or no RPC server, before Nomad restarts:\n%s", pool.Name, script)
 		}
 	}
-	if strings.Contains(BuildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", "tskey-abc"), "tskey-abc") {
+	if strings.Contains(BuildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "mac1", "linux-mac1-0", "tskey-abc"), "tskey-abc") {
 		t.Error("BuildStartupScript must ignore the tailnet key it is passed")
 	}
 }
@@ -210,7 +210,7 @@ func TestBuildStartupScript_StaysOffTheTailnet(t *testing.T) {
 // write a sane cpu_total_compute override into the dynamic grove-meta.hcl on macOS — see
 // docs/OPERATIONS.md "jobs pending with DimensionExhausted cpu on macOS".
 func TestBuildStartupScript_MacOSCPUTotalCompute(t *testing.T) {
-	pool := Pool{Name: "macos"}
+	pool := Pool{Network: NetworkShared, Name: "macos"}
 	script := BuildStartupScript(pool, "mac1", "macos-mac1-0", "")
 
 	for _, want := range []string{
@@ -242,7 +242,7 @@ func TestBuildStartupScript_MacOSCPUTotalCompute(t *testing.T) {
 // branch must write the same ncpu * 2000 override on aarch64, inside the client block, and leave
 // x86 Linux to Nomad's fingerprint.
 func TestBuildStartupScript_ARM64LinuxCPUTotalCompute(t *testing.T) {
-	script := BuildStartupScript(Pool{Name: "linux"}, "studio", "linux-studio-0", "")
+	script := BuildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "studio", "linux-studio-0", "")
 	linux := script[strings.Index(script, "grove_meta_file=\"/etc/nomad.d/grove-meta.hcl\""):]
 	for _, want := range []string{
 		`aarch64|arm64) grove_cpu_total_compute=$(( $(nproc) * 2000 )) ;;`,
@@ -259,7 +259,7 @@ func TestBuildStartupScript_ARM64LinuxCPUTotalCompute(t *testing.T) {
 
 func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) {
 	const expectedBuild = "27A266a"
-	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}
+	pool := Pool{Network: NetworkShared, Name: "macos", HostXcode: &HostXcodeConfig{}}
 	script := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, expectedBuild)
 	for _, want := range []string{
 		"launchctl bootout system/com.grove.nomad",
@@ -333,7 +333,7 @@ func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) 
 				// what the host actually shares (a garbled build can't be a label, so the
 				// script is checked against its well-formed prefix and must still refuse).
 				label, _, _ := strings.Cut(tt.build, ";")
-				script = buildStartupScriptFor(Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, label)
+				script = buildStartupScriptFor(Pool{Network: NetworkShared, Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, label)
 			}
 			fakeBin := newFakeBin(t)
 			logPath := filepath.Join(t.TempDir(), "commands.log")
@@ -587,7 +587,7 @@ printf 'pfctl %s\\n' "$*" >> "$GROVE_TEST_COMMAND_LOG"
 case "$*" in *"-s rules"*) echo 'block return out quick proto tcp from any to 10.0.0.0/8 user = 7460' ;; *"-s info"*) echo 'Status: Enabled' ;; esac
 `)
 
-			script, _, _ := fakeMacOSLockdown(t, fakeBin, BuildStartupScript(Pool{Name: "macos"}, "mac1", "macos-mac1-0", ""), true)
+			script, _, _ := fakeMacOSLockdown(t, fakeBin, BuildStartupScript(Pool{Network: NetworkShared, Name: "macos"}, "mac1", "macos-mac1-0", ""), true)
 			cmd := guestCmd(t, fakeBin, "-c", script)
 			cmd.Env = append(cmd.Env,
 				"GROVE_TEST_COMMAND_LOG="+logPath,
@@ -635,7 +635,7 @@ case "$*" in *"-s rules"*) echo 'block return out quick proto tcp from any to 10
 }
 
 func TestBuildStartupScript_AppendsPoolScript(t *testing.T) {
-	pool := Pool{Name: "linux", StartupScript: "echo custom-startup"}
+	pool := Pool{Network: NetworkShared, Name: "linux", StartupScript: "echo custom-startup"}
 	script := BuildStartupScript(pool, "mac1", "linux-mac1-0", "")
 
 	// Last but for the login-shell exit guard, which only turns errexit off once it has run.
@@ -646,7 +646,7 @@ func TestBuildStartupScript_AppendsPoolScript(t *testing.T) {
 }
 
 func TestBuildShutdownScript_DefaultTimeout(t *testing.T) {
-	pool := Pool{Name: "linux"}
+	pool := Pool{Network: NetworkShared, Name: "linux"}
 	script, timeout := BuildShutdownScript(pool)
 
 	if timeout != defaultShutdownTimeout {
@@ -664,7 +664,7 @@ func TestBuildShutdownScript_DefaultTimeout(t *testing.T) {
 }
 
 func TestBuildShutdownScript_CustomTimeout(t *testing.T) {
-	pool := Pool{Name: "linux", ShutdownTimeout: Duration(90 * time.Minute)}
+	pool := Pool{Network: NetworkShared, Name: "linux", ShutdownTimeout: Duration(90 * time.Minute)}
 
 	_, timeout := BuildShutdownScript(pool)
 	if timeout != 90*time.Minute {
@@ -673,7 +673,7 @@ func TestBuildShutdownScript_CustomTimeout(t *testing.T) {
 }
 
 func TestBuildShutdownScript_AppendsPoolScript(t *testing.T) {
-	pool := Pool{Name: "linux", ShutdownScript: "echo custom-shutdown"}
+	pool := Pool{Network: NetworkShared, Name: "linux", ShutdownScript: "echo custom-shutdown"}
 	script, _ := BuildShutdownScript(pool)
 
 	want := "# --- pool.shutdownScript ---\necho custom-shutdown\n"
@@ -685,7 +685,7 @@ func TestBuildShutdownScript_AppendsPoolScript(t *testing.T) {
 // macOS jobs run as an unprivileged account (nomad/jobs/*.nomad.hcl's `user`); the startup script
 // must create it, with its home, before Nomad is restarted into service.
 func TestBuildStartupScript_MacOSCreatesJobUserBeforeNomad(t *testing.T) {
-	script := buildStartupScript(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{})
+	script := buildStartupScript(Pool{Network: NetworkShared, Name: "macos"}, "mac1", "macos-mac1-0", Options{})
 	userAt := strings.Index(script, "grove_priv dscl . -create /Users/"+MacOSJobUser+" UniqueID")
 	homeAt := strings.Index(script, "grove_priv chown "+MacOSJobUser+":"+MacOSJobUser+" "+MacOSJobHome)
 	restartAt := strings.Index(script, "launchctl kickstart -k system/com.grove.nomad")
@@ -695,7 +695,7 @@ func TestBuildStartupScript_MacOSCreatesJobUserBeforeNomad(t *testing.T) {
 	if !strings.Contains(script, "Password '*'") || !strings.Contains(script, "IsHidden 1") {
 		t.Fatalf("job user must have no password and stay hidden:\n%s", script)
 	}
-	if strings.Contains(BuildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", ""), "dscl") {
+	if strings.Contains(BuildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "mac1", "linux-mac1-0", ""), "dscl") {
 		t.Fatal("Linux startup script must not touch macOS accounts")
 	}
 }
@@ -722,7 +722,7 @@ func TestBuildStartupScript_LinuxTurnsTailscaleOffThenRestartsNomad(t *testing.T
 	write("iptables", "#!/bin/sh\nexit 0\n")
 	write("ip", "#!/bin/sh\nexit 0\n")
 
-	script := BuildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", "tskey-expired")
+	script := BuildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "mac1", "linux-mac1-0", "tskey-expired")
 	cmd := guestCmd(t, fakeBin, "-c", script)
 	cmd.Env = append(cmd.Env, "GROVE_TEST_CALLS="+calls)
 	out, err := cmd.CombinedOutput()
@@ -738,7 +738,7 @@ func TestBuildStartupScript_LinuxTurnsTailscaleOffThenRestartsNomad(t *testing.T
 // Shared pools' jobs reach the public internet only: the fence must be in every shared startup
 // script, before Nomad is restarted into service, and it must cover the tailnet and the LAN.
 func TestBuildStartupScript_FencesJobsOffHomeNetworks(t *testing.T) {
-	for _, pool := range []Pool{{Name: "linux"}, {Name: "macos"}, {Name: "gpu"}} {
+	for _, pool := range []Pool{{Name: "linux", Network: NetworkShared}, {Name: "macos", Network: NetworkShared}, {Name: "gpu", Network: NetworkShared}} {
 		script := buildStartupScript(pool, "mac1", pool.Name+"-mac1-0", Options{})
 		fenceAt := strings.Index(script, "jobs reach the internet, not home")
 		restartAt := strings.LastIndex(script, "com.grove.nomad")
@@ -899,8 +899,8 @@ esac
 // disk right after its enrolment let the script finish.
 func TestBuildStartupScript_LinuxEndsSafeFromTheLoginShellsLogout(t *testing.T) {
 	for name, pool := range map[string]Pool{
-		"shared":      {Name: "linux"},
-		"user script": {Name: "linux", StartupScript: "echo hello"},
+		"shared":      {Network: NetworkShared, Name: "linux"},
+		"user script": {Network: NetworkShared, Name: "linux", StartupScript: "echo hello"},
 		"sealed":      {Name: "linux-sealed", Network: NetworkIsolated},
 	} {
 		script := buildStartupScript(pool, "mac1", VMName(pool.Name, "mac1", 0), Options{NodeTLS: testNodeTLS})
@@ -909,7 +909,7 @@ func TestBuildStartupScript_LinuxEndsSafeFromTheLoginShellsLogout(t *testing.T) 
 		}
 	}
 	for _, build := range []string{"", "27A266a"} {
-		if script := buildStartupScriptFor(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{}, build); strings.Contains(script, loginShellExitScript) {
+		if script := buildStartupScriptFor(Pool{Network: NetworkShared, Name: "macos"}, "mac1", "macos-mac1-0", Options{}, build); strings.Contains(script, loginShellExitScript) {
 			t.Errorf("a macOS guest's shell is zsh: its script (and spec) must not change:\n%s", script)
 		}
 	}
@@ -956,7 +956,7 @@ func TestLoginShellExitScript_KeepsAFinishedScriptSuccessful(t *testing.T) {
 // Only a VM whose Mac shares an Xcode gets the shared-Xcode section, its checks and the Nomad
 // restart that follows them; every macOS VM of the pool says whether it has Xcode in its Nomad meta.
 func TestBuildStartupScript_HostXcodeSectionOnlyWhenMounted(t *testing.T) {
-	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}
+	pool := Pool{Network: NetworkShared, Name: "macos", HostXcode: &HostXcodeConfig{}}
 
 	with := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, "17A123")
 	for _, want := range []string{
@@ -985,16 +985,16 @@ func TestBuildStartupScript_HostXcodeSectionOnlyWhenMounted(t *testing.T) {
 	}
 
 	// Pools without hostXcode, and Linux pools, say it too (macOS) or nothing (Linux).
-	if plain := buildStartupScript(Pool{Name: "macos"}, "mac1", "macos-mac1-0", Options{}); !strings.Contains(plain, `xcode = "false"`) {
+	if plain := buildStartupScript(Pool{Network: NetworkShared, Name: "macos"}, "mac1", "macos-mac1-0", Options{}); !strings.Contains(plain, `xcode = "false"`) {
 		t.Errorf("every macOS VM advertises meta.xcode:\n%s", plain)
 	}
-	if linux := buildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", Options{}); strings.Contains(linux, "xcode") {
+	if linux := buildStartupScript(Pool{Network: NetworkShared, Name: "linux"}, "mac1", "linux-mac1-0", Options{}); strings.Contains(linux, "xcode") {
 		t.Errorf("a Linux VM has no Xcode meta:\n%s", linux)
 	}
 }
 
 func TestBuildStartupScript_HostXcodeComponentsDownloadThroughTheBroker(t *testing.T) {
-	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{Components: []string{"MetalToolchain"}}}
+	pool := Pool{Network: NetworkShared, Name: "macos", HostXcode: &HostXcodeConfig{Components: []string{"MetalToolchain"}}}
 
 	with := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, "17A123")
 	for _, want := range []string{
@@ -1021,7 +1021,7 @@ func TestBuildStartupScript_HostXcodeComponentsDownloadThroughTheBroker(t *testi
 	// Not without the mount, not without components, and never on a sealed VM (no broker there).
 	for name, script := range map[string]string{
 		"no Xcode on this Mac": buildStartupScriptFor(pool, "mac2", "macos-mac2-0", Options{}, ""),
-		"no components":        buildStartupScriptFor(Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, "17A123"),
+		"no components":        buildStartupScriptFor(Pool{Network: NetworkShared, Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, "17A123"),
 		"sealed":               buildStartupScriptFor(Pool{Name: "macos", Network: NetworkIsolated, HostXcode: pool.HostXcode}, "mac1", "macos-mac1-0", Options{}, "17A123"),
 	} {
 		if strings.Contains(script, "-downloadComponent") {

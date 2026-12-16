@@ -18,7 +18,7 @@ func xcodePools() []PoolConfig {
 // A job that asks for Xcode is dispatched to the pool's Xcode variant; one that doesn't is not.
 func TestSubmitXcodeJobGoesToTheXcodeVariant(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{Pools: xcodePools()})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: xcodePools()})
 	for _, tc := range []struct {
 		xcode bool
 		want  string
@@ -37,24 +37,17 @@ func TestSubmitXcodeJobGoesToTheXcodeVariant(t *testing.T) {
 }
 
 // With no pool named, an Xcode job is placed on a macOS pool that shares Xcode, skipping the rest.
-func TestPlacePoolPicksAPoolWithXcode(t *testing.T) {
+func TestPlacePoolRequiresExplicitSharedXcode(t *testing.T) {
 	s := placementService(xcodePools()...)
-	if got, err := s.placePool(context.Background(), JobRequest{Xcode: true}); err != nil || got != "macos" {
-		t.Fatalf("placePool = %q, %v; want macos", got, err)
-	}
-	// "bare-mac" sorts first, but shares no Xcode.
-	if got, err := s.placePool(context.Background(), JobRequest{}); err != nil || got != "bare-mac" {
-		t.Fatalf("placePool without xcode = %q, %v; want bare-mac", got, err)
-	}
-	if _, err := placementService(PoolConfig{Name: "linux", OS: "linux"}, PoolConfig{Name: "bare-mac", OS: "darwin"}).placePool(context.Background(), JobRequest{Xcode: true}); err == nil || !strings.Contains(err.Error(), "no Xcode") {
-		t.Fatalf("placePool with no Xcode pool: %v", err)
+	if _, err := s.placePool(context.Background(), JobRequest{Xcode: true}); err == nil {
+		t.Fatal("Xcode implicitly selected a shared pool")
 	}
 }
 
 // Xcode means the macOS pool: Linux, sealed and macOS pools without hostXcode refuse it.
 func TestSubmitRefusesXcodeWhereThereIsNone(t *testing.T) {
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{Pools: xcodePools()})
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: xcodePools()})
 	for pool, want := range map[string]string{
 		"linux":      "not a macOS pool",
 		"sealed-mac": "sealed",
@@ -81,10 +74,10 @@ func TestXcodeJobIsPinnedToItsPool(t *testing.T) {
 }
 
 func TestJobNameForXcodeVariant(t *testing.T) {
-	if got := jobNameFor(JobRequest{Kind: KindBuild, Xcode: true}, "macos"); got != "grove-build-macos-xcode" {
+	if got := jobNameFor(JobRequest{Kind: KindAgent, Xcode: true}, "macos"); got != "grove-agent-macos-xcode" {
 		t.Errorf("got %q", got)
 	}
-	if got := jobNameFor(JobRequest{Kind: KindBuild}, "macos"); got != "grove-build-macos" {
+	if got := jobNameFor(JobRequest{Kind: KindAgent}, "macos"); got != "grove-agent-macos" {
 		t.Errorf("got %q", got)
 	}
 }

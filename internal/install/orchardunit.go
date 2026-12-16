@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/gm2211/grove/internal/config"
-	"github.com/gm2211/grove/internal/fleet"
 )
 
 const (
@@ -28,29 +27,10 @@ const (
 // systemd do not source the env file, so without these flags a restarted controller listens on
 // ":6120" on every interface with auto-generated TLS, and every worker and grove client (which use
 // plain http://<listen>) fails to connect. Grove's config.yaml always says http://, hence
-// --insecure-no-tls: the controller sits on the tailnet. The host-dirs flag is wanted only when
-// a pool shares a host path (hostXcode); Orchard refuses path-based host directories without it.
-func OrchardControllerArgs(listen string, hostDirs bool) []string {
-	args := []string{"controller", "run", "--listen", listen, "--insecure-no-tls"}
-	if hostDirs {
-		args = append(args, "--insecure-allow-host-dirs")
-	}
-	return args
-}
-
-// fleetNeedsHostDirs reports whether the fleet spec at path has a pool that mounts a host
-// directory. A missing or invalid spec means no.
-func fleetNeedsHostDirs(path string) bool {
-	spec, err := fleet.Load(path)
-	if err != nil {
-		return false
-	}
-	for _, p := range spec.Pools {
-		if p.HostXcode != nil {
-			return true
-		}
-	}
-	return false
+// --insecure-no-tls: the controller sits on the tailnet. Host-directory mounts stay disabled even when
+// a legacy fleet file requests host Xcode.
+func OrchardControllerArgs(listen string) []string {
+	return []string{"controller", "run", "--listen", listen, "--insecure-no-tls"}
 }
 
 // runningUnit is what the supervisor says a running service was started with.
@@ -181,11 +161,7 @@ func expectedControllerUnit(opts Options, cfg *config.Config) (program string, a
 		return "", nil, false
 	}
 	listen := hostPortOrDefault(cfg.Orchard.URL, "", defaultOrchardControllerPort)
-	fleetPath := cfg.Fleet
-	if fleetPath == "" {
-		fleetPath = filepath.Join(opts.ConfigDir(), "fleet.yaml")
-	}
-	args = OrchardControllerArgs(listen, fleetNeedsHostDirs(fleetPath))
+	args = OrchardControllerArgs(listen)
 	if u.Scheme == "https" {
 		// A TLS controller is the Orchard default; grove itself never installs one.
 		filtered := args[:0:0]

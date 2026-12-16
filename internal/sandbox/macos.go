@@ -92,12 +92,12 @@ func (macBackend) create(ctx context.Context, j *job) int {
 	c, r := controlDir(j), runDir(j)
 	cmd := fmt.Sprintf("if [ -e %s ]; then exit %d; fi; %s && %s",
 		fleet.SealedDrainingMarkerMacOS, drainingExit,
-		asRoot(fmt.Sprintf(`set -e
+		asRoot(claimScript(macSpentMarker, fleet.SealedDrainingMarkerMacOS)+"\n"+fmt.Sprintf(`set -e
 if [ -d %[1]s ] && [ -n "$(ls -A %[1]s)" ]; then touch %[3]s; exit %[4]d; fi
 mkdir -p -m 0700 %[1]s; mkdir -m 0700 %[2]s; : > %[2]s/stdout; : > %[2]s/stderr`, macControlDir, c, fleet.SealedDrainingMarkerMacOS, macUsedExit)),
 		asJobUser(fmt.Sprintf("set -e; umask 077; mkdir -p %s; rm -rf %s; mkdir %[2]s %[2]s/tmp", macRunsDir, r)))
-	var errBuf bytes.Buffer
-	code, err := j.exec(ctx, commandTimeout, cmd, nil, nil, io.MultiWriter(j.r.stderr(), &errBuf))
+	errBuf := guestReply{limit: 4096}
+	code, err := j.exec(ctx, commandTimeout, cmd, nil, nil, &errBuf)
 	if err != nil {
 		j.r.say("could not prepare the job's run directory in %s: %v", j.vm, err)
 		return ExitLost
@@ -123,7 +123,7 @@ mkdir -p -m 0700 %[1]s; mkdir -m 0700 %[2]s; : > %[2]s/stdout; : > %[2]s/stderr`
 
 // push unpacks the bundle as the job user, so everything in the run directory is the job's own.
 func (macBackend) push(j *job) step {
-	return step{cmd: asJobUser("tar -x -f - -C " + runDir(j)), tool: "tar"}
+	return step{cmd: asJobUser("COPYFILE_DISABLE=1 tar -x -f - -C " + runDir(j)), tool: "tar"}
 }
 
 // start launches run.sh detached: a root launcher, immune to the exec session closing, runs it as
@@ -133,7 +133,7 @@ func (macBackend) push(j *job) step {
 func (macBackend) start(j *job) step {
 	c, r := controlDir(j), runDir(j)
 	launcher := fmt.Sprintf(`set -m
-sudo -n -u %[3]s -H /usr/bin/env -i /bin/bash %[2]s/grove/run.sh </dev/null >>%[1]s/stdout 2>>%[1]s/stderr &
+sudo -n -u %[3]s -H /usr/bin/env -i /bin/bash %[2]s/grove/run.sh </dev/null >/dev/null 2>&1 &
 grove_pg=$!
 echo "$grove_pg" > %[1]s/pgid.new && mv %[1]s/pgid.new %[1]s/pgid
 wait "$grove_pg"
@@ -200,6 +200,7 @@ func (macBackend) artifacts(j *job) step {
 	ws := runDir(j) + "/workspace"
 	return step{
 		cmd: asJobUser(fmt.Sprintf(`if [ ! -d %[1]s/artifacts ]; then echo %[2]s >&2; exit 3; fi
+export COPYFILE_DISABLE=1
 exec tar -c -f - -C %[1]s artifacts`, ws, shQuote(macNoArtifacts))),
 		tool: "tar",
 	}
@@ -219,6 +220,14 @@ func (macBackend) remove(j *job) {
 	deleteVM(j)
 }
 
+// Each retry retains the UID acquired for the job, even if its name is reused.
+func (j *job) deleteOnce(ctx context.Context) error {
+	if err := j.checkIdentity(ctx); err != nil {
+		return err
+	}
+	return j.r.Orchard.DeleteVM(ctx, j.vm, j.uid)
+}
+
 // deleteVM deletes the job's VM through Orchard, retrying a little.
 func deleteVM(j *job) {
 	var err error
@@ -227,10 +236,10 @@ func deleteVM(j *job) {
 			time.Sleep(macDeleteBackoff)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-		err = j.r.Orchard.DeleteVM(ctx, j.vm)
+		err = j.deleteOnce(ctx)
 		cancel()
 		if err == nil {
-			j.r.say("deleted %s: a sealed macOS VM runs one job; the fleet reconciler recreates it", j.vm)
+			j.r.say("deleted %s: a sealed VM runs one job; the fleet reconciler recreates it", j.vm)
 			return
 		}
 	}

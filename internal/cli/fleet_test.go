@@ -48,7 +48,7 @@ func TestFleetOptions_MutualTLSEnrolsVMsWithTheCAAndNoSharedNodeKey(t *testing.T
 
 func TestNodePoolFor_OnlySharedPoolsUnderMutualTLS(t *testing.T) {
 	tls := &config.Config{Nomad: config.Endpoint{NodeCert: "/x/node.pem"}}
-	shared := fleet.Pool{Name: "linux"}
+	shared := fleet.Pool{Name: "linux", Network: fleet.NetworkShared}
 	sealed := fleet.Pool{Name: "sealed", Network: fleet.NetworkIsolated}
 	if got := nodePoolFor(tls, shared); got != "linux" {
 		t.Errorf("shared pool under mTLS: %q, want linux", got)

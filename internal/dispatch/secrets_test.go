@@ -30,7 +30,7 @@ func (f fakeSecrets) Resolve(names []string) (map[string]string, error) {
 func newServiceWithSecrets(t *testing.T, nc *fakeNomad, res SecretResolver) (Service, string) {
 	t.Helper()
 	storePath := filepath.Join(t.TempDir(), "jobs.json")
-	svc, err := New(nc, Options{StorePath: storePath, StatusTTL: time.Millisecond, Secrets: res})
+	svc, err := New(nc, Options{allowLegacyShared: true, StorePath: storePath, StatusTTL: time.Millisecond, Secrets: res})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -60,7 +60,7 @@ func noSecretInMeta(t *testing.T, call dispatchCall, values ...string) {
 // A named secret's value travels in the dispatch payload and nowhere else: no dispatch meta
 // (every task of the job sees those), not the stored history, not the returned job.
 func TestSubmit_NamedSecretsTravelOnlyInThePayload(t *testing.T) {
-	for _, kind := range []Kind{KindBuild, KindAgent, KindShell} {
+	for _, kind := range []Kind{KindAgent, KindShell} {
 		t.Run(string(kind), func(t *testing.T) {
 			nc := &fakeNomad{}
 			svc, storePath := newServiceWithSecrets(t, nc, fakeSecrets{"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat-secret", "NASTY": nastySecret})
@@ -126,7 +126,7 @@ func TestSubmit_NamedSecretsTravelOnlyInThePayload(t *testing.T) {
 
 // A job with no named secret is dispatched exactly as before version 2 existed.
 func TestSubmit_PayloadWithoutSecretsIsUnchanged(t *testing.T) {
-	want := map[Kind]string{KindBuild: "grove-payload/1\n\nmake\n", KindAgent: "grove-payload/1\n\nmake\n", KindShell: "make\n"}
+	want := map[Kind]string{KindAgent: "grove-payload/1\n\nmake\n", KindShell: "make\n"}
 	for kind, payload := range want {
 		nc := &fakeNomad{}
 		svc, _ := newServiceWithSecrets(t, nc, fakeSecrets{})
@@ -185,7 +185,7 @@ func TestSubmit_RejectsShellScriptThatLooksLikeAPayloadFrame(t *testing.T) {
 }
 
 func TestDecodePayload(t *testing.T) {
-	for _, kind := range []Kind{KindBuild, KindAgent, KindShell} {
+	for _, kind := range []Kind{KindAgent, KindShell} {
 		token := "tok"
 		if kind == KindShell {
 			token = ""
@@ -218,25 +218,25 @@ func TestDecodePayload(t *testing.T) {
 	}
 }
 
-// secretEvictSetup submits a build job naming a secret and starts it on a worker.
+// secretEvictSetup submits a retryable agent job naming a secret and starts it on a worker.
 func secretEvictSetup(t *testing.T) (*fakeNomad, *service, string) {
 	t.Helper()
 	nc := &fakeNomad{nodesByID: map[string]nomad.Node{
 		"n1": {ID: "n1", Meta: map[string]string{"pool": "macos", "host": "mac.local", "vm": "macos-g-0"}},
 	}}
-	svc := newTestServiceWithOpts(t, nc, Options{Pools: []PoolConfig{{Name: "macos"}}, Secrets: fakeSecrets{"API_KEY": nastySecret}}).(*service)
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: []PoolConfig{{Name: "macos"}}, Secrets: fakeSecrets{"API_KEY": nastySecret}}).(*service)
 	job, _, err := svc.Submit(context.Background(), JobRequest{
-		Kind: KindBuild, Pool: "macos", Repo: "https://github.com/x/y", Script: "make\n",
+		RetryLost: func() *bool { v := true; return &v }(), Kind: KindAgent, Pool: "macos", Repo: "https://github.com/x/y", Script: "make\n",
 		Env: map[string]string{"A": "b"}, Secrets: []string{"API_KEY"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	nc.allocationsByJob = map[string][]nomad.Allocation{"grove-build-macos/dispatch-1": {{ID: "a1", NodeID: "n1", NodeName: "vm", ClientStatus: "running", CreatedAt: time.Now()}}}
+	nc.allocationsByJob = map[string][]nomad.Allocation{"grove-agent-macos/dispatch-1": {{ID: "a1", NodeID: "n1", NodeName: "vm", ClientStatus: "running", CreatedAt: time.Now()}}}
 	if got, err := svc.Get(context.Background(), job.ID); err != nil || got.Status != StatusRunning {
 		t.Fatalf("not running: %+v %v", got, err)
 	}
-	nc.dispatchResult = &nomad.DispatchResult{DispatchedJobID: "grove-build-macos/dispatch-2", EvalID: "e2"}
+	nc.dispatchResult = &nomad.DispatchResult{DispatchedJobID: "grove-agent-macos/dispatch-2", EvalID: "e2"}
 	return nc, svc, job.ID
 }
 
@@ -263,10 +263,10 @@ func TestRedispatch_KeepsSecretsInThePayload(t *testing.T) {
 func TestRedispatch_MovesAnOlderDispatchsSecretsOutOfMeta(t *testing.T) {
 	nc, svc, _ := secretEvictSetup(t)
 	legacyEnv, _ := json.Marshal(map[string]string{"A": "b", "API_KEY": nastySecret})
-	legacy := nc.dispatched["grove-build-macos/dispatch-1"]
+	legacy := nc.dispatched["grove-agent-macos/dispatch-1"]
 	legacy.meta["env_json"] = string(legacyEnv)
 	legacy.payload = []byte("grove-payload/1\nclone-tok\nmake\n")
-	nc.dispatched["grove-build-macos/dispatch-1"] = legacy
+	nc.dispatched["grove-agent-macos/dispatch-1"] = legacy
 
 	if requeued, _, err := svc.Evict(context.Background(), "mac.local", "worker snoozed"); err != nil || len(requeued) != 1 {
 		t.Fatalf("requeued=%v err=%v", requeued, err)

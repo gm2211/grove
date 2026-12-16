@@ -253,7 +253,7 @@ func runSetupFromAdmin(cmd *cobra.Command) error {
 		_ = os.Chdir(home) // sudo leaves the admin's working directory, which this user may not read
 	}
 	opts := install.Options{
-		Role: install.RoleWorker, Controller: h.ControllerURL, ServerURL: h.ServerURL,
+		Role: install.RoleWorker, Softnet: true, Controller: h.ControllerURL, ServerURL: h.ServerURL,
 		Token: h.BootstrapToken, BrokerToken: h.BrokerToken,
 		RegistryUser: setupRegistryUser, RegistryToken: h.RegistryToken, GroveBin: setupGroveBin,
 	}

@@ -107,6 +107,10 @@ func TestCUDAJobIsHeldToItsAssignedGPU(t *testing.T) {
 						runSH = *tpl.EmbeddedTmpl
 					}
 				}
+				if len(args) < 4 || args[0] != "-c" || args[1] != `exec /bin/bash "$@" >/dev/null 2>&1` || args[2] != "grove-output" {
+					t.Fatalf("%s: missing output quarantine wrapper", file)
+				}
+				args = args[3:]
 				if gpu == "" {
 					if len(args) != 1 || strings.Contains(runSH, "CUDA_VISIBLE_DEVICES") {
 						t.Errorf("%s: a job without a GPU got one: args %v", file, args)

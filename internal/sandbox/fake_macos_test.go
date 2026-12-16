@@ -37,8 +37,10 @@ type fakeMacVM struct {
 	pushed   map[string]string // file name -> content from the push step's tar
 	// fail makes every exec fail, as if the VM were gone; failAfterStart sets it once the job
 	// has been started.
-	fail           bool
-	failAfterStart bool
+	readinessFailure  bool
+	readinessFailures int
+	fail              bool
+	failAfterStart    bool
 	// dropFirstFollow cuts the first follow attach halfway through its first chunk of output.
 	dropFirstFollow bool
 	follows         int
@@ -65,6 +67,7 @@ done
 exec "$@"
 `,
 		"pkill": "#!/bin/sh\nexit 0\n",
+		"sync":  "#!/bin/sh\nexit 0\n",
 	} {
 		if err := os.WriteFile(filepath.Join(f.bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -120,6 +123,16 @@ func (f *fakeMacVM) exec(ctx context.Context, cmd string, opts orchard.ExecOptio
 	if f.fail {
 		f.mu.Unlock()
 		return nil, errors.New("vm gone")
+	}
+	if strings.Contains(cmd, "grove-readiness-v1") {
+		defer f.mu.Unlock()
+		if f.readinessFailure || f.readinessFailures > 0 {
+			if f.readinessFailures > 0 {
+				f.readinessFailures--
+			}
+			return done("", 1), nil
+		}
+		return done(fakeMacReady, 0), nil
 	}
 	isPush := strings.Contains(cmd, "tar -x -f - -C ")
 	isStart := strings.Contains(cmd, "nohup /bin/bash -c ")

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,7 +76,7 @@ func TestSlots_SpreadAndCap(t *testing.T) {
 	vms := []string{"linux-a-0", "linux-b-0"}
 	var held []*Slot
 	seen := map[string]int{}
-	for range 4 {
+	for range 2 {
 		slot, err := s.TryAcquire(vms)
 		if err != nil || slot == nil {
 			t.Fatalf("TryAcquire = %v, %v", slot, err)
@@ -83,8 +84,8 @@ func TestSlots_SpreadAndCap(t *testing.T) {
 		seen[slot.VM]++
 		held = append(held, slot)
 	}
-	if seen["linux-a-0"] != 2 || seen["linux-b-0"] != 2 {
-		t.Fatalf("slots per VM = %v, want 2 each", seen)
+	if seen["linux-a-0"] != 1 || seen["linux-b-0"] != 1 {
+		t.Fatalf("slots per VM = %v, want 1 each even with legacy PerVM=2", seen)
 	}
 	if slot, err := s.TryAcquire(vms); err != nil || slot != nil {
 		t.Fatalf("TryAcquire with every slot taken = %v, %v", slot, err)
@@ -106,87 +107,45 @@ func TestClone_RefusesBeforeRunningGit(t *testing.T) {
 	}
 }
 
-// TestClone_TokenOnlyInEnvironment runs Clone against a stand-in git that records its argv and
-// the credential it would hand to a credential helper.
-func TestClone_TokenOnlyInEnvironment(t *testing.T) {
+func TestControlPlaneClonePolicy(t *testing.T) {
+	for _, repo := range []string{"https://example.org/o/r", "https://user@github.com/o/r",
+		"https://github.com:443/o/r", "https://github.com/o/r?redirect", "https://github.com/o/r#branch",
+		"https://github.com/o/..", "https://127.0.0.1/o/r", "https://[::1]/o/r"} {
+		var log bytes.Buffer
+		if code := Clone(context.Background(), "/nonexistent/git", repo, "", "fixture-only", t.TempDir(), &log); code != cloneRefused || strings.Contains(log.String(), "fixture-only") {
+			t.Errorf("expected refusal before invoking git, got %d", code)
+		}
+	}
+	for _, ip := range []string{"127.0.0.1", "100.64.0.1", "10.0.0.1", "169.254.1.2", "::1", "fd7a:115c:a1e0::1"} {
+		if code := clonePinned(context.Background(), "/nonexistent/git", "o/r", "", "", t.TempDir(), nil, netip.MustParseAddr(ip)); code != cloneRefused {
+			t.Errorf("accepted %s", ip)
+		}
+	}
+	t.Setenv("GIT_TRACE", "1")
+	t.Setenv("HTTPS_PROXY", "fixture")
+	t.Setenv("GIT_CONFIG_COUNT", "1")
 	dir := t.TempDir()
-	record := filepath.Join(dir, "calls")
 	git := filepath.Join(dir, "git")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + record + "\nprintf 'token=%s\\n' \"$GROVE_CLONE_TOKEN\" >> " + record + "\n"
-	if err := os.WriteFile(git, []byte(script), 0o755); err != nil {
+	fake := `#!/bin/sh
+set -eu
+[ -z "${GIT_TRACE-}${HTTPS_PROXY-}${GIT_CONFIG_COUNT-}${GROVE_CLONE_TOKEN-}" ]
+[ "$GIT_CONFIG_GLOBAL" = /dev/null ] && [ "$GIT_CONFIG_NOSYSTEM" = 1 ]
+[ "$GIT_ALLOW_PROTOCOL" = https ]
+case "$*" in
+  *fixture-only*) exit 1 ;;
+  *" rev-parse "*) exit 0 ;;
+  *"http.followRedirects=false"*"http.curloptResolve=github.com:443:1.1.1.1"*"clone --no-checkout --depth 50 -- https://github.com/o/r.git "*) ;;
+  *) exit 1 ;;
+esac
+IFS= read -r value <&3
+[ "$value" = fixture-only ]
+`
+	if err := os.WriteFile(git, []byte(fake), 0700); err != nil {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	if code := Clone(context.Background(), git, "https://github.com/o/r", "main", "s3cret", filepath.Join(dir, "work"), &log); code != 0 {
-		t.Fatalf("code %d, log %s", code, log.String())
-	}
-	data, _ := os.ReadFile(record)
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	// The clone, with the token in its environment, then the local check that ref is there,
-	// without it.
-	if len(lines) != 4 || lines[1] != "token=s3cret" || lines[3] != "token=" {
-		t.Fatalf("calls = %q, want the clone with the token in its environment, then a local check without it", data)
-	}
-	if want := "-C " + filepath.Join(dir, "work") + " rev-parse --verify --quiet main^{commit}"; lines[2] != want {
-		t.Errorf("second call = %s, want %s", lines[2], want)
-	}
-	argv := lines[0]
-	if strings.Contains(argv, "s3cret") {
-		t.Errorf("token in argv: %s", argv)
-	}
-	if !strings.HasPrefix(argv, "-c credential.helper= -c core.hooksPath=/dev/null -c credential.https://github.com.helper=!f()") {
-		t.Errorf("argv = %s, want helpers reset, hooks off, then grove's helper for the repo's host only", argv)
-	}
-	if strings.Count(argv, "helper=!f()") != 1 {
-		t.Errorf("argv = %s, want grove's helper set exactly once, never for every host", argv)
-	}
-	// Nothing is checked out on the control plane: the job's container does that.
-	if !strings.HasSuffix(argv, "clone --no-checkout --depth 50 -- https://github.com/o/r "+filepath.Join(dir, "work")) {
-		t.Errorf("clone argv = %s", argv)
-	}
-}
-
-// TestClone_ScopesCredentialToRepoHost: the host the helper is set for comes from the repo URL,
-// and a URL whose host isn't a plain name gets no clone at all while there is a token to protect.
-func TestClone_ScopesCredentialToRepoHost(t *testing.T) {
-	for repo, want := range map[string]string{
-		"https://github.com/o/r":            "github.com",
-		"https://ghe.example.com:8443/o/r":  "ghe.example.com:8443",
-		"https://10.0.0.7/o/r.git":          "10.0.0.7",
-		"https://github.com":                "github.com",
-		"https://user@github.com/o/r":       "",
-		"https://user:pw@github.com/o/r":    "",
-		"https://[::1]/o/r":                 "",
-		"https:///o/r":                      "",
-		"https://github.com.helper=x y/o/r": "",
-		"https://-evil.example/o/r":         "",
-		"https://evil.example./o/r":         "",
-		"https://github.com?x=/o/r":         "",
-		"https://github.com#frag/o/r":       "",
-		`https://github.com\@evil.test/o/r`: "",
-		"https://github.com:/o/r":           "",
-		"https://github.com:80a/o/r":        "",
-		"https://github.com\n/o/r":          "",
-		"http://github.com/o/r":             "",
-	} {
-		host, ok := credentialHost(repo)
-		if want == "" {
-			if ok {
-				t.Errorf("credentialHost(%q) = %q, want it refused", repo, host)
-			}
-			continue
-		}
-		if !ok || host != want {
-			t.Errorf("credentialHost(%q) = %q, %v, want %q", repo, host, ok, want)
-		}
-	}
-
-	var log bytes.Buffer
-	if code := Clone(context.Background(), "/nonexistent/git", "https://user@github.com/o/r", "", "s3cret", t.TempDir(), &log); code != cloneRefused {
-		t.Fatalf("userinfo URL with a token: code %d", code)
-	}
-	if !strings.Contains(log.String(), "plain host name") || strings.Contains(log.String(), "s3cret") {
-		t.Errorf("log = %q", log.String())
+	if code := clonePinned(context.Background(), git, "o/r", "main", "fixture-only", filepath.Join(dir, "work"), &log, netip.MustParseAddr("1.1.1.1")); code != 0 || log.Len() != 0 {
+		t.Errorf("fake Git rejected clone configuration or emitted output: %d", code)
 	}
 }
 
@@ -205,7 +164,7 @@ func TestCloneHelperAnswersOnlyTheRepoHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	if code := Clone(context.Background(), fake, "https://github.com/o/r", "", "s3cret", filepath.Join(dir, "work"), &log); code != 0 {
+	if code := clonePinned(context.Background(), fake, "o/r", "", "fixture-only", filepath.Join(dir, "work"), &log, netip.MustParseAddr("1.1.1.1")); code != 0 {
 		t.Fatalf("code %d, log %s", code, log.String())
 	}
 	data, _ := os.ReadFile(record)
@@ -214,23 +173,25 @@ func TestCloneHelperAnswersOnlyTheRepoHost(t *testing.T) {
 	for i := 0; i+1 < len(argv) && argv[i] == "-c"; i += 2 {
 		config = append(config, "-c", argv[i+1])
 	}
-	if len(config) != 6 {
-		t.Fatalf("clone argv = %q, want three -c settings first", argv)
+	if len(config) != 14 {
+		t.Fatalf("clone argv = %q, want seven -c settings first", argv)
 	}
 	fill := func(host string) (string, error) {
 		cmd := exec.Command(gitBin, append(config, "credential", "fill")...)
 		cmd.Dir = dir
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GROVE_CLONE_TOKEN=s3cret"}
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS="}
 		cmd.Stdin = strings.NewReader("protocol=https\nhost=" + host + "\n\n")
-		out, err := cmd.Output()
-		return string(out), err
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		err := runGit(cmd, "fixture-only")
+		return out.String(), err
 	}
-	if out, err := fill("github.com"); err != nil || !strings.Contains(out, "password=s3cret") {
-		t.Fatalf("the repo's host got %q, %v, want the token", out, err)
+	if out, err := fill("github.com"); err != nil || !strings.Contains(out, "password=fixture-only") {
+		t.Fatalf("github credential helper failed: %v", err)
 	}
 	for _, host := range []string{"evil.example", "github.com.evil.example", "api.github.com", "github.com:8443"} {
-		if out, err := fill(host); err == nil || strings.Contains(out, "s3cret") {
-			t.Errorf("host %s got %q (err %v), want no credential", host, out, err)
+		if out, err := fill(host); err == nil || strings.Contains(out, "fixture-only") {
+			t.Errorf("unexpected credential response for host %s", host)
 		}
 	}
 }
@@ -273,7 +234,7 @@ func TestFetchRef(t *testing.T) {
 		work := filepath.Join(t.TempDir(), "work")
 		run("", "clone", "-q", "--no-checkout", "--depth", "50", "file://"+src, work)
 		var log bytes.Buffer
-		fetchRef(context.Background(), git, nil, os.Environ(), work, tc.ref, &log)
+		fetchRef(context.Background(), git, nil, os.Environ(), work, tc.ref, "", &log)
 		run(work, "checkout", "-q", "--force", tc.ref, "--")
 		if data, _ := os.ReadFile(filepath.Join(work, "a.txt")); string(data) != tc.want {
 			t.Errorf("ref %s: a.txt = %q, want %q (log %s)", tc.ref, data, tc.want, log.String())

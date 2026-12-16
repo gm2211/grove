@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { api } from "../api/client";
@@ -8,12 +8,11 @@ import { StatusPill, TONES, toneOf, type Tone } from "../components/StatusPill";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { LogViewer } from "../components/LogViewer";
 import { isTerminal } from "../lib/fleetModel";
-import { formatBytes, formatJobDuration, formatRelativeAge, shortRepo } from "../lib/format";
+import { formatJobDuration, formatRelativeAge, shortRepo } from "../lib/format";
 
 export function JobDetailPage() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
-  const [follow, setFollow] = useState(true);
 
   const { data: job, isLoading, error } = useQuery({
     queryKey: ["job", id],
@@ -124,33 +123,18 @@ export function JobDetailPage() {
             </Section>
           )}
 
-          {job.artifacts && job.artifacts.length > 0 && (
-            <Section label="Artifacts">
-              <div className="facts">
-                {job.artifacts.map((a) => (
-                  <div key={a.path} className="fact" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
-                    <a href={a.url} className="v truncate" style={{ color: "var(--accent)" }}>
-                      {a.path}
-                    </a>
-                    <span className="k">{formatBytes(a.size)}</span>
-                  </div>
-                ))}
-              </div>
-            </Section>
-          )}
+          <Section label="Artifacts">
+            <p>Artifact downloads are disabled for untrusted builds.</p>
+          </Section>
         </aside>
 
         <section className="flex min-h-0 flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="kicker" style={{ fontSize: 10 }}>
-              Live log
+              Job output
             </span>
-            <label className="mono flex items-center gap-2 text-[11px] text-[#a3b0b4]">
-              <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} className="accent-[#7ee7c7]" />
-              follow
-            </label>
           </div>
-          <LogViewer jobId={job.id} follow={follow} jobStatus={job.status} />
+          <LogViewer jobId={job.id} follow={false} jobStatus={job.status} />
         </section>
       </div>
     </View>

@@ -426,6 +426,11 @@ set -eu
 grove_tart_bin=%q
 [ -x "$grove_tart_bin/tart" ] || { print -u2 "grove: headless Tart missing at $grove_tart_bin; run grove install --role worker"; exit 78; }
 export PATH="$grove_tart_bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# Only a worker with the current guard and healthy prerequisites can receive offline VMs.
+grove_offline_labels=()
+if %q sandbox check-worker </dev/null >/dev/null; then
+  grove_offline_labels=(--labels %q)
+fi
 registry_credential=%q
 registry_source=none
 TART_REGISTRY_USERNAME=""
@@ -472,8 +477,8 @@ if [ "$(/usr/bin/uname -m)" = arm64 ]; then
       ;;
   esac
 fi
-%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" "${grove_gpu_labels[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
-`, groveTartBinDir(opts), credentialPath(opts, registryCredentialName),
+%sexec %q worker run --name %q --labels %q "${grove_offline_labels[@]}" "${grove_xcode_labels[@]}" "${grove_gpu_labels[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
+`, groveTartBinDir(opts), groveExecutable(opts), fleet.WorkerLabelOffline+"="+fleet.WorkerOfflineVersion, credentialPath(opts, registryCredentialName),
 		groveExecutable(opts), brokerServerArg(opts), registrySourcePath(opts),
 		workerXcodeVersionPlist,
 		workerWrapperUnlockScript(credentialPath(opts, legacyLoginKeychainCredentialName), credentialPath(opts, KeychainUnlockFIFOName)), orchardBin, opts.hostname(), opts.workerLabels(), opts.Controller,

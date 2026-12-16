@@ -191,7 +191,7 @@ func TestBrokerScript_AdvertisesOnlyGrovesBrokerCA(t *testing.T) {
 // A shared pool's startup script finds the broker after its home fence and before Nomad restarts,
 // so the node's first registration already advertises it; a sealed pool's never looks for one.
 func TestBuildStartupScript_FindsBrokerBeforeNomadRestarts(t *testing.T) {
-	for _, pool := range []Pool{{Name: "linux"}, {Name: "macos"}} {
+	for _, pool := range []Pool{{Name: "linux", Network: NetworkShared}, {Name: "macos", Network: NetworkShared}} {
 		script := buildStartupScript(pool, "mac1", pool.Name+"-mac1-0", Options{})
 		fenceAt := strings.Index(script, "jobs reach the internet, not home")
 		brokerAt := strings.Index(script, "# --- credential broker ---")

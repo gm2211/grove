@@ -33,7 +33,7 @@ func newCredService(t *testing.T, nc *fakeNomad, storePath string, pools ...Pool
 	if storePath == "" {
 		storePath = filepath.Join(t.TempDir(), "jobs.json")
 	}
-	svc, err := New(nc, Options{StorePath: storePath, StatusTTL: time.Millisecond, Pools: pools})
+	svc, err := New(nc, Options{allowLegacyShared: true, StorePath: storePath, StatusTTL: time.Millisecond, Pools: pools})
 	if err != nil {
 		t.Fatal(err)
 	}

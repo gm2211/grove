@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/gm2211/grove/internal/config"
-	"github.com/gm2211/grove/internal/fleet"
 )
 
 // softnetSteps install Softnet, the VM network filter fleet.yaml pools with network: isolated run
@@ -114,36 +113,13 @@ func suidRoot(statOutput string) bool {
 	return err == nil && mode&0o4000 != 0
 }
 
-// checkSoftnet reports whether this worker can start VMs for fleet.yaml pools with network:
-// isolated. It only fails when this machine's fleet.yaml actually has such a pool; otherwise it's
-// informational, since a worker Mac usually has no fleet.yaml of its own to tell.
-func checkSoftnet(ctx context.Context, r Runner, opts Options, cfg *config.Config) CheckResult {
+// Softnet is mandatory on all job workers, even without a local fleet.yaml.
+func checkSoftnet(ctx context.Context, r Runner, opts Options, _ *config.Config) CheckResult {
 	ready, detail := softnetReady(ctx, r, opts.lookPath())
-	required := fleetHasIsolatedPool(cfg)
-
-	result := CheckResult{Name: "softnet", OK: ready || !required, Detail: detail}
-	if !ready && !required {
-		result.Detail += " (only needed for fleet.yaml pools with network: isolated)"
-	}
+	result := CheckResult{Name: "softnet", OK: ready, Detail: detail}
 	if !ready {
 		result.Remediation = "run `grove install --role worker --softnet` again: it runs the softnet-root step with one sudo prompt, " +
 			"or prints one block for an admin; redo it after `brew upgrade softnet`"
 	}
 	return result
-}
-
-func fleetHasIsolatedPool(cfg *config.Config) bool {
-	if cfg == nil || cfg.Fleet == "" {
-		return false
-	}
-	spec, err := fleet.Load(cfg.Fleet)
-	if err != nil {
-		return false
-	}
-	for _, pool := range spec.Pools {
-		if pool.Isolated() {
-			return true
-		}
-	}
-	return false
 }

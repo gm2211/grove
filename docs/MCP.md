@@ -19,14 +19,18 @@ HTTPS/HTTP to the configured Grove server.
 |---|---|
 | `grove_fleet` | Normalised fleet summary: hosts, workers online/cordoned, VMs by pool/status, nodes ready, running jobs. |
 | `grove_compute` | List the fleet's GPUs (backend, model, memory, usable memory, online) and each GPU pool's load; same as `GET /compute`. Call before a GPU `grove_run`. |
-| `grove_run` | Submit a job (`shell`, `build`, or `agent`) to a pool. Waits for completion by default and returns exit code, node, duration and a log tail; pass `wait: false` to fire-and-forget (useful for long-lived `agent` sessions). `gpu`, `gpu_memory_gib`, `gpu_prefer` ask for a GPU (docs/GPU.md). |
+| `grove_run` | Submit a job (`shell`, `build`, or `agent`) to a pool. Waits for completion by default and returns status, exit code, node and duration; pass `wait: false` to fire-and-forget (useful for long-lived `agent` sessions). `gpu`, `gpu_memory_gib`, `gpu_prefer` ask for a GPU (docs/GPU.md). |
 | `grove_job_status` | Get a job's current status/exit code/node/timestamps. |
-| `grove_job_logs` | Fetch the trailing log lines for a job. |
 | `grove_job_cancel` | Cancel a running or pending job. |
 | `grove_recycle_vm` | Drain + delete a VM by name; the fleet reconciler recreates it from its image. |
 | `grove_pause_worker` | Cordon/resume scheduling on a worker Mac. |
 | `grove_snooze_worker` | Snooze a worker Mac for a while (`name?`, `for?`, `until?`, `now?`); it resumes by itself. Defaults to this credential's own worker. |
 | `grove_wake_worker` | End a snooze early (`name?`). Only when the owner asked: a snoozed worker is not available to jobs. |
+
+Job output is unconditionally disabled: there is no `grove_job_logs` tool, log tail, or artifact
+download. `grove_run` waits by polling job status. Job-status and recent-job resources withhold
+output metadata and free-form runtime diagnostics, including from older servers and records.
+There is no operator, request or environment override.
 
 **Resources**
 
@@ -126,8 +130,7 @@ Recycle a wedged VM:
   `Authorization: Bearer <token>` on each request without placing it in config, shell history, or
   process arguments. Operator can revoke one device with `grove access revoke DEVICE_ID` without
   rotating every other device.
-- Enrolled device tokens can read the fleet, submit build and agent jobs, and read (status, logs,
-  artifacts) or cancel only the jobs submitted by that same device. Job env values come back as
+- Enrolled device tokens can read the fleet, submit build and agent jobs, and read status for or cancel only the jobs submitted by that same device. Job env values come back as
   `[redacted]` to every caller, operator included — the keys are kept.
 - Credential scopes: `read` (fleet, own jobs), `dispatch` (build + agent jobs), `dispatch:build`,
   `dispatch:agent`, `dispatch:shell` (raw `shell` jobs — never implied by `dispatch`), and
@@ -138,8 +141,8 @@ Recycle a wedged VM:
   Named secrets are rejected until grove can resolve them. Worker pause/resume, VM recycle, join approval, and device issue/revocation
   require the control-plane operator credential.
 - `grove_snooze_worker` and `grove_wake_worker` need operator scope or `worker:snooze:<worker>`.
-  `grove_run` results and progress messages carry `pending_reason` and `queued_until` for a job
-  queued behind a snooze; `grove_fleet` counts `workers.snoozed`.
+  `grove_run` reports typed status and `queued_until` for a job queued behind a snooze;
+  free-form pending reasons are withheld; `grove_fleet` counts `workers.snoozed`.
 - `grove_recycle_vm` and `grove_pause_worker` require operator scope and affect real machines
   immediately.
 - Every HTTP call the server makes is time-bounded; a wedged or unreachable grove server

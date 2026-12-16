@@ -1,5 +1,10 @@
 # Cloud nodes
 
+> **Offline execution policy**
+> Cloud pools remain available for inventory and draining. Grove refuses new jobs on
+> these machines because they lack disposable offline VMs. The setup and dispatch
+> instructions below describe the legacy cloud-node architecture.
+
 A cloud node is a Linux machine you rent (Hetzner, AWS, anywhere with SSH) that runs jobs for
 grove while grove trusts it with nothing. It never joins your tailnet, nothing on it can open a
 connection toward your machines, and its jobs never see a secret, a credential or your private-repo

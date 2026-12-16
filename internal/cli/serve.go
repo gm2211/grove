@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 
 	"github.com/gm2211/grove/internal/artifacts"
 	"github.com/gm2211/grove/internal/broker"
@@ -81,6 +80,9 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		return fmt.Errorf("%w (set server.listen in config.yaml, e.g. `grove config set server.listen <tailnet-ip>:6120`)", err)
 	}
 
+	if err := requireNomadSecurity(cfg.Nomad); err != nil {
+		return err
+	}
 	oc, err := wire.NewOrchardClient(cfg.Orchard)
 	if err != nil {
 		return fmt.Errorf("orchard client: %w", err)
@@ -103,19 +105,18 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 	}
 
-	// An older grove's untouched starter fleet kept one macOS VM up on every Mac; today's scales
-	// both pools to zero. An edited fleet.yaml is never touched.
+	// Unedited pre-isolation starter fleets need fixed offline capacity.
 	if moved, err := install.MigrateStarterFleet(ctx, cfg.Fleet); err != nil {
-		slog.Warn("serve: could not move the starter fleet's macos pool to scale to zero", "fleet", cfg.Fleet, "err", err)
+		return fmt.Errorf("serve: migrate starter fleet to offline pools: %w", err)
 	} else if moved {
-		slog.Info("serve: starter fleet's macos pool now scales to zero (minPerWorker 0, maxPerWorker 1)", "fleet", cfg.Fleet)
+		slog.Info("serve: migrated unedited starter fleet to one offline VM per OS per eligible worker", "fleet", cfg.Fleet)
 	}
 
 	pools, perr := poolConfigs(cfg)
 	if perr != nil {
-		slog.Warn("serve: could not determine pools for EnsureJobs; skipping job registration", "config", cfgPath, "err", perr)
+		return fmt.Errorf("serve: invalid fleet: %w", perr)
 	} else if len(pools) == 0 {
-		slog.Warn("serve: no pools found in fleet spec; no parameterized jobs registered", "fleet", cfg.Fleet)
+		slog.Warn("serve: no eligible offline pools; all submissions will be refused", "fleet", cfg.Fleet)
 	}
 
 	// The private-repo credential store is shared by value-of-pointer between dispatch (which
@@ -168,7 +169,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 
 	if len(pools) > 0 {
 		if err := dispatch.EnsureJobs(ctx, nc, pools); err != nil {
-			slog.Warn("serve: EnsureJobs failed; continuing to serve anyway", "err", err)
+			return fmt.Errorf("serve: register sealed job templates: %w", err)
 		}
 	}
 
@@ -791,23 +792,33 @@ func planSummary(plan fleet.Plan) string {
 	return strings.Join(parts, " / ")
 }
 
+// The sandbox host runs a trusted raw_exec task on the control plane.
+// Never submit its payload over plaintext or without ACL and client identity.
+func requireNomadSecurity(ep config.Endpoint) error {
+	if !strings.HasPrefix(ep.URL, "https://") || ep.Token == "" || ep.CACert == "" ||
+		ep.ClientCert == "" || ep.ClientKey == "" || ep.NodeCert == "" || ep.NodeKey == "" {
+		return errors.New("serve: Nomad requires HTTPS, an ACL token, and complete client and node mutual TLS configuration")
+	}
+	return nil
+}
+
 // poolConfigs reads cfg.Fleet (fleet.yaml) and returns the configured pools' EnsureJobs config, so
-// `grove serve` can register grove-<kind>-<pool> jobs for each of them at startup. Returns (nil,
+// `grove serve` registers only the versioned offline jobs at startup. Returns (nil,
 // nil) if no fleet spec is configured.
 func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 	if cfg.Fleet == "" {
 		return nil, nil
 	}
-	data, err := os.ReadFile(cfg.Fleet)
+	spec, err := fleet.Load(cfg.Fleet)
 	if err != nil {
-		return nil, fmt.Errorf("read fleet spec %s: %w", cfg.Fleet, err)
-	}
-	var spec fleet.Spec
-	if err := yaml.Unmarshal(data, &spec); err != nil {
-		return nil, fmt.Errorf("parse fleet spec %s: %w", cfg.Fleet, err)
+		return nil, err
 	}
 	pools := make([]dispatch.PoolConfig, 0, len(spec.Pools))
 	for _, p := range spec.Pools {
+		// Legacy pools may still be draining. Never register a shared template.
+		if !p.Isolated() || p.GPU != nil || p.Machines() {
+			continue
+		}
 		runnerImage, err := dispatch.RunnerImageOrDefault(p.RunnerImage)
 		if err != nil {
 			return nil, fmt.Errorf("pool %q runnerImage: %w", p.Name, err)
@@ -822,25 +833,6 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 			OS:          poolOS(p),
 			Fallback:    spec.FallbackFor(p),
 			NodePool:    nodePoolFor(cfg, p),
-		}
-		if p.Environments != nil {
-			pc.AllowedImages = p.Environments.Allow
-		}
-		pc.Toolchains = p.Toolchains != nil && p.Toolchains.Enabled
-		pc.Xcode = p.HostXcode != nil && p.MacOS() && !p.Isolated()
-		if p.GPU != nil && !p.Isolated() {
-			pc.GPU = p.GPU.Backend
-		}
-		if p.Nodes() {
-			// GPU nodes join only over Nomad's mutual TLS, into the pool's own node pool.
-			pc.NodePool = p.Name
-			pc.NoBroker = true
-		}
-		if p.CloudNodes() {
-			// Cloud nodes likewise, through the tunnel grove serve keeps to each (internal/cloudnode).
-			pc.NodePool = p.Name
-			pc.NoBroker = true
-			pc.Untrusted = true
 		}
 		pools = append(pools, pc)
 	}
@@ -866,27 +858,12 @@ func poolOS(p fleet.Pool) string {
 	return sandbox.OSLinux
 }
 
-// sealedVMGuestReserveMiB is the memory a sealed VM keeps for its own OS and docker daemon when
-// sealedVMSlots works out how many jobs fit.
-const sealedVMGuestReserveMiB = 512
-
-// sealedVMSlots is how many jobs one VM of a sealed pool runs at once: as many as fit its CPU (at
-// Nomad's 2000 MHz per core) and memory at the pool's per-job sizing, and at least one. Nomad
-// does this sum for a shared pool's VMs; a sealed VM runs no Nomad client. A sealed macOS VM runs
-// exactly one job, and is then deleted and recreated (see internal/sandbox).
+// A sealed VM is consumed by exactly one job regardless of OS or capacity.
 func sealedVMSlots(p fleet.Pool) int {
-	if !p.Isolated() {
-		return 0
-	}
-	if p.MacOS() {
+	if p.Isolated() {
 		return 1
 	}
-	byCPU := int(p.CPU*2000) / int(p.JobCPUOrDefault())
-	byMemory := 0
-	if p.Memory > sealedVMGuestReserveMiB {
-		byMemory = int(p.Memory-sealedVMGuestReserveMiB) / int(p.JobMemoryOrDefault())
-	}
-	return max(1, min(byCPU, byMemory))
+	return 0
 }
 
 // tailscaleAuthenticator builds the Tailscale identity authenticator for `grove serve`, or nil

@@ -26,10 +26,9 @@ const (
 // JobRequest is everything needed to run a unit of work somewhere in the fleet.
 type JobRequest struct {
 	Kind Kind `json:"kind"`
-	// Pool is the fleet.yaml pool the job runs in. Leave it empty: Submit then places the job from
-	// what it asks for (placePool: a shared macOS pool first, a shared Linux pool for a job whose
-	// environment is an image with no toolchain), and the job's record carries the pool chosen. Name
-	// one only for a sealed pool, which is a decision about trust that a description doesn't carry.
+	// Pool selects a fleet.yaml pool. With no name, only compatible isolated pools
+	// are considered. Non-build jobs may explicitly opt into a shared pool; builds
+	// always require an isolated non-GPU pool.
 	Pool string `json:"pool"`
 	Repo string `json:"repo,omitempty"` // git URL
 	Ref  string `json:"ref,omitempty"`  // commit SHA, branch or tag
@@ -283,22 +282,8 @@ type Service interface {
 	Submit(ctx context.Context, req JobRequest) (job *Job, created bool, err error)
 	Get(ctx context.Context, id string) (*Job, error)
 	List(ctx context.Context) ([]Job, error)
-	// Logs streams combined stdout+stderr; follow keeps the stream open until the job ends.
-	//
-	// A job that hasn't been allocated yet (still StatusPending, no Nomad allocation) is not an
-	// error by itself: with follow=true, Logs polls for an allocation (roughly once a second) until
-	// one appears, the job reaches a terminal status, or ctx is done (the caller — the HTTP handler
-	// — bounds this with a deadline; see server docs), then streams normally. With follow=false, a
-	// missing allocation is reported as ErrNoAllocationYet without waiting — the caller (the HTTP
-	// handler) turns that into a 200 with an empty body rather than an error, since "no output yet"
-	// is a legitimate state for a pending job, not a failure.
+	// Logs and LogLines always refuse, including for terminal and historical jobs.
 	Logs(ctx context.Context, id string, follow bool) (io.ReadCloser, error)
-	// LogLines streams stdout/stderr as discrete, stream-tagged lines (used for the NDJSON log mode;
-	// the plain/SSE modes keep using Logs). The channel is closed when both streams are drained (or,
-	// with follow, when ctx is done or the job reaches a terminal status). Line ORDER across the two
-	// streams is best-effort (same non-determinism the existing byte-level Logs merge already has —
-	// see mergedLogReader) since stdout/stderr are two independent goroutines racing to send. See
-	// Logs for the no-allocation-yet / ErrNoAllocationYet semantics, which apply identically here.
 	LogLines(ctx context.Context, id string, follow bool) (<-chan LogLine, error)
 	Cancel(ctx context.Context, id string) error
 	// RunReconciler reconciles every non-terminal job's status against Nomad on each tick of

@@ -25,7 +25,7 @@ func (f *fakeImageResolver) ResolveTag(_ context.Context, ref string) (string, e
 
 func tagService(t *testing.T, nc *fakeNomad, resolver ImageResolver) *service {
 	t.Helper()
-	return newTestServiceWithOpts(t, nc, Options{
+	return newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
 		Pools: []PoolConfig{
 			{Name: "linux", RunnerImage: "ghcr.io/acme/runner:1", AllowedImages: []string{"ghcr.io/acme/"}},
 			{Name: "macos", OS: "darwin", Toolchains: true},
@@ -35,13 +35,13 @@ func tagService(t *testing.T, nc *fakeNomad, resolver ImageResolver) *service {
 	}).(*service)
 }
 
-func TestSubmit_PinsAnEnvironmentTagToItsDigest(t *testing.T) {
+func TestLegacyEnvironment_PinsAnEnvironmentTagToItsDigest(t *testing.T) {
 	nc := fakeWithReadyPools()
 	resolver := &fakeImageResolver{pinned: map[string]string{"ghcr.io/acme/builder:v1": "ghcr.io/acme/builder@" + digest}}
 	svc := tagService(t, nc, resolver)
 	req := buildReq("linux", &Environment{Image: "ghcr.io/acme/builder:v1"})
 
-	job, _, err := svc.Submit(context.Background(), req)
+	job, _, err := svc.seedLegacyEnvironment(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestSubmit_PinsAnEnvironmentTagToItsDigest(t *testing.T) {
 	}
 }
 
-func TestSubmit_RejectsATagItCannotResolve(t *testing.T) {
+func TestLegacyEnvironment_RejectsATagItCannotResolve(t *testing.T) {
 	good := "ghcr.io/acme/builder@" + digest
 	for name, tc := range map[string]struct {
 		resolver ImageResolver
@@ -87,7 +87,7 @@ func TestSubmit_RejectsATagItCannotResolve(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			nc := fakeWithReadyPools()
 			svc := tagService(t, nc, tc.resolver)
-			_, _, err := svc.Submit(context.Background(), buildReq("linux", &Environment{Image: tc.image}))
+			_, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: tc.image}))
 			if err == nil {
 				t.Fatal("expected a refusal")
 			}
@@ -105,11 +105,11 @@ func TestSubmit_RejectsATagItCannotResolve(t *testing.T) {
 	_ = good
 }
 
-func TestSubmit_DigestAndNativePathsNeverAskTheResolver(t *testing.T) {
+func TestLegacyEnvironment_DigestAndNativePathsNeverAskTheResolver(t *testing.T) {
 	resolver := &fakeImageResolver{}
 	nc := fakeWithReadyPools()
 	svc := tagService(t, nc, resolver)
-	if _, _, err := svc.Submit(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest})); err != nil {
+	if _, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest})); err != nil {
 		t.Fatal(err)
 	}
 	if len(resolver.asked) != 0 {
@@ -119,7 +119,7 @@ func TestSubmit_DigestAndNativePathsNeverAskTheResolver(t *testing.T) {
 	nc = fakeWithReadyPools()
 	svc = tagService(t, nc, resolver)
 	req := buildReq("macos", &Environment{Image: "ghcr.io/acme/builder:v1", Toolchain: &Toolchain{Rust: &RustToolchain{Version: "1.90.0"}}})
-	_, _, _ = svc.Submit(context.Background(), req)
+	_, _, _ = svc.seedLegacyEnvironment(context.Background(), req)
 	if len(resolver.asked) != 0 {
 		t.Fatalf("a macOS toolchain job's ignored image was resolved: %v", resolver.asked)
 	}

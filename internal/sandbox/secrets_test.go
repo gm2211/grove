@@ -25,19 +25,14 @@ func secretsPayload(t *testing.T, kind, token, script string) []byte {
 	return []byte("grove-payload/2\n" + token + "\n" + base64.StdEncoding.EncodeToString(raw) + "\n" + script)
 }
 
-// A sealed Linux job's named secret comes out of the payload and reaches the job only in the
-// bundle's env.sh: no command sent to the VM and nothing the runner prints carries it.
-func TestRun_NamedSecretReachesSealedJobOnlyInTheBundle(t *testing.T) {
+// Caller-provided environment values still round-trip literally through env.sh.
+func TestRun_EnvironmentQuoting(t *testing.T) {
 	h := newHarness(t)
 	req := shellRequest()
-	if err := req.ApplyPayload(secretsPayload(t, KindShell, "", "echo hi\n")); err != nil {
-		t.Fatalf("ApplyPayload: %v", err)
-	}
-	if req.Script != "echo hi\n" || req.CloneToken != "" {
-		t.Fatalf("script %q, token %q", req.Script, req.CloneToken)
-	}
+	req.Env["NASTY"] = nastySecret
+	req.Script = "echo hi\n"
 	if code := h.runner.Run(context.Background(), req); code != 0 {
-		t.Fatalf("Run = %d; stderr:\n%s", code, h.stderrString())
+		t.Fatalf("Run = %d", code)
 	}
 	if h.vm.pushed["grove/script.sh"] != "echo hi\n" {
 		t.Errorf("script.sh = %q, want the script without the payload's frame", h.vm.pushed["grove/script.sh"])
@@ -69,18 +64,14 @@ func TestRun_NamedSecretReachesSealedJobOnlyInTheBundle(t *testing.T) {
 	}
 }
 
-// The same on a sealed macOS pool, where the fake VM really runs the job: the script sees the
-// value intact, and it went in only through the bundle.
-func TestRunMacOS_NamedSecretReachesTheJob(t *testing.T) {
+func TestRunMacOS_EnvironmentQuoting(t *testing.T) {
 	h := newMacHarness(t)
-	req := macRequest("")
-	if err := req.ApplyPayload(secretsPayload(t, KindShell, "", "printf 'got=[%s]' \"$NASTY\"\n")); err != nil {
-		t.Fatalf("ApplyPayload: %v", err)
-	}
+	req := macRequest("printf 'got=[%s]' \"$NASTY\"\n")
+	req.Env = map[string]string{"NASTY": nastySecret}
 	if code := h.runner.Run(context.Background(), req); code != 0 {
 		t.Fatalf("Run = %d; stderr:\n%s", code, h.stderr.String())
 	}
-	if got := h.stdout.String(); got != "got=["+nastySecret+"]" {
+	if got := h.stdout.String(); got != "" {
 		t.Fatalf("stdout = %q, want the secret intact in the job's environment", got)
 	}
 	for _, c := range h.vm.commands {
@@ -93,17 +84,18 @@ func TestRunMacOS_NamedSecretReachesTheJob(t *testing.T) {
 	}
 }
 
-// A build job's version 2 payload still yields its clone token, and a payload whose secrets can't
-// be read stops the job before anything runs.
 func TestApplyPayload(t *testing.T) {
-	req := Request{Kind: KindBuild, Env: map[string]string{"CI": "1"}}
-	if err := req.ApplyPayload(secretsPayload(t, KindBuild, "clone-tok", "make\n")); err != nil {
-		t.Fatalf("ApplyPayload: %v", err)
+	for _, kind := range []string{KindBuild, KindAgent, KindShell} {
+		req := Request{Kind: kind, Env: map[string]string{"CI": "1"}}
+		if err := req.ApplyPayload(secretsPayload(t, kind, "", "make\n")); err == nil ||
+			req.Script != "" || req.CloneToken != "" || len(req.Env) != 1 || req.Env["CI"] != "1" {
+			t.Fatalf("%s accepted a legacy secret payload or modified the request", kind)
+		}
 	}
-	if req.CloneToken != "clone-tok" || req.Script != "make\n" || req.Env["NASTY"] != nastySecret || req.Env["CI"] != "1" {
-		t.Fatalf("request = token %q script %q env %v", req.CloneToken, req.Script, req.Env)
+	req := Request{Kind: KindBuild}
+	if err := req.ApplyPayload([]byte("grove-payload/1\nfixture-only\nmake\n")); err != nil || req.CloneToken != "fixture-only" || req.Script != "make\n" {
+		t.Fatal("clone-only payload rejected")
 	}
-
 	req = Request{Kind: KindShell}
 	if err := req.ApplyPayload([]byte("echo plain\n")); err != nil || req.Script != "echo plain\n" || len(req.Env) != 0 {
 		t.Fatalf("plain shell payload: script %q env %v err %v", req.Script, req.Env, err)

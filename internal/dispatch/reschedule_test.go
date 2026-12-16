@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func newRescheduleFixture(t *testing.T) *rescheduleFixture {
 		"n1": {ID: "n1", Meta: map[string]string{"pool": "linux", "host": "w1", "vm": "linux-w1-0"}},
 		"n2": {ID: "n2", Meta: map[string]string{"pool": "linux", "host": "w2", "vm": "linux-w2-0"}},
 	}}
-	svc := newTestServiceWithOpts(t, nc, Options{Pools: []PoolConfig{{Name: "linux"}}}).(*service)
+	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: []PoolConfig{{Name: "linux"}}}).(*service)
 	return &rescheduleFixture{t: t, nc: nc, svc: svc}
 }
 
@@ -66,7 +67,7 @@ func (f *rescheduleFixture) get(id string) *Job {
 	f.svc.mu.Lock()
 	delete(f.svc.cache, id)
 	f.svc.mu.Unlock()
-	job, err := f.svc.Get(context.Background(), id)
+	job, err := getInternalJob(f.t, f.svc, id)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -83,10 +84,10 @@ func (f *rescheduleFixture) lostOn(id, alloc, node string, started bool) *Job {
 }
 
 func lostReq(script string) JobRequest {
-	return JobRequest{Kind: KindBuild, Pool: "linux", Repo: "https://github.com/x/y", Ref: "main", Script: script}
+	return JobRequest{Kind: KindShell, Pool: "linux", Repo: "https://github.com/x/y", Ref: "main", Script: script}
 }
 
-func TestReschedule_LostBuildJobRunsAgainAnywhereInItsPool(t *testing.T) {
+func TestReschedule_LostShellJobRunsAgainAnywhereInItsPool(t *testing.T) {
 	f := newRescheduleFixture(t)
 	id := f.submit(lostReq("make"))
 	first := f.nomadJob(id)
@@ -271,7 +272,7 @@ func TestReschedule_FailedStopKeepsTheJobAndRetries(t *testing.T) {
 	f.svc.mu.Lock()
 	delete(f.svc.cache, id)
 	f.svc.mu.Unlock()
-	if _, err := f.svc.Get(context.Background(), id); err == nil {
+	if _, err := getInternalJob(f.t, f.svc, id); err == nil {
 		t.Fatal("want the stop error")
 	}
 	if rec, _ := f.svc.store.get(id); isTerminal(rec.Status) || len(rec.Attempts) != 0 {
@@ -291,7 +292,7 @@ func TestReschedule_FailedRedispatchKeepsTheJobAndRetries(t *testing.T) {
 	f.svc.mu.Lock()
 	delete(f.svc.cache, id)
 	f.svc.mu.Unlock()
-	if _, err := f.svc.Get(context.Background(), id); err == nil {
+	if _, err := getInternalJob(f.t, f.svc, id); err == nil {
 		t.Fatal("want the dispatch error")
 	}
 	if rec, _ := f.svc.store.get(id); len(rec.Attempts) != 0 || isTerminal(rec.Status) {
@@ -435,5 +436,72 @@ func TestDecideLost_MatchesModel(t *testing.T) {
 	walk(nil)
 	if n != 4*(6+36+216) {
 		t.Errorf("checked %d cases", n)
+	}
+}
+
+func TestStrictServerStopsLegacySharedReplacement(t *testing.T) {
+	f := newRescheduleFixture(t)
+	id := f.submit(lostReq("true"))
+	f.svc.opts.allowLegacyShared = false
+	now := time.Now()
+	f.allocs(id, nomad.Allocation{ID: "a1", NodeID: "n1", ClientStatus: "lost", Started: true, CreatedAt: now}, nomad.Allocation{ID: "a2", NodeID: "n2", ClientStatus: "running", CreatedAt: now.Add(time.Second)})
+	job := f.get(id)
+	if job.Status != StatusLost || len(f.nc.dispatchCalls) != 1 || len(f.nc.stopCalls) != 1 {
+		t.Fatalf("legacy replacement continued: status=%s dispatches=%d stops=%d", job.Status, len(f.nc.dispatchCalls), len(f.nc.stopCalls))
+	}
+}
+
+// lossRaceNomad parks callers after reading the old copy's inputs, outside the fake's lock.
+// A missing service lock would let both redispatch the same lost attempt.
+type lossRaceNomad struct {
+	*fakeNomad
+	meet func()
+}
+
+func (n *lossRaceNomad) DispatchInput(ctx context.Context, id string) (map[string]string, []byte, error) {
+	meta, payload, err := n.fakeNomad.DispatchInput(ctx, id)
+	if err == nil {
+		n.meet()
+	}
+	return meta, payload, err
+}
+
+func TestLegacyConcurrentLossReconcilesRedispatchOnce(t *testing.T) {
+	f := newRescheduleFixture(t)
+	id := f.submit(lostReq("true"))
+	first := f.nomadJob(id)
+	f.allocs(id, nomad.Allocation{ID: "a1", NodeID: "n1", ClientStatus: "lost", Started: true, CreatedAt: time.Now()})
+	var mu sync.Mutex
+	arrived := 0
+	both := make(chan struct{})
+	meet := func() {
+		mu.Lock()
+		arrived++
+		if arrived == 2 {
+			close(both)
+		}
+		mu.Unlock()
+		select {
+		case <-both:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	f.svc.nomad = &lossRaceNomad{fakeNomad: f.nc, meet: meet}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := getInternalJob(f.t, f.svc, id); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if len(f.nc.dispatchCalls) != 2 || len(f.nc.stopCalls) != 1 {
+		t.Fatalf("lost job copied more than once: dispatches=%d stops=%d", len(f.nc.dispatchCalls), len(f.nc.stopCalls))
+	}
+	if f.nomadJob(id) == first {
+		t.Fatal("record does not track replacement")
 	}
 }

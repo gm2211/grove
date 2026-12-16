@@ -53,6 +53,7 @@ func TestL4_JobQueuedBehindSnoozeSurvivesSnoozeEnd(t *testing.T) {
 
 			nc := &fakeNomad{evals: noNodesInPool("macos")}
 			svc, err := dispatch.New(nc, dispatch.Options{
+				Pools:            []dispatch.PoolConfig{{Name: "macos", Isolated: true, OS: "darwin"}},
 				StorePath:        filepath.Join(t.TempDir(), "jobs.json"),
 				AttemptsDir:      t.TempDir(),
 				StatusTTL:        time.Millisecond,
