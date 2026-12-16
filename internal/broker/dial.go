@@ -59,10 +59,21 @@ func Public(a netip.Addr) bool {
 // ErrNotPublic is returned when a destination resolves to no public address.
 var ErrNotPublic = errors.New("destination is not on the public internet")
 
-// Dialer connects only to public addresses. It resolves a host name itself and dials the address
-// it checked, so a name that re-resolves to a private address between check and dial (DNS
-// rebinding) can't slip through.
+// Dialer connects only to public IPv4 addresses that are neither this machine's own nor on a
+// network it is attached to. It resolves a host name itself and dials the address it checked, so
+// a name that re-resolves to a private address between check and dial (DNS rebinding) can't slip
+// through.
+//
+// A public address is not enough: the broker dials from the host, so the host's own global
+// address reaches every service it listens on, and a neighbour's global address reaches a machine
+// the router's firewall hides from the internet. IPv6 makes both ordinary (every Mac on a home
+// network with IPv6 has a global address), and no list of ranges tells a home's other IPv6
+// networks from the internet's, so IPv6 is not dialed at all: the guests are IPv4-only, and the
+// host firewall closes IPv6 to them for the same reason (internal/install/hostfirewall.go).
 type Dialer struct {
+	// Local lists this machine's addresses with the networks they are on; nil means its
+	// interfaces. A failure refuses every destination.
+	Local func() ([]netip.Prefix, error)
 	// Lookup resolves a host name; nil means the system resolver.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Dial opens the connection; nil means a net.Dialer with a 30-second timeout.
@@ -120,14 +131,73 @@ func (d *Dialer) resolve(ctx context.Context, host string) ([]netip.Addr, error)
 			return nil, err
 		}
 	}
+	local := d.Local
+	if local == nil {
+		local = interfacePrefixes
+	}
+	attached, err := local()
+	if err != nil {
+		return nil, fmt.Errorf("broker: cannot list this machine's addresses, so no destination is known to be away from it: %w", err)
+	}
 	public := addrs[:0:0]
+	ipv6 := false
 	for _, a := range addrs {
-		if Public(a) {
-			public = append(public, a.Unmap())
+		a = a.Unmap()
+		switch {
+		case !Public(a) || onAttachedNetwork(a, attached):
+		case !a.Is4():
+			ipv6 = true
+		default:
+			public = append(public, a)
 		}
 	}
 	if len(public) == 0 {
+		if ipv6 {
+			return nil, fmt.Errorf("%w: %s has only IPv6 addresses, which the broker does not connect to", ErrNotPublic, host)
+		}
 		return nil, fmt.Errorf("%w: %s", ErrNotPublic, host)
 	}
 	return public, nil
+}
+
+// onAttachedNetwork reports whether a is one of this machine's addresses or on a network one of
+// its interfaces is attached to.
+func onAttachedNetwork(a netip.Addr, attached []netip.Prefix) bool {
+	for _, p := range attached {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// interfacePrefixes lists every address of this machine's interfaces, each with the network it is
+// on. A mask shorter than /8 (a tunnel that claims the whole internet) counts as the address alone,
+// so it can't make every destination local.
+func interfacePrefixes() ([]netip.Prefix, error) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Prefix
+	for _, ia := range addrs {
+		n, ok := ia.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip, ok := netip.AddrFromSlice(n.IP)
+		if !ok {
+			continue
+		}
+		ip = ip.Unmap()
+		bits := ip.BitLen()
+		if ones, size := n.Mask.Size(); size != 0 {
+			// A 16-byte mask on an IPv4 address counts its first 96 bits too.
+			if ones -= size - ip.BitLen(); ones >= 8 && ones <= bits {
+				bits = ones
+			}
+		}
+		out = append(out, netip.PrefixFrom(ip, bits).Masked())
+	}
+	return out, nil
 }
