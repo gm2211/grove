@@ -30,6 +30,7 @@ type renderData struct {
 	NodePool    string
 	Xcode       bool
 	GPU         string
+	Machines    bool
 }
 
 // MacOS mirrors internal/dispatch templateData.MacOS.

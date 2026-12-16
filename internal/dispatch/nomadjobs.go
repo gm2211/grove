@@ -95,6 +95,10 @@ type templateData struct {
 	// GPU is the pool's GPU backend: "cuda" asks Nomad for one NVIDIA GPU (device "nvidia/gpu")
 	// for the job's main task, which the docker driver then hands the container.
 	GPU string
+	// Machines marks a pool of GPU or cloud nodes (fleet.Pool.Machines). Such a node runs its own
+	// Nomad client with no meta.pool (only a fleet VM's startup script writes that), so the job is
+	// held to the pool by NodePool alone, which the node's introduction token binds it to.
+	Machines bool
 }
 
 // MacOS reports whether the pool's guest is macOS (raw_exec as the job user, no containers): its OS
@@ -188,7 +192,7 @@ func EnsureJobs(ctx context.Context, nc nomad.Client, pools []PoolConfig) error 
 					return fmt.Errorf("nomadjobs: parse template %s: %w", file, err)
 				}
 				var buf bytes.Buffer
-				data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS, Xcode: xcode, GPU: string(pool.GPU)}
+				data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS, Xcode: xcode, GPU: string(pool.GPU), Machines: pool.NoBroker || pool.Untrusted}
 				if !pool.Isolated {
 					data.NodePool = pool.NodePool
 				}
