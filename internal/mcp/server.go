@@ -18,7 +18,7 @@ const serverInstructions = `grove exposes a private fleet of build/agent machine
 your tailnet. Use grove_fleet to see what's available (pools, online/cordoned workers, VM and
 node counts) before submitting work. Use grove_run to submit a build or agent job to a pool;
 raw shell requires control-plane operator scope. By default it waits for completion and returns exit
-code and a log tail. Use grove_job_status / grove_job_logs / grove_job_cancel to manage jobs
+code. Job output is disabled. Use grove_job_status / grove_job_cancel to manage jobs
 submitted with wait=false or by other clients. grove_recycle_vm and grove_pause_worker are
 fleet-maintenance actions — use them deliberately, they affect real machines.
 
@@ -75,20 +75,15 @@ func newServerWithClient(client *apiclient.Client, version string) *mcpsdk.Serve
 		Name: "grove_run",
 		Description: "Submit a job to the grove fleet: run a build (clone repo@ref then run script), an agent session, or a raw shell command (needs an operator or dispatch:shell credential). " +
 			"Jobs run offline in single-use VMs. By default (wait=true) this blocks until the job reaches " +
-			"a terminal state and returns its exit code, node, duration, and a log tail; pass wait=false to submit " +
+			"a terminal state and returns its exit code, node, and duration; pass wait=false to submit " +
 			"and return immediately with just the job id (useful for long-running agent sessions — poll with " +
-			"grove_job_status / grove_job_logs afterwards).",
+			"grove_job_status afterwards).",
 	}, h.run)
 
 	mcpsdk.AddTool(s, &mcpsdk.Tool{
 		Name:        "grove_job_status",
 		Description: "Get the current status of a previously submitted job (pending/running/success/failed/canceled/lost), including exit code, node, and timestamps.",
 	}, h.jobStatus)
-
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "grove_job_logs",
-		Description: "Fetch the trailing log lines for a job.",
-	}, h.jobLogs)
 
 	mcpsdk.AddTool(s, &mcpsdk.Tool{
 		Name:        "grove_job_cancel",
