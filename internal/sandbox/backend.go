@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -93,7 +92,7 @@ func (j *job) readiness(ctx context.Context) int {
 	defer cancel()
 	result := ExitSetup
 	for {
-		var out bytes.Buffer
+		out := guestReply{limit: 256 << 10}
 		code, err := j.exec(readyCtx, commandTimeout, "/usr/bin/sudo -n /usr/bin/env -i /bin/bash --noprofile --norc -c "+shQuote(script), nil, &out, nil)
 		if err == nil && code == 0 && readyOutput(j.req.OS, out.String()) {
 			return 0

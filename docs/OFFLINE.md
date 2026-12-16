@@ -3,8 +3,10 @@
 Every build, agent and shell command requires a fresh, isolated Linux or macOS VM.
 Assume any dependency can read the checkout and environment, control the result, and
 write arbitrary logs and artifacts. Keep signing, publishing, deployment, and release
-credentials in a separate trusted process. Never run returned binaries on a worker
-or control plane as a verification step.
+credentials in a separate trusted process. Jobs cannot submit logs or artifacts for retrieval. Grove also
+withholds historical output and free-form diagnostics. Old data remains subject to
+retention and direct administrative access. Exit code, timing and resource use
+remain observable, so never send secrets to a job.
 
 ## Upgrade order
 
@@ -35,7 +37,7 @@ or control plane as a verification step.
    Grove automatically migrates byte-for-byte matches of either earlier starter
    fleet to one Linux VM and one macOS VM per eligible worker. This increases idle
    memory use compared with scaling from zero. Edited files are never rewritten.
-   Missing or empty `network` selects `isolated`. Explicit `shared` entries are ineligible
+   Missing or empty `network` selects `isolated`. Cloud machines and explicit `shared` entries are ineligible
    for dispatch. Remove elastic sizing, GPU settings, `hostXcode`, custom job
    environments and live toolchain downloads from job pools. A minimal example follows.
    Replace both image references with your own reviewed versions.
@@ -87,6 +89,26 @@ can time out. Never fall back to a shared template.
   belongs in the checkout. Grove rejects named secrets and broker credentials, but
   arbitrary values supplied by callers are visible to dependencies. Job outputs can
   carry private data or malicious content even with all networking disabled.
+
+## Disposable Tart check on Apple silicon
+
+Set GROVE_OFFLINE_TART_IMAGE to the digest-qualified reference of a trusted,
+locally cached Grove Linux worker image. Run the following from the repo root.
+
+    go test -timeout 12m -count=1 -v ./internal/sandbox -run '^TestTartOfflineRuntime$'
+
+The harness creates two new VM clones. Each NIC terminates on its own disconnected
+datagram socket. It uses the guest agent to launch one static Docker fixture per
+VM with the same flags Grove uses for jobs. Each job and the Mac bind the same
+loopback port concurrently. Each must receive only its own marker. The fixtures
+check kernel route selection for synthetic host, private, peer and tailnet addresses
+and this Mac's local unicast addresses. No UDP data is sent. The test verifies
+separate boots, disabled logging, no mounts, no effective capabilities and the
+no-new-privileges bit, then deletes the two clones.
+
+This tests live Linux job containers inside Tart. It does not submit through
+Nomad or Orchard, exercise Softnet, verify a macOS guest or contact a real peer.
+Keep the full worker admission and consented endpoint checks above as rollout gates.
 
 ## Repeatable checks
 

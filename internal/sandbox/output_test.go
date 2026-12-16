@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -35,5 +36,17 @@ func TestRemoteDiagnosticErrorIsWithheld(t *testing.T) {
 	h.runner.say("remote operation failed: %v", errors.New("synthetic-output-marker"))
 	if strings.Contains(h.stderr.String(), "synthetic-output-marker") || strings.Contains(h.runner.lastMessage(), "synthetic-output-marker") {
 		t.Fatal("diagnostic leaked remote bytes")
+	}
+}
+
+func TestGuestControlReplyRejectsOversizeStream(t *testing.T) {
+	var sink = guestReply{limit: 64}
+	if _, err := io.WriteString(&sink, "running 0"); err != nil {
+		t.Fatal(err)
+	}
+	// Hide WriterTo so io.Copy would take a destination ReaderFrom shortcut.
+	src := struct{ io.Reader }{strings.NewReader(strings.Repeat("x", 1<<20))}
+	if _, err := io.Copy(&sink, src); err == nil || sink.String() != "running 0" {
+		t.Fatal("accepted or retained an oversized guest response")
 	}
 }

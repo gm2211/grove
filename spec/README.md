@@ -100,7 +100,7 @@ stops doing what the model says:
   chain is: every writer holds the worker's lock, so requests serialize (`TestS1_WritersHoldTheWorkersLock`,
   under `-race`); each request does what the model's step does (the replay); and the model has
   the properties (TLC).
-- **Differential tests (S5-S7, S9, S26, S29).** The Lean decisions run as a binary and are compared with the
+- **Differential tests (S5-S7, S9, S26, S29-S31).** The Lean decisions run as a binary and are compared with the
   Go functions on route pairs, paths, job and VM configurations, and guest rule listings.
 - **Scenario tests (L4, L6, S3, L2).** The counterexamples TLC found, replayed against the real
   packages, plus a 500-fleet property test for convergence.

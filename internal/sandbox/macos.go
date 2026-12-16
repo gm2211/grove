@@ -96,7 +96,7 @@ func (macBackend) create(ctx context.Context, j *job) int {
 if [ -d %[1]s ] && [ -n "$(ls -A %[1]s)" ]; then touch %[3]s; exit %[4]d; fi
 mkdir -p -m 0700 %[1]s; mkdir -m 0700 %[2]s; : > %[2]s/stdout; : > %[2]s/stderr`, macControlDir, c, fleet.SealedDrainingMarkerMacOS, macUsedExit)),
 		asJobUser(fmt.Sprintf("set -e; umask 077; mkdir -p %s; rm -rf %s; mkdir %[2]s %[2]s/tmp", macRunsDir, r)))
-	var errBuf bytes.Buffer
+	errBuf := guestReply{limit: 4096}
 	code, err := j.exec(ctx, commandTimeout, cmd, nil, nil, &errBuf)
 	if err != nil {
 		j.r.say("could not prepare the job's run directory in %s: %v", j.vm, err)

@@ -11,6 +11,7 @@ func TestHistoricalOutputQuarantinePreservesHealthRecords(t *testing.T) {
 	svc := newTestService(t, &fakeNomad{}).(*service)
 	secret := "synthetic-output-marker"
 	original := Job{Fallback: &Fallback{From: "pool-1", To: "pool-2", Reason: secret}, ID: "historical", Status: StatusSuccess,
+		Request:   JobRequest{Credentials: []Credential{{Token: secret}}},
 		Artifacts: []Artifact{{Path: secret, URL: secret}}, Meta: map[string]string{"message": secret},
 		FailureReason: &secret, PendingReason: secret, Signal: &secret,
 		Attempts:  []Attempt{{VM: "vm-1", VMUID: "uid-1", Worker: "worker-1", Outcome: AttemptLost, Reason: secret}},

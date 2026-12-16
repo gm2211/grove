@@ -28,6 +28,6 @@ func WithoutOutput(job Job) Job {
 		job.Fallback = &fallback
 	}
 	job.Signal = nil
-	job.Request = withRedactedEnv(job.Request)
+	job.Request = withRedactedCredentials(withRedactedEnv(job.Request))
 	return job
 }

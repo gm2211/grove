@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -43,7 +42,7 @@ func (dockerBackend) create(ctx context.Context, j *job) int {
 
 	// A VM whose shutdown script has started (fleet's sealed shutdown script) takes no new job.
 	cmd := fmt.Sprintf("if [ -e %s ]; then exit %d; fi; %s", drainingMarker, drainingExit, asRoot(claimScript(linuxSpentMarker, drainingMarker))+" && "+shellJoin(args))
-	var errBuf bytes.Buffer
+	errBuf := guestReply{limit: 4096}
 	code, err := j.exec(ctx, createTimeout, cmd, nil, nil, &errBuf)
 	if err != nil {
 		j.r.say("could not create the job's container in %s: %v", j.vm, err)

@@ -603,8 +603,7 @@ func (j *job) push(ctx context.Context, checkout string) int {
 	}()
 
 	step := j.b.push(j)
-	var errBuf bytes.Buffer
-	code, err := j.exec(ctx, createTimeout, step.cmd, pr, nil, &errBuf)
+	code, err := j.exec(ctx, createTimeout, step.cmd, pr, nil, nil)
 	pr.Close() // a writer the VM stopped reading from gets io.ErrClosedPipe
 	if bundleErr := <-bundled; bundleErr != nil && !errors.Is(bundleErr, io.ErrClosedPipe) {
 		j.r.say("could not pack the job's files: %v", bundleErr)
@@ -623,8 +622,7 @@ func (j *job) push(ctx context.Context, checkout string) int {
 
 func (j *job) start(ctx context.Context) int {
 	step := j.b.start(j)
-	var errBuf bytes.Buffer
-	code, err := j.exec(ctx, commandTimeout, step.cmd, nil, nil, &errBuf)
+	code, err := j.exec(ctx, commandTimeout, step.cmd, nil, nil, nil)
 	if err != nil {
 		j.r.say("could not start the job in %s: %v", j.vm, err)
 		return ExitLost
@@ -746,11 +744,27 @@ func (j *job) catchUp() {
 	j.logs.flush()
 }
 
+// guestReply bounds the few control responses that must cross from the VM.
+// Keep the buffer private so io.Copy cannot bypass Write through ReaderFrom.
+type guestReply struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (b *guestReply) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.buf.Len() {
+		return 0, errors.New("guest control reply too large")
+	}
+	return b.buf.Write(p)
+}
+
+func (b *guestReply) String() string { return b.buf.String() }
+
 // inspect reports the job's state ("running", "exited", …) and exit code. The backend's inspect
 // command prints both as "<state> <code>".
 func (j *job) inspect() (string, int, error) {
 	step := j.b.inspect(j)
-	var out bytes.Buffer
+	out := guestReply{limit: 64}
 	code, err := j.exec(context.Background(), commandTimeout, step.cmd, nil, &out, nil)
 	if err != nil {
 		return "", 0, err
@@ -760,7 +774,7 @@ func (j *job) inspect() (string, int, error) {
 	}
 	status, exit, ok := strings.Cut(strings.TrimSpace(out.String()), " ")
 	n, perr := strconv.Atoi(exit)
-	if !ok || perr != nil {
+	if !ok || perr != nil || n < 0 || n > 255 {
 		return "", 0, fmt.Errorf("invalid job status response")
 	}
 	return status, n, nil

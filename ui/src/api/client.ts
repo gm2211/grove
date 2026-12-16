@@ -270,8 +270,16 @@ export function streamJobLogs(_jobId: string, handlers: StreamJobLogsHandlers): 
 // Defense in depth when this UI is served against a pre-quarantine API.
 function withoutJobOutput(job: Job): Job {
   return {
-    ...job, artifacts: undefined, meta: undefined, failureReason: undefined, pendingReason: undefined,
-    attempts: job.attempts?.map((attempt) => ({ ...attempt, reason: undefined })),
-    request: { ...job.request, env: job.request.env && Object.fromEntries(Object.keys(job.request.env).map((key) => [key, "[redacted]"])) },
+    id: job.id, status: job.status, allocId: job.allocId, node: job.node, exitCode: job.exitCode,
+    submittedAt: job.submittedAt, startedAt: job.startedAt, finishedAt: job.finishedAt,
+    quarantined: job.quarantined,
+    attempts: job.attempts?.map(({ vm, worker, startedAt, finishedAt, outcome, exitCode }) =>
+      ({ vm, worker, startedAt, finishedAt, outcome, exitCode })),
+    request: {
+      kind: job.request.kind, pool: job.request.pool, repo: job.request.repo, ref: job.request.ref,
+      script: job.request.script, timeout: job.request.timeout, requester: job.request.requester,
+      submittedBy: job.request.submittedBy,
+      env: job.request.env && Object.fromEntries(Object.keys(job.request.env).map((key) => [key, "[redacted]"])),
+    },
   };
 }

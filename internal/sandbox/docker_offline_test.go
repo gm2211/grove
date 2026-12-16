@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,24 +25,75 @@ func TestDockerOfflineRuntime(t *testing.T) {
 	if os.Getenv("GROVE_OFFLINE_DOCKER_TEST") != "1" {
 		t.Skip("requires local Docker")
 	}
-	docker := func(input []byte, args ...string) string {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "docker", append([]string{"--host", "unix:///var/run/docker.sock"}, args...)...)
-		cmd.Stdin = bytes.NewReader(input)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("local docker %s: %v: %s", args[0], err, stderr.String())
-		}
-		if args[0] == "logs" && stderr.Len() != 0 {
-			t.Logf("fixture diagnostics: %.300s", stderr.String())
-		}
-		return strings.TrimSpace(string(out))
+	checkOfflineJobs(t, [2]string{})
+}
+
+// A live host control and both test jobs bind the same loopback address at the
+// same time. Each observer must see its own marker, even with all three up.
+// Distinct boot IDs are required when crossing two disposable Tart guests.
+func checkOfflineJobs(t *testing.T, guests [2]string) {
+	t.Helper()
+	host, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	arch := docker(nil, "version", "--format", "{{.Server.Arch}}")
+	t.Cleanup(func() { host.Close() })
+	address := host.Addr().String()
+	go func() {
+		for {
+			conn, err := host.Accept()
+			if err != nil {
+				return
+			}
+			io.WriteString(conn, "host")
+			conn.Close()
+		}
+	}()
+	var local []string
+	tailnet4 := netip.MustParsePrefix("100.64.0.0/10")
+	tailnet6 := netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+	var hasV4, hasV6 bool
+	if guests[0] != "" {
+		// Only ask the guest kernel for routes to this Mac's own interface
+		// addresses. No datagrams, DNS lookups or peer enumeration.
+		addrs, err := net.InterfaceAddrs()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, addr := range addrs {
+			p, err := netip.ParsePrefix(addr.String())
+			if err == nil && p.Addr().IsGlobalUnicast() {
+				local = append(local, p.Addr().String())
+				hasV4 = hasV4 || tailnet4.Contains(p.Addr())
+				hasV6 = hasV6 || tailnet6.Contains(p.Addr())
+			}
+		}
+	}
+	if guests[0] != "" {
+		if len(local) == 0 {
+			t.Fatal("missing host interface addresses")
+		}
+		t.Logf("Mac interface addresses in the tailnet ranges included in route checks: IPv4=%t IPv6=%t", hasV4, hasV6)
+	}
+	type dockerRun func([]byte, ...string) string
+	dockerFor := func(guest string) dockerRun {
+		return func(input []byte, args ...string) string {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "docker", append([]string{"--host", "unix:///var/run/docker.sock"}, args...)...)
+			if guest != "" {
+				cmd = exec.CommandContext(ctx, "tart", append([]string{"exec", "-i", guest, "sudo", "-n", "docker", "--host", "unix:///var/run/docker.sock"}, args...)...)
+			}
+			cmd.Stdin = bytes.NewReader(input)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("fixture docker %s: %v", args[0], err)
+			}
+			return strings.TrimSpace(string(out))
+		}
+	}
+	arch := dockerFor(guests[0])(nil, "version", "--format", "{{.Server.Arch}}")
 	if arch != "arm64" && arch != "amd64" {
 		t.Fatalf("unsupported Docker architecture %q", arch)
 	}
@@ -64,48 +118,58 @@ func TestDockerOfflineRuntime(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	id := docker(image.Bytes(), "import", "-")
-	if !strings.HasPrefix(id, "sha256:") {
-		t.Fatal("no fixture image ID")
-	}
-	t.Cleanup(func() { docker(nil, "image", "rm", id) })
-	var namespaces []string
-	var ids []string
-	for i := range 2 {
+	images := map[string]string{}
+	var ids [2]string
+	for i, guest := range guests {
+		docker := dockerFor(guest)
+		id, ok := images[guest]
+		if !ok {
+			id = docker(image.Bytes(), "import", "-")
+			if !strings.HasPrefix(id, "sha256:") {
+				t.Fatal("no fixture image ID")
+			}
+			images[guest] = id
+			t.Cleanup(func() { docker(nil, "image", "rm", id) })
+		}
 		alloc := fmt.Sprintf("test-%d-%d", os.Getpid(), i)
 		j := &job{name: "grove-" + alloc, req: Request{Kind: KindShell, Pool: "linux", AllocID: alloc, Image: id, CPU: 1000, Memory: 128}}
 		args := dockerCreateArgs(j)
-		// Only substitute the fixture binary for bash. The runtime flags are
-		// the exact ones used by Grove when it creates a Linux job.
+		// Replace only the entrypoint and its arguments. Keep runtime flags.
 		args[slices.Index(args, "--entrypoint")+1] = "/check"
+		args = append(args[:len(args)-1], address, fmt.Sprintf("job-%d", i))
+		args = append(args, local...)
 		cid := docker(nil, args[1:]...)
+		ids[i] = cid
 		t.Cleanup(func() { docker(nil, "rm", "-f", cid) })
-		if got := docker(nil, "inspect", "--format", "{{.HostConfig.NetworkMode}} {{len .Mounts}}", cid); got != "none 0" {
-			t.Fatalf("unexpected settings %s", got)
-		}
 		docker(nil, "start", cid)
-		deadline := time.Now().Add(15 * time.Second)
-		var log string
-		for time.Now().Before(deadline) {
-			log = docker(nil, "logs", cid)
-			if strings.HasPrefix(log, "offline net:[") {
-				break
-			}
-			if docker(nil, "inspect", "--format", "{{.State.Running}}", cid) != "true" {
-				t.Fatalf("network fixture failed: %.600s", log)
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		if !strings.HasPrefix(log, "offline net:[") || slices.Contains(namespaces, log) {
-			t.Fatal("no unique isolated network namespace")
-		}
-		namespaces = append(namespaces, log)
-		ids = append(ids, cid)
 	}
-	for _, cid := range ids {
-		if docker(nil, "inspect", "--format", "{{.State.Running}} {{.HostConfig.NetworkMode}} {{len .Mounts}}", cid) != "true none 0" {
-			t.Fatal("fixture not concurrently running without a network and mounts")
-		}
+	control, err := net.DialTimeout("tcp4", address, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Log("two concurrent jobs, distinct loopback-only namespaces, no routes to six IPv4/IPv6 fixture addresses per job, no mounts, no effective capabilities, no-new-privileges")
+	control.SetReadDeadline(time.Now().Add(2 * time.Second))
+	response, err := io.ReadAll(io.LimitReader(control, 16))
+	control.Close()
+	if err != nil || string(response) != "host" {
+		t.Fatal("missing positive host control")
+	}
+	var boots, nets [2]string
+	for i, cid := range ids {
+		docker := dockerFor(guests[i])
+		if docker(nil, "inspect", "--format", "{{.State.Running}} {{.HostConfig.NetworkMode}} {{len .Mounts}} {{.HostConfig.LogConfig.Type}}", cid) != "true none 0 none" {
+			t.Fatal("job must run without networking, mounts or log collection")
+		}
+		observation := strings.Fields(docker(nil, "exec", cid, "/check", "observe", address))
+		if len(observation) != 3 || observation[0] != fmt.Sprintf("job-%d", i) || !strings.HasPrefix(observation[2], "net:[") {
+			t.Fatal("wrong or missing loopback fixture")
+		}
+		boots[i], nets[i] = observation[1], observation[2]
+	}
+	if guests[0] != "" && boots[0] == boots[1] {
+		t.Fatal("expected separate Linux guests")
+	}
+	if boots[0] == boots[1] && nets[0] == nets[1] {
+		t.Fatal("jobs share a network namespace")
+	}
+	t.Logf("host and two simultaneous job listeners each returned only their own marker; separate guests=%t; no route to six fixtures and %d local addresses per job; no mounts, logs, effective capabilities or privilege escalation", boots[0] != boots[1], len(local))
 }
