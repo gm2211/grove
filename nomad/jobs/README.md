@@ -69,7 +69,8 @@ Every rendered job:
   dispatch payload"). Never add a meta key for a secret: every task sees meta.
 - `constraint { attribute = "${meta.pool}" value = "<Pool>" }` so the job only ever lands on a
   node whose Nomad client meta (`client.hcl`/`grove-meta.hcl` in `images/*-worker`) says
-  `pool = "<Pool>"`.
+  `pool = "<Pool>"`. Left out for a pool of GPU or cloud nodes: those set no `meta.pool`, and the
+  job's `node_pool` alone holds it there.
 - One task group. shell jobs have one task, `main` (plus the two macOS tasks below). build/agent jobs also have a `source`
   prestart task that alone receives the payload, clones the repo into the alloc dir with the
   clone token, deletes the payload and records its result, so the token never reaches `main`.

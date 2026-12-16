@@ -84,7 +84,9 @@ it.
 Everything that could touch the host (Homebrew, launchd/systemd, sudo, tailscale) goes through the
 `Runner` interface (`Run(ctx, name, args...) (stdout, stderr string, err error)`) — never call
 `os/exec` directly from step logic. `ExecRunner` is the real implementation; `FakeRunner` (records
-calls, returns scripted results) is for tests. This is what makes `--dry-run` actually mean
+calls, returns scripted results) is for tests. In a test binary `ExecRunner`
+refuses `launchctl`, `kill`, `sudo` and the rest of `hostControl` (`runner.go`): the Mac running the
+tests is often a live worker, and a test once restarted it on every run. Keep that guard. This is what makes `--dry-run` actually mean
 "nothing happens", and what makes the planner testable without a real Mac.
 
 - `BuildPlan(runner, opts, out) ([]Step, error)` assembles the step list for a role.
@@ -113,7 +115,8 @@ calls, returns scripted results) is for tests. This is what makes `--dry-run` ac
   The installed plist is compared with what grove renders, never with the staged copy.
 - The worker runs Tart only through the grove copy (`tartheadless.go`: `Grove Tart.app`, LSUIElement,
   ad-hoc signed with only the virtualization entitlement, first on the wrapper's PATH; the wrapper
-  fails closed with exit 78). Never put Homebrew's `tart` ahead of it.
+  fails closed with exit 78). Never put Homebrew's `tart` ahead of it. Its shim (`groveTartShim`)
+  deletes a leftover VM of the exact `orchard-*` name being cloned, never any other VM.
 - Setup turns on Tailscale SSH (`tailscalessh.go`, step `tailscale-ssh`), so a Mac without Remote
   Login can still be reached and repaired with `tailscale ssh`. With the open-source tailscaled's
   socket (`/var/run/tailscaled.socket`) it is a privileged root step that PATCHes `RunSSH` through

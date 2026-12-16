@@ -42,6 +42,9 @@ func stubDoctor(t *testing.T, terminal bool, checks ...[]install.CheckResult) (f
 	fixes = new(int)
 	oldChecks, oldFix, oldTerm, oldEUID := doctorChecks, doctorFix, stdinIsTerminal, doctorEUID
 	doctorEUID = func() int { return 501 }
+	// Arming a registry login restarts this Mac's Orchard worker: never the developer's real one.
+	oldRunner := doctorRunner
+	doctorRunner = install.NewFakeRunner()
 	oldRun, oldAPI, oldLocal, oldOpen, oldWait := doctorRunGrove, doctorRegistryAPI, doctorRegistryLocalLogin, doctorOpenURL, doctorWorkerPickupWait
 	doctorChecks = func(context.Context) ([]install.CheckResult, error) {
 		r := checks[min(n, len(checks)-1)]
@@ -56,6 +59,7 @@ func stubDoctor(t *testing.T, terminal bool, checks ...[]install.CheckResult) (f
 	doctorOpenURL = func(context.Context, string) {}
 	doctorWorkerPickupWait = 0
 	t.Cleanup(func() {
+		doctorRunner = oldRunner
 		doctorChecks, doctorFix, stdinIsTerminal, doctorEUID = oldChecks, oldFix, oldTerm, oldEUID
 		doctorRunGrove, doctorRegistryAPI, doctorRegistryLocalLogin, doctorOpenURL, doctorWorkerPickupWait = oldRun, oldAPI, oldLocal, oldOpen, oldWait
 	})
