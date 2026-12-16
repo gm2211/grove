@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // grove updates itself where its binary is this user's own file (a release tarball copied in
@@ -172,7 +173,8 @@ func InstalledGroveVersion(ctx context.Context, r Runner, exe string) (string, e
 // SelfUpdate replaces the grove binary at exe with release target ("vX.Y.Z") for opts' platform.
 // Nothing is installed unless the archive matches the release's checksums.txt, GitHub holds a
 // build provenance attestation showing grove's release workflow built it from main
-// (fetchReleaseAsset), and the extracted binary reports target as its version. The replaced binary is kept as <exe>.<its version>.bak.
+// (fetchReleaseAsset), the extracted binary reports target as its version, and it accepts this
+// machine's settings (Preflight). The replaced binary is kept as <exe>.<its version>.bak.
 func SelfUpdate(ctx context.Context, r Runner, opts Options, exe, target string, out io.Writer) error {
 	if _, err := os.Lstat(exe); errors.Is(err, os.ErrNotExist) && exe == UserGroveBin(opts) {
 		// A first install of this user's own copy (HomebrewTakeoverTarget checked the directory).
@@ -212,6 +214,9 @@ func SelfUpdate(ctx context.Context, r Runner, opts Options, exe, target string,
 	if got != want {
 		return fmt.Errorf("the downloaded grove reports version %s, want %s", got, want)
 	}
+	if err := Preflight(ctx, r, fresh); err != nil {
+		return fmt.Errorf("grove %s is not installed, this machine keeps the one it has: %w", want, err)
+	}
 
 	if old, err := InstalledGroveVersion(ctx, r, exe); err == nil && old != "" {
 		backup := exe + "." + old + ".bak"
@@ -223,6 +228,20 @@ func SelfUpdate(ctx context.Context, r Runner, opts Options, exe, target string,
 		return fmt.Errorf("install grove %s to %s: %w", want, exe, err)
 	}
 	fmt.Fprintf(out, "grove %s installed at %s\n", want, exe)
+	return nil
+}
+
+// preflightTimeout bounds a new grove's own check of this machine's settings: it only reads files.
+const preflightTimeout = time.Minute
+
+// Preflight has the grove at bin check that it can run with this machine's settings (`grove
+// preflight`), before it replaces or restarts a grove that does. A bin that can't answer fails.
+func Preflight(ctx context.Context, r Runner, bin string) error {
+	ctx, cancel := context.WithTimeout(ctx, preflightTimeout)
+	defer cancel()
+	if _, stderr, err := r.Run(ctx, bin, "preflight"); err != nil {
+		return fmt.Errorf("it does not accept this machine's settings: %w: %s", err, strings.TrimSpace(stderr))
+	}
 	return nil
 }
 
