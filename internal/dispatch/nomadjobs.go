@@ -99,6 +99,9 @@ type templateData struct {
 	// Nomad client with no meta.pool (only a fleet VM's startup script writes that), so the job is
 	// held to the pool by NodePool alone, which the node's introduction token binds it to.
 	Machines bool
+	// GPUMinMiB, when set, makes the job the variant for that much GPU memory: it is named
+	// grove-<kind>-<pool>-gpu<MiB> and Nomad gives it only a card with at least so much.
+	GPUMinMiB int
 }
 
 // MacOS reports whether the pool's guest is macOS (raw_exec as the job user, no containers): its OS
@@ -186,27 +189,36 @@ func EnsureJobs(ctx context.Context, nc nomad.Client, pools []PoolConfig) error 
 				variants = append(variants, true)
 			}
 			for _, xcode := range variants {
-				file := fmt.Sprintf("%s.nomad.hcl", kind)
-				if pool.Isolated {
-					file = sandboxJobFile
-				}
-				tmpl, err := template.New(file).ParseFS(nomadjobs.FS, file)
-				if err != nil {
-					return fmt.Errorf("nomadjobs: parse template %s: %w", file, err)
-				}
-				var buf bytes.Buffer
-				data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS, Xcode: xcode, GPU: string(pool.GPU), Machines: pool.NoBroker || pool.Untrusted}
-				if !pool.Isolated {
-					data.NodePool = pool.NodePool
-				}
-				if err := tmpl.ExecuteTemplate(&buf, file, data); err != nil {
-					return fmt.Errorf("nomadjobs: render %s/%s: %w", kind, pool.Name, err)
-				}
-				if err := nc.RegisterJobFile(ctx, buf.String()); err != nil {
-					return fmt.Errorf("nomadjobs: register %s: %w", jobNameFor(JobRequest{Kind: kind, Xcode: xcode}, pool.Name), err)
+				if err := registerJob(ctx, nc, kind, pool, xcode, 0, groveBin); err != nil {
+					return err
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// registerJob renders kind's template for pool and registers it. pool.RunnerImage is already
+// resolved (RunnerImageOrDefault).
+func registerJob(ctx context.Context, nc nomad.Client, kind Kind, pool PoolConfig, xcode bool, gpuMinMiB int, groveBin string) error {
+	file := fmt.Sprintf("%s.nomad.hcl", kind)
+	if pool.Isolated {
+		file = sandboxJobFile
+	}
+	tmpl, err := template.New(file).ParseFS(nomadjobs.FS, file)
+	if err != nil {
+		return fmt.Errorf("nomadjobs: parse template %s: %w", file, err)
+	}
+	var buf bytes.Buffer
+	data := templateData{Kind: kind, Pool: pool.Name, CPU: pool.CPU, Memory: pool.Memory, RunnerImage: pool.RunnerImage, GroveBin: groveBin, Slots: max(pool.Slots, 1), OS: pool.OS, Xcode: xcode, GPU: string(pool.GPU), Machines: pool.NoBroker || pool.Untrusted, GPUMinMiB: gpuMinMiB}
+	if !pool.Isolated {
+		data.NodePool = pool.NodePool
+	}
+	if err := tmpl.ExecuteTemplate(&buf, file, data); err != nil {
+		return fmt.Errorf("nomadjobs: render %s/%s: %w", kind, pool.Name, err)
+	}
+	if err := nc.RegisterJobFile(ctx, buf.String()); err != nil {
+		return fmt.Errorf("nomadjobs: register %s: %w", gpuJobName(jobNameFor(JobRequest{Kind: kind, Xcode: xcode}, pool.Name), gpuMinMiB), err)
 	}
 	return nil
 }

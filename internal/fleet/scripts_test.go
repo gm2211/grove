@@ -271,6 +271,7 @@ func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) 
 		"xcodebuild -runFirstLaunch",
 		"xcodebuild -version",
 		"xcrun --sdk macosx --show-sdk-path",
+		"sysctl -w \"kern.maxvnodes=$grove_vnodes\"",
 		"launchctl bootstrap system /Library/LaunchDaemons/com.grove.nomad.plist",
 		"launchctl kickstart -k system/com.grove.nomad",
 	} {
@@ -289,6 +290,7 @@ func TestBuildStartupScript_HostXcodeSetupIsFailClosedAndVerified(t *testing.T) 
 		"xcodebuild -runFirstLaunch",
 		"xcodebuild -version",
 		"xcrun --sdk macosx --show-sdk-path",
+		"sysctl -w \"kern.maxvnodes=$grove_vnodes\"",
 		"launchctl bootstrap system /Library/LaunchDaemons/com.grove.nomad.plist",
 		"launchctl kickstart -k system/com.grove.nomad",
 	}
@@ -478,6 +480,7 @@ esac
 					"xcodebuild -runFirstLaunch",
 					"xcodebuild -version",
 					"xcrun --sdk macosx --show-sdk-path",
+					"sudo sysctl -w kern.maxvnodes=600000",
 					"launchctl bootstrap system /Library/LaunchDaemons/com.grove.nomad.plist",
 					"launchctl kickstart -k system/com.grove.nomad",
 				} {
