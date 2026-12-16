@@ -13,7 +13,7 @@ job: gpu {backend, minMemoryGiB, prefer}  ──►  control plane ranks the GPU
 | Machine | How | Labels / meta |
 |---|---|---|
 | Apple silicon Mac (worker) | the worker wrapper reads `sysctl hw.memsize`, `machdep.cpu.brand_string` and the GPU core count from `ioreg` at every start | Orchard worker labels `gpu=metal`, `gpu-memory-mib` (the whole unified memory), `gpu-model` (e.g. `apple-m5-max`), `gpu-cores` |
-| GPU node (Windows/WSL2 or Linux, NVIDIA) | `grove gpu-node run` reads `nvidia-smi` every 30 s and sends it on its broker poll (`Grove-Gpu` header) | backend `cuda`, model, dedicated memory, compute capability, count; the control plane re-derives every field (`server.ParseGPUReport`) |
+| GPU node (Windows/WSL2 or Linux, NVIDIA) | `grove gpu-node run` reads `nvidia-smi` every 30 s and sends it on its broker poll (`Grove-Gpu` header) | backend `cuda`, model, dedicated memory, compute capability, count, once per kind of card; the control plane re-derives every field (`server.ParseGPUReport`) |
 
 (`internal/compute` holds the label names and the parser; a label that doesn't parse is dropped,
 never guessed.)
@@ -68,7 +68,19 @@ VM's memory (capped at the Mac's). `minMemoryGiB` is checked against that number
 
 **NVIDIA GPU (`cuda`).** A cuda pool is a pool of GPU nodes, not of VMs: no image, no sizes, no
 `perWorker`. Each approved GPU node runs its own Nomad client in that pool's node pool, and each
-job gets one whole GPU (`device "nvidia/gpu"`) and the `nvidia` Docker runtime:
+job gets one whole GPU (`device "nvidia/gpu"`) and the `nvidia` Docker runtime.
+
+A node with different cards offers each with its own memory. A job with `minMemoryGiB` runs only on
+a card that has it: grove dispatches it to a variant of the pool's Nomad job
+(`grove-<kind>-<pool>-gpu<MiB>`, registered at submit) that constrains the device's memory.
+
+On Linux the NVIDIA runtime shows a job only its own card. WSL2 has no per-card devices: every card
+comes through `/dev/dxg`, so `nvidia-smi` there lists them all. grove sets `CUDA_VISIBLE_DEVICES` to
+the assigned card's id, so CUDA programs see that card alone as device 0. This keeps jobs from
+sharing a card by accident; it is not a security boundary, since a script can set the variable
+itself.
+
+In fleet.yaml:
 
 ```yaml
 pools:

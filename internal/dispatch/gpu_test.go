@@ -3,10 +3,12 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gm2211/grove/internal/compute"
+	"github.com/gm2211/grove/internal/nomad"
 )
 
 func gpuService(offers []compute.Offer, err error, pools ...PoolConfig) *service {
@@ -97,5 +99,56 @@ func TestValidateGPU(t *testing.T) {
 	}
 	if !effectivePin(JobRequest{GPU: &compute.Request{}}) {
 		t.Error("a GPU job must stay in its pool")
+	}
+}
+
+func TestGPUMinMiB(t *testing.T) {
+	card := func(mib int) compute.Offer {
+		return compute.Offer{Worker: "g-windows", Pool: "cuda", GPU: compute.GPU{Backend: compute.BackendCUDA, MemoryMiB: mib}, UsableMemoryMiB: mib, Online: true}
+	}
+	s := gpuService([]compute.Offer{card(16303), card(8192), m5Offer}, nil, PoolConfig{Name: "cuda", OS: "linux", GPU: compute.BackendCUDA}, PoolConfig{Name: "metal", OS: "darwin", GPU: compute.BackendMetal})
+	for _, c := range []struct {
+		pool string
+		gib  float64
+		want int
+	}{
+		{"cuda", 0, 0},         // any card
+		{"cuda", 4, 8192 - 64}, // the smallest that fits
+		{"cuda", 8, 8192},      // never less than asked
+		{"cuda", 12, 16303 - 64},
+		{"metal", 12, 0}, // a Mac has one GPU; the pool is enough
+	} {
+		got, err := s.gpuMinMiB(context.Background(), JobRequest{Pool: c.pool, GPU: &compute.Request{MinMemoryGiB: c.gib}})
+		if err != nil || got != c.want {
+			t.Errorf("%s %v GiB: %d %v, want %d", c.pool, c.gib, got, err, c.want)
+		}
+	}
+	if _, err := s.gpuMinMiB(context.Background(), JobRequest{Pool: "cuda", GPU: &compute.Request{Backend: "cuda", MinMemoryGiB: 20}}); err == nil || !strings.Contains(err.Error(), "15.9 GiB") {
+		t.Errorf("too big for every card: %v", err)
+	}
+}
+
+// A job that needs 12 GiB goes to a variant registered just before it, and its record keeps which.
+func TestSubmit_GPUMemoryVariant(t *testing.T) {
+	fn := &fakeNomad{dispatchResult: &nomad.DispatchResult{DispatchedJobID: "d1"}}
+	svc, err := New(fn, Options{
+		Pools:     []PoolConfig{{Name: "cuda", OS: "linux", GPU: compute.BackendCUDA, NoBroker: true, NodePool: "cuda"}},
+		StorePath: filepath.Join(t.TempDir(), "jobs.json"),
+		Compute: func(context.Context) ([]compute.Offer, error) {
+			return []compute.Offer{{Worker: "w", Pool: "cuda", GPU: compute.GPU{Backend: compute.BackendCUDA, MemoryMiB: 16303}, UsableMemoryMiB: 16303, Online: true}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Script: "true", GPU: &compute.Request{Backend: "cuda", MinMemoryGiB: 12}}); err != nil {
+		t.Fatal(err)
+	}
+	const name = "grove-shell-cuda-gpu16239"
+	if len(fn.registerCalls) != 1 || !strings.Contains(fn.registerCalls[0], `job "`+name+`"`) {
+		t.Fatalf("registered %d jobs, want %s", len(fn.registerCalls), name)
+	}
+	if len(fn.dispatchCalls) != 1 || fn.dispatchCalls[0].jobName != name {
+		t.Fatalf("dispatched %+v, want %s", fn.dispatchCalls, name)
 	}
 }
