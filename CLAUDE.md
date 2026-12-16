@@ -84,7 +84,9 @@ it.
 Everything that could touch the host (Homebrew, launchd/systemd, sudo, tailscale) goes through the
 `Runner` interface (`Run(ctx, name, args...) (stdout, stderr string, err error)`) — never call
 `os/exec` directly from step logic. `ExecRunner` is the real implementation; `FakeRunner` (records
-calls, returns scripted results) is for tests. This is what makes `--dry-run` actually mean
+calls, returns scripted results) is for tests. In a test binary `ExecRunner`
+refuses `launchctl`, `kill`, `sudo` and the rest of `hostControl` (`runner.go`): the Mac running the
+tests is often a live worker, and a test once restarted it on every run. Keep that guard. This is what makes `--dry-run` actually mean
 "nothing happens", and what makes the planner testable without a real Mac.
 
 - `BuildPlan(runner, opts, out) ([]Step, error)` assembles the step list for a role.
