@@ -58,7 +58,7 @@ func TestTartHeadlessStep_CopiesVerifiesAndResigns(t *testing.T) {
 		t.Errorf("provenance %q, %v", prov, err)
 	}
 	shim, _ := os.ReadFile(groveTartShimPath(opts))
-	if !strings.HasPrefix(string(shim), "#!/bin/sh\nexec \"") || !strings.Contains(string(shim), groveTartExecutable(opts)+`" "$@"`) {
+	if string(shim) != groveTartShim(opts) || !strings.Contains(string(shim), `tart="`+groveTartExecutable(opts)+`"`) || !strings.HasSuffix(string(shim), "exec \"$tart\" \"$@\"\n") {
 		t.Errorf("shim: %s", shim)
 	}
 	if fi, _ := os.Stat(groveTartShimPath(opts)); fi == nil || fi.Mode().Perm() != 0o755 {

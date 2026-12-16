@@ -115,7 +115,8 @@ tests is often a live worker, and a test once restarted it on every run. Keep th
   The installed plist is compared with what grove renders, never with the staged copy.
 - The worker runs Tart only through the grove copy (`tartheadless.go`: `Grove Tart.app`, LSUIElement,
   ad-hoc signed with only the virtualization entitlement, first on the wrapper's PATH; the wrapper
-  fails closed with exit 78). Never put Homebrew's `tart` ahead of it.
+  fails closed with exit 78). Never put Homebrew's `tart` ahead of it. Its shim (`groveTartShim`)
+  deletes a leftover VM of the exact `orchard-*` name being cloned, never any other VM.
 - Setup turns on Tailscale SSH (`tailscalessh.go`, step `tailscale-ssh`), so a Mac without Remote
   Login can still be reached and repaired with `tailscale ssh`. With the open-source tailscaled's
   socket (`/var/run/tailscaled.socket`) it is a privileged root step that PATCHes `RunSSH` through
