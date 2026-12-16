@@ -266,6 +266,9 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}" {
         # would share, so no dotfile, PATH shim or tool configuration of an earlier job is
         # there. "cleanup" deletes it. The temp directory is this task's own too.
         export HOME="$state/home" USER=_grovejob LOGNAME=_grovejob
+        # Xcode finds its folders through CoreFoundation, which takes the account's home from the
+        # password database, not $HOME. Without this every job built into one shared DerivedData.
+        export CFFIXED_USER_HOME="$HOME"
         if [ -L "$HOME" ] || [ ! -d "$HOME" ] || [ ! -O "$HOME" ]; then
           echo "grove: this job has no home directory of its own" >&2
           exit 1
