@@ -56,6 +56,9 @@
         }
       ]
     },
+    "broker/B1 The sites jobs reach are recorded for operators only": {
+      "waived": "a bounded set of names and one scope check, with no state worth a model; pinned by the broker's and the server's tests"
+    },
     "broker/S8 The broker swaps safely": {
       "links": [
         {
@@ -612,6 +615,26 @@
         "Implementation internal/artifacts/artifacts.go",
         "Implementation internal/artifacts/fs.go",
         "Test-source internal/server/spec_conformance_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "broker/B1 The sites jobs reach are recorded for operators only": {
+      "intent": "9427f90dd28b2366",
+      "tests": [
+        "TestFleet_OtherSitesAreForOperators",
+        "TestProxyRecordsOtherSites",
+        "TestSites_NamesOnlyAndBounded",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/proxy.go",
+        "Implementation internal/broker/sites.go",
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/server/handlers_fleet.go",
+        "Implementation internal/server/handlers_update.go",
+        "Test-source internal/broker/sites_test.go",
+        "Test-source internal/server/handlers_update_test.go"
       ],
       "bounds": [],
       "models": []

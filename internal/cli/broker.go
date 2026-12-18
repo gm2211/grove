@@ -171,7 +171,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	}
 	go unlocks.run(ctx)
 	relay := &broker.NomadRelay{Target: nomadRelayTarget(nomadURL, serverURL, lookupNomadHost)}
-	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced, NomadRelay: true}
+	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced, NomadRelay: true, Sites: &brokerSites}
 	go syncer.Run(ctx)
 	// No entries: no job on this Mac is using a credential that a restart would drop.
 	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true, nil)
@@ -302,6 +302,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		if selfUpdate != nil {
 			r := selfUpdate.Report()
 			r.VMFirewall = brokerVMFirewall(ctx)
+			r.OtherSites = brokerSites.Others()
 			report = &r
 		}
 		var tsReport *server.TailscaleReport
@@ -365,6 +366,9 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		return resp.Entries, nil
 	}
 }
+
+// brokerSites is what this broker saw jobs reach beyond the base list, reported on each sync.
+var brokerSites broker.Sites
 
 // brokerListenAddr is --listen, or vmnet's gateway, on broker.Port. The port is fixed because the
 // job VMs' firewalls open exactly that one.
