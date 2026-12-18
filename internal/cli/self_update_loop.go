@@ -40,6 +40,8 @@ type selfUpdateState struct {
 	rollout string
 	asked   bool
 	strict  bool
+	// jobCheck is the control plane's last word on whether jobs run here on this version.
+	jobCheck string
 }
 
 func newSelfUpdateState() *selfUpdateState {

@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,23 +29,63 @@ func serverGuardPath(cfgDir string) string { return filepath.Join(cfgDir, "serve
 // was refused.
 func ServerGuardDir(cfgDir string) string { return filepath.Join(cfgDir, "server-guard") }
 
-// RefusedVersion is the release the guard went back from, or "".
-func RefusedVersion(cfgDir string) string {
-	b, err := os.ReadFile(filepath.Join(ServerGuardDir(cfgDir), "refused"))
+// WorkerGuardDir holds the same for this machine's worker (GoBack). Apart from the control plane's:
+// on a machine that is both, each has proven its own version.
+func WorkerGuardDir(cfgDir string) string { return filepath.Join(cfgDir, "worker-guard") }
+
+// RefusedVersion is the release that was gone back from, as kept in guard directory dir, or "".
+func RefusedVersion(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "refused"))
 	if err != nil {
 		return ""
 	}
 	return strings.TrimPrefix(strings.TrimSpace(string(b)), "v")
 }
 
-// KeepLastGood records the grove at exe as the one to go back to. The caller has been running as
+// ErrNothingToGoBackTo is GoBack's answer when dir keeps no older grove.
+var ErrNothingToGoBackTo = errors.New("no earlier grove that worked is kept here")
+
+// GoBack puts the last good grove kept in dir in place of exe, which runs version, and records
+// version as refused first, so the updater never brings it back. One step, only to a copy this
+// machine made and whose digest still matches, and never to the same or a newer version: a version
+// that ever worked here is itself the one kept.
+func GoBack(ctx context.Context, r Runner, dir, exe, version string) (string, error) {
+	good := filepath.Join(dir, "last-good")
+	b, err := os.ReadFile(good)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", ErrNothingToGoBackTo
+	} else if err != nil {
+		return "", err
+	}
+	want, err := os.ReadFile(good + ".sha256")
+	if sum := sha256.Sum256(b); err != nil || hex.EncodeToString(sum[:]) != strings.TrimSpace(string(want)) {
+		return "", errors.New("the kept grove is not the one that was recorded; not using it")
+	}
+	old, err := InstalledGroveVersion(ctx, r, good)
+	if err != nil {
+		return "", err
+	}
+	if !NewerVersion(version, old) {
+		return "", ErrNothingToGoBackTo
+	}
+	if err := os.WriteFile(filepath.Join(dir, "refused"), []byte(strings.TrimPrefix(version, "v")+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	staged := exe + ".goback"
+	defer os.Remove(staged)
+	if err := os.WriteFile(staged, b, 0o755); err != nil {
+		return "", err
+	}
+	return old, os.Rename(staged, exe)
+}
+
+// KeepLastGood records the grove at exe in guard directory dir as the one to go back to. The caller has been running as
 // version long enough to know it stays up; a binary that changed underneath it meanwhile is not the
 // one it knows, and is left out.
-func KeepLastGood(ctx context.Context, r Runner, cfgDir, exe, version string) error {
+func KeepLastGood(ctx context.Context, r Runner, dir, exe, version string) error {
 	if on, err := InstalledGroveVersion(ctx, r, exe); err != nil || on != strings.TrimPrefix(version, "v") {
 		return fmt.Errorf("the grove on disk is not the running %s", version)
 	}
-	dir := ServerGuardDir(cfgDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}

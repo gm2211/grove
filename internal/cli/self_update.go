@@ -197,8 +197,8 @@ func (u *updater) update(ctx context.Context, latest string, out io.Writer) erro
 	if !install.NewerVersion(latest, u.destVersion(ctx)) {
 		return nil // another process installed it while this one waited
 	}
-	if strings.TrimPrefix(latest, "v") == install.RefusedVersion(u.dir) {
-		return fmt.Errorf("grove %s kept crashing on this machine, which went back to %s; waiting for a newer release", strings.TrimPrefix(latest, "v"), u.destVersion(ctx))
+	if v := strings.TrimPrefix(latest, "v"); v == install.RefusedVersion(install.ServerGuardDir(u.dir)) || v == install.RefusedVersion(install.WorkerGuardDir(u.dir)) {
+		return fmt.Errorf("grove %s did not work on this machine, which went back to %s; waiting for a newer release", v, u.destVersion(ctx))
 	}
 	// Written first: if this process dies between the new binary and the worker install (the
 	// install restarts the broker, which may be this process), the next start finishes it.
@@ -210,6 +210,25 @@ func (u *updater) update(ctx context.Context, latest string, out io.Writer) erro
 		return err
 	}
 	return u.finishPendingLocked(ctx, out)
+}
+
+// goBack puts this worker's last good grove back and has it redo the worker install, which rewrites
+// the setup files the failed version wrote. The caller restarts this process afterwards.
+func (u *updater) goBack(ctx context.Context, out io.Writer) (string, error) {
+	unlock, err := lockFile(filepath.Join(u.dir, "update.lock"))
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	old, err := install.GoBack(ctx, u.runner, install.WorkerGuardDir(u.dir), u.exe, Version)
+	if err != nil {
+		return "", err
+	}
+	// As in update: if this process dies before the install is done, the next start finishes it.
+	if err := os.WriteFile(u.pendingPath(), []byte(old+"\n"+u.exe+"\n"), 0o600); err != nil {
+		return old, err
+	}
+	return old, u.finishPendingLocked(ctx, out)
 }
 
 // finishPending re-runs the worker install an earlier update did not get to.

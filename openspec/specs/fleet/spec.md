@@ -102,3 +102,33 @@ verified release.
 
 - **WHEN** the first worker stops running the test job after its update
 - **THEN** no other machine is asked to update
+
+### Requirement: F3 A worker goes back to what worked
+
+A worker on which no job has run for 30 minutes since an update SHALL go back by itself to the last
+grove it ran jobs on, and that version's setup files with it, in one step, only to this machine's own
+copy whose digest still matches, and only while idle. The version it left SHALL be installed on no
+other machine by the rollout, and not again on this one. The control plane SHALL say only whether
+its test job runs there, never which version to run.
+
+- Formal: none (one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests)
+- Verify: test TestGoBack_OneStepToTheRecordedCopy
+- Verify: test TestAVersionAWorkerWentBackFromIsOver
+- Verify: test TestRollout_EachWorkerHearsItsOwnTurn
+- Implementation: internal/install/serverguard.go
+- Implementation: internal/cli/worker_guard.go
+- Implementation: internal/cli/self_update.go
+- Implementation: internal/cli/self_update_loop.go
+- Implementation: internal/cli/serve.go
+- Implementation: internal/cli/broker.go
+- Implementation: internal/server/handlers_update.go
+- Implementation: internal/rollout/rollout.go
+- Test-source: internal/install/serverguard_test.go
+- Test-source: internal/cli/worker_guard_test.go
+- Test-source: internal/rollout/rollout_test.go
+- Test-source: internal/server/handlers_update_test.go
+
+#### Scenario: An update after which no job runs
+
+- **WHEN** 30 minutes pass after an update with no job run on the worker
+- **THEN** the worker reinstalls its recorded earlier copy, and the rollout offers the version it left to no machine

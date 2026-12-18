@@ -128,8 +128,18 @@ func TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes(t *testing.T) {
 	if got := f.Proof("a", "0.1.8"); got != (Proof{Passed: true}) {
 		t.Fatalf("after a pass: %+v", got)
 	}
+	if got := f.Verdict("a", "0.1.8"); got != VerdictPassed {
+		t.Fatalf("verdict after a pass: %q", got)
+	}
 	f.version, f.answer = "0.1.9", noVM
-	f.pass(time.Hour)
+	f.pass(20 * time.Minute)
+	if got := f.Verdict("a", "0.1.9"); got != "" {
+		t.Fatalf("verdict while VMs may be booting: %q", got)
+	}
+	f.pass(40 * time.Minute)
+	if got := f.Verdict("a", "0.1.9"); got != VerdictFailing {
+		t.Fatalf("verdict on the update that broke it: %q", got)
+	}
 	if got := f.Proof("a", "0.1.9"); got != (Proof{Failing: true}) {
 		t.Fatalf("broken by the update: %+v", got)
 	}
@@ -137,6 +147,9 @@ func TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes(t *testing.T) {
 	f.pass(time.Hour)
 	if got := f.Proof("a", "0.1.10"); got != (Proof{Failing: true, Broken: true}) {
 		t.Fatalf("broken before the update: %+v", got)
+	}
+	if got := f.Verdict("a", "0.1.10"); got != "" {
+		t.Fatalf("a version blamed for older trouble: %q", got)
 	}
 	if got := f.Proof("a", "0.1.9"); got != (Proof{}) {
 		t.Fatalf("a version it no longer runs: %+v", got)

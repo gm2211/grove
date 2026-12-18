@@ -72,6 +72,28 @@ func (w *Watch) Proof(worker, version string) Proof {
 	return Proof{Passed: c.passed == version && !failing, Failing: failing, Broken: failing && c.broken}
 }
 
+// Verdict is what a worker is told about the grove version it reports: VerdictPassed once a check
+// passed on it, VerdictFailing once checks have failed for UnhealthyAfter that did not fail before
+// it, or "".
+func (w *Watch) Verdict(worker, version string) string {
+	p := w.Proof(worker, version)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch c := w.checks[worker]; {
+	case p.Passed:
+		return VerdictPassed
+	case p.Failing && !p.Broken && c != nil && w.now().Sub(c.failing) >= UnhealthyAfter:
+		return VerdictFailing
+	}
+	return ""
+}
+
+// Watch.Verdict's answers.
+const (
+	VerdictPassed  = "passed"
+	VerdictFailing = "failing"
+)
+
 func (w *Watch) now() time.Time {
 	if w.Now != nil {
 		return w.Now()

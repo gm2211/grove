@@ -76,6 +76,9 @@ type Options struct {
 	NomadProbe NomadProber
 	// Rollout says which grove a machine may update to by itself (internal/rollout). Nil: any.
 	Rollout GroveRollout
+	// JobCheck is what the control plane's test jobs say about a worker's grove version
+	// (nomadprobe.Watch.Verdict). Nil: nothing.
+	JobCheck func(worker, version string) string
 	// JobChecks lists the workers on which the control plane's scheduled test job keeps failing
 	// (nomadprobe.Watch.Problems). Nil when nothing checks.
 	JobChecks func() []fleet.Problem

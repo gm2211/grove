@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A Mac that runs no job after an update goes back by itself.** It returns to the last grove it ran
+  jobs on, with that version's setup files, and no other Mac gets the version it left.
+
 - **Orchard is current with upstream again.** grove's Orchard fork (gm2211/orchard) now carries
   the 38 openai/orchard commits it was missing (Tart Guest Agent port-forwarding and startup
   scripts, WireGuard tunnels, `compute:write` for a worker's watch stream, dependency security
