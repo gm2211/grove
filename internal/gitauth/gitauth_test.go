@@ -148,13 +148,13 @@ func TestDisableWipesTheTokenFromDisk(t *testing.T) {
 
 func TestTTLLapseDisarmsAndWipes(t *testing.T) {
 	store, path := newTestStore(t)
-	if _, err := store.Enable(EnableOptions{Token: "ghp_secret", Repos: []string{"gm2211/grove"}, TTL: 30 * time.Millisecond}); err != nil {
+	if _, err := store.Enable(EnableOptions{Token: "ghp_secret", Repos: []string{"gm2211/grove"}, TTL: 500 * time.Millisecond}); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
 	if _, ok := store.TokenFor("https://github.com/gm2211/grove", operator); !ok {
 		t.Fatal("credential refused while still inside its TTL")
 	}
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(600 * time.Millisecond)
 	if _, ok := store.TokenFor("https://github.com/gm2211/grove", operator); ok {
 		t.Fatal("a lapsed credential was handed out")
 	}
