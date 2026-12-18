@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/gm2211/grove/internal/fleet"
 )
 
 // A macOS guest boots only while the worker user's login keychain is unlocked:
@@ -87,18 +89,44 @@ func UnlockLoginKeychain(ctx context.Context, r Runner, password, keychain strin
 //   - grove_unlock_keychain_with unlocks with the password in $grove_pw: escaped for one
 //     `security -i` argument and piped in. print is a builtin, so the password is never in any
 //     process's argv.
+//
 //   - It deletes legacyPath, an older grove's stored login password, unread.
+//
 //   - A loop reads lines from the FIFO fifoPath, which only the worker's credential broker writes
 //     (DeliverKeychainUnlock), and unlocks with each: the control panel's Unlock keychain. The
 //     password lives only in this shell's memory and is kept nowhere.
+//
+//   - It keeps KeychainStateFileName, beside the FIFO, saying whether the keychain is unlocked in
+//     this session: after each unlock ("unlocked" or "unlock-failed") and once a minute from
+//     `security show-keychain-info` ("unlocked" or "locked"). The broker reports it
+//     (ReadKeychainState) so the Map can flag a locked keychain before a VM fails on it, and say
+//     when a typed password did not unlock it. The file holds one of those words, never a secret.
 //
 // A failure only warns: Linux VMs need no keychain. The loop lives as long as Orchard, its
 // parent after the exec, and no longer: it checks that pid, so a wrapper that exits never leaves
 // it holding its output open. It opens the FIFO read-write so the open never blocks
 // and reads with a timeout, which is what lets it notice.
 func workerWrapperUnlockScript(legacyPath, fifoPath string) string {
+	statePath := filepath.Join(filepath.Dir(fifoPath), KeychainStateFileName)
 	return fmt.Sprintf(`/bin/rm -f %q
 grove_unlock_fifo=%q
+grove_keychain_state_file=%q
+grove_keychain_failed=0
+grove_keychain_state() {
+  print -r -- "$1" >| "$grove_keychain_state_file.tmp" 2>/dev/null &&
+    /bin/mv -f "$grove_keychain_state_file.tmp" "$grove_keychain_state_file" 2>/dev/null
+  return 0
+}
+grove_keychain_check() {
+  if /usr/bin/security show-keychain-info "$HOME/%s" >/dev/null 2>&1; then
+    grove_keychain_failed=0
+    grove_keychain_state unlocked
+  elif [ "$grove_keychain_failed" = 1 ]; then
+    grove_keychain_state unlock-failed
+  else
+    grove_keychain_state locked
+  fi
+}
 grove_unlock_keychain_with() {
   local out grove_pw_raw="$grove_pw"
   grove_pw=${grove_pw//\\/\\\\}
@@ -112,9 +140,13 @@ grove_unlock_keychain_with() {
   grove_pw_raw=""
   if [[ "$out" == *"security: "* || "$out" == *SecKeychain* ]]; then
     print -u2 -r -- "grove: could not unlock the login keychain (macOS VMs need it): ${out}"
+    grove_keychain_failed=1
+    grove_keychain_state unlock-failed
     return 1
   fi
   /usr/bin/security set-keychain-settings "$HOME/%s" >/dev/null 2>&1 || true
+  grove_keychain_failed=0
+  grove_keychain_state unlocked
   return 0
 }
 if [ ! -p "$grove_unlock_fifo" ]; then
@@ -124,15 +156,19 @@ fi
 if [ -p "$grove_unlock_fifo" ]; then
   grove_wrapper_pid=$$
   ( exec {grove_fd}<>"$grove_unlock_fifo" || exit 0
+    grove_keychain_check
+    grove_ticks=0
     while kill -0 "$grove_wrapper_pid" 2>/dev/null; do
       grove_pw=""
       if IFS= read -r -t 2 -u $grove_fd grove_pw && [ -n "$grove_pw" ]; then
         if grove_unlock_keychain_with; then print -u2 -r -- "grove: unlocked the login keychain from the control panel"; fi
       fi
       grove_pw=""
+      grove_ticks=$(( grove_ticks + 1 ))
+      if (( grove_ticks >= 30 )); then grove_ticks=0; grove_keychain_check; fi
     done ) &!
 fi
-`, legacyPath, fifoPath, loginKeychainPath, loginKeychainPath)
+`, legacyPath, fifoPath, statePath, loginKeychainPath, loginKeychainPath, loginKeychainPath)
 }
 
 // KeychainUnlockFIFOName is the FIFO, in the credentials directory, through which the worker's
@@ -140,6 +176,37 @@ fi
 // (POST /workers/{name}/unlock-keychain). The wrapper creates it and reads it; nothing stores the
 // password: it passes from the broker's memory through the kernel's pipe buffer to `security -i`.
 const KeychainUnlockFIFOName = "keychain-unlock.fifo"
+
+// KeychainStateFileName is the file, in the credentials directory, where the worker wrapper says
+// whether the worker user's login keychain is unlocked in the worker daemon's session: one of the
+// KeychainState* words, never a secret.
+const KeychainStateFileName = "keychain-state"
+
+// What the wrapper writes to KeychainStateFileName, and the broker reports.
+const (
+	KeychainUnlocked     = fleet.KeychainUnlocked
+	KeychainLocked       = fleet.KeychainLocked
+	KeychainUnlockFailed = fleet.KeychainUnlockFailed
+)
+
+// ReadKeychainState reads the wrapper's KeychainStateFileName at path: one of the KeychainState
+// words, or "" when there is none (no wrapper yet, an older grove, not a Mac) or it holds anything
+// else. It never follows a symlink and reads at most a few bytes.
+func ReadKeychainState(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 64 {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	switch v := strings.TrimSpace(string(b)); v {
+	case KeychainUnlocked, KeychainLocked, KeychainUnlockFailed:
+		return v
+	}
+	return ""
+}
 
 // ErrNoUnlockReader is DeliverKeychainUnlock's error when no wrapper is reading the FIFO yet.
 var ErrNoUnlockReader = errors.New("no worker wrapper is reading the keychain-unlock FIFO")

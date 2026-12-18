@@ -262,6 +262,16 @@ func cachedVMFirewall(ttl time.Duration, check func(context.Context) string) fun
 	}
 }
 
+// brokerKeychain is this Mac's login keychain state as the worker wrapper last wrote it
+// (install.KeychainStateFileName), for the broker's report; "" when there is none. Tests replace it.
+var brokerKeychain = func() string {
+	dir, err := config.CredentialsDir()
+	if err != nil {
+		return ""
+	}
+	return install.ReadKeychainState(filepath.Join(dir, install.KeychainStateFileName))
+}
+
 // brokerRequestPath is the worker request file brokerFetch sends; "" (tests) sends none.
 var brokerRequestPath string
 
@@ -302,6 +312,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		if selfUpdate != nil {
 			r := selfUpdate.Report()
 			r.VMFirewall = brokerVMFirewall(ctx)
+			r.Keychain = brokerKeychain()
 			r.OtherSites = brokerSites.Others()
 			report = &r
 		}
