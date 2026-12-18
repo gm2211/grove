@@ -32,6 +32,7 @@ import (
 	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/registryauth"
+	"github.com/gm2211/grove/internal/rollout"
 	"github.com/gm2211/grove/internal/sandbox"
 	"github.com/gm2211/grove/internal/secrets"
 	"github.com/gm2211/grove/internal/server"
@@ -245,8 +246,21 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts.VMFirewalls = vmFirewalls
 	rejoins := &fleet.RejoinRequests{}
 	serverOpts.Rejoins = rejoins
+	var jobChecks *nomadprobe.Watch
+	var order *rollout.Rollout
 	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
 		serverOpts.NomadProbe = prober // never a typed nil in the interface
+		jobChecks = &nomadprobe.Watch{Prober: prober, Workers: func(ctx context.Context) ([]orchard.Worker, error) {
+			return workersWithVMs(ctx, cfg.Fleet, gated)
+		}}
+		serverOpts.JobChecks = jobChecks.Problems
+		runner := install.ExecRunner{}
+		order = &rollout.Rollout{
+			Latest:  func(ctx context.Context) (string, error) { return install.LatestGroveRelease(ctx, runner) },
+			Workers: jobChecks.Workers,
+			Own:     install.InstalledWorkerName(install.Options{}),
+		}
+		serverOpts.Rollout = order
 	}
 	serverOpts.SSHProbe = newSSHProber()
 	serverOpts.WorkerVMImages = func(ctx context.Context, worker string) ([]string, error) {
@@ -300,6 +314,12 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		serverOpts.CloudNodes = cloudNodes
 	}
 	srv := server.New(oc, nc, ds, ac, serverOpts)
+	if jobChecks != nil {
+		jobChecks.Version = srv.WorkerGroveVersion
+		go jobChecks.Run(ctx, time.Minute)
+		order.Report, order.Proof = srv.WorkerGroveReport, jobChecks.Proof
+		go order.Run(ctx, time.Minute)
+	}
 	if cloudNodes != nil {
 		go cloudNodes.RunLoop(ctx, cloudNodeTick)
 	}
@@ -324,7 +344,19 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 		return true
 	}
-	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false)
+	var hold func() bool
+	if order != nil {
+		selfUpdate.strict = true
+		hold = func() bool {
+			if order.Hold() {
+				return true
+			}
+			selfUpdate.Turn(order.Allowed("")) // only the version the workers have proven
+			return false
+		}
+	}
+	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false, hold)
+	go keepLastGood(ctx, filepath.Dir(cfgPath), lastGoodAfter)
 	// Restarting this machine's tailscaled cuts every worker off the control plane for a moment.
 	go runTailscaleUpdates(ctx, idle, tailscaleSelf)
 	// The controller reload pauses scheduling for seconds, so it waits for idle too.
@@ -947,6 +979,29 @@ func newSSHProber() *sshprobe.Prober {
 	}
 }
 
+// workersWithVMs lists the workers that some pool of the fleet makes VMs on.
+func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client) ([]orchard.Worker, error) {
+	spec, err := fleet.Load(fleetPath)
+	if err != nil {
+		return nil, err
+	}
+	all, err := orch.ListWorkers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []orchard.Worker
+	for _, w := range all {
+		labels := w.Labels
+		if labels == nil {
+			labels = map[string]string{} // nil means "unknown" to VMImagesFor
+		}
+		if len(spec.VMImagesFor(labels)) > 0 {
+			out = append(out, w)
+		}
+	}
+	return out, nil
+}
+
 // newNomadProber builds the control plane's test-job runner (internal/nomadprobe) from the
 // management Nomad client, fleet.yaml's pools (read afresh each run) and Orchard through the
 // cutoff gate. A severed worker's VMs are never listed. nil when this Nomad client can't list
@@ -981,4 +1036,23 @@ func newNomadProber(cfg *config.Config, nc nomad.Client, orch orchard.Client, se
 		p.Loads = loads
 	}
 	return p
+}
+
+// lastGoodAfter is how long this grove serves before it counts as one to go back to.
+const lastGoodAfter = 10 * time.Minute
+
+// keepLastGood records this grove for the guard (install/serverguard.go) once it has stayed up.
+func keepLastGood(ctx context.Context, cfgDir string, after time.Duration) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(after):
+	}
+	u, err := newUpdater()
+	if err == nil {
+		err = install.KeepLastGood(ctx, u.runner, cfgDir, u.exe, Version)
+	}
+	if err != nil {
+		slog.Warn("serve: this grove is not kept as one to go back to", "err", err)
+	}
 }

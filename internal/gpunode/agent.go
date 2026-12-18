@@ -27,8 +27,10 @@ type Agent struct {
 	// Report and Update connect grove's self-update (cli selfUpdateState); either may be nil.
 	Report func() server.GroveReport
 	Update func()
-	Now    func() time.Time
-	Log    *slog.Logger
+	// Turn hears the control plane's word on this node's turn to update (server.GroveRollout).
+	Turn func(rollout string)
+	Now  func() time.Time
+	Log  *slog.Logger
 
 	lastAsk    time.Time
 	registered bool
@@ -95,6 +97,9 @@ func (a *Agent) Tick(ctx context.Context) error {
 	resp, err := a.Poll.GPUNodePoll(ctx, gpus, report, ask)
 	if err != nil {
 		return err
+	}
+	if a.Turn != nil {
+		a.Turn(resp.GroveRollout)
 	}
 	if resp.UpdateGrove && a.Update != nil {
 		a.Update()

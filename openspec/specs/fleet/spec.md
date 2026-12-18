@@ -61,3 +61,44 @@ and only while idle.
 
 - **WHEN** a VM keeps restarting
 - **THEN** the next Plan deletes and recreates it
+
+### Requirement: F1 Each worker is proven to run jobs
+
+The control plane SHALL run its own test job on every worker that should have VMs, soon after the
+worker reports a new grove version and every six hours, and SHALL list a worker where it has not run
+for 30 minutes as a problem until it does. Only the worker's own failures SHALL count, and offline,
+paused and snoozed workers SHALL be left alone.
+
+- Formal: none (a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests)
+- Verify: test TestWatch_ChecksAfterAnUpdateAndOnSchedule
+- Verify: test TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns
+- Verify: test TestWatch_OnlyTheWorkersOwnFailuresCount
+- Verify: test TestWatch_LeavesOfflineAndPausedWorkersAlone
+- Verify: test TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes
+- Implementation: internal/nomadprobe/watch.go
+- Test-source: internal/nomadprobe/watch_test.go
+
+#### Scenario: A test the control plane could not run
+
+- **WHEN** the control plane fails to run its test job for a reason that is not the worker's
+- **THEN** the worker is not listed as a problem for it
+
+### Requirement: F2 Updates go one worker at a time
+
+A new grove version SHALL go to one worker first, then to the others one at a time, then to GPU
+nodes and the control plane, each step waiting until the control plane's test job has run on the
+worker before it. The order SHALL only hold an update back: a machine still installs only the latest
+verified release.
+
+- Formal: none (an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests)
+- Verify: test TestOneWorkerThenTheRestThenTheControlPlane
+- Verify: test TestAVersionThatBreaksTheFirstWorkerGoesNoFurther
+- Verify: test TestAWorkerBrokenBeforeProvesNothing
+- Verify: test TestWorkersThatCannotTakeTheirTurn
+- Implementation: internal/rollout/rollout.go
+- Test-source: internal/rollout/rollout_test.go
+
+#### Scenario: A version that breaks the first worker
+
+- **WHEN** the first worker stops running the test job after its update
+- **THEN** no other machine is asked to update

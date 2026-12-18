@@ -61,6 +61,7 @@ ael.Component("cli") {
 }
 impl.Bind(ref.component("cli")) {
     owns = [
+        impl.glob("internal/rollout/**"),
         impl.glob("cmd/grove/**"),
         impl.glob("internal/cli/**"),
         impl.glob("internal/tui/**"),
