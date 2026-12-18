@@ -1494,6 +1494,24 @@ and after step 5:
 Job logs themselves (build/agent/shell) come from Nomad — `grove dispatch`'s status/logs
 subcommands, or `GET /api/v1/jobs/{id}/logs?follow=1`.
 
+## Disk space: what grove cleans up by itself
+
+Nothing grove leaves on a host grows without bound, and none of it needs a person. `grove serve`
+and every worker's broker run a disk guard every 30 minutes (`internal/install/diskguard.go`):
+
+| What | Where | Bound |
+|---|---|---|
+| launchd logs (never rotated by macOS) | `~/Library/Logs/grove/*.log`, `/Library/Logs/grove/<user>/*.log` | past 64 MiB, cut in place to the last 8 MiB behind a `--- grove trimmed this log ---` line |
+| Binaries a self-update replaced | `grove.<version>.bak` beside each grove | the newest 2 stay |
+| Tart's image and IPSW cache (worker Macs) | `~/.tart/cache` | entries no clone opened in 7 days are pruned (`tart prune --entries caches --older-than 7`); VMs are never touched |
+| Job history (control plane) | `~/.local/state/grove/jobs.json` | finished jobs drop after 30 days, and the oldest beyond 5000 (never within 24 h of their end) |
+| Artifacts (control plane) | `artifacts.dir` | per job and per retention as below, and never below 5 GiB free on the volume |
+
+On Linux the units log to the journal, which journald bounds. Nomad bounds its own allocation
+directories and task logs (garbage collection at 80% disk, 10 × 10 MB of logs per task), and a
+VM's disk is bounded by its size and goes with the VM. `grove doctor`'s `tart-disk-free` row says
+how much room a worker Mac has left.
+
 ## Upgrading
 
 - **grove CLI**: re-run `scripts/install.sh` (or `brew upgrade grove` on macOS), then re-run
@@ -1542,7 +1560,8 @@ streams them through `GET /api/v1/jobs/{id}/artifacts/{path}` and deletes them o
 retention runs out (docs/JOBS.md "Artifact retention"); `grove sandbox run` writes the ones it
 copies out of sealed VMs. Only sealed pools' builds produce artifacts today.
 
-- **Disk use**: at most 2 GiB per job, gone 15 min / 1 h after the job ends. `du -sh
+- **Disk use**: at most 2 GiB per job, gone 15 min / 1 h after the job ends, and an upload that
+  would leave less than 5 GiB free on the volume is refused. `du -sh
   ~/.local/state/grove/artifacts` shows what's there now.
 - **Moving it**: stop `grove serve`, move the directory, `grove config set artifacts.dir <new>`,
   start `grove serve` again. Jobs running at that moment lose their artifacts.

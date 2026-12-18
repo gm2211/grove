@@ -178,6 +178,8 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	go runWorkerGuard(ctx, selfUpdate, func() bool { return store.Len() == 0 }, time.Minute)
 	// The same idle for Tailscale: its restart drops the tailnet under a job's VM for a moment.
 	go runTailscaleUpdates(ctx, func(context.Context) bool { return store.Len() == 0 }, tailscale)
+	// Logs, the binaries self-update keeps and Tart's image cache must not fill this Mac's disk.
+	go install.WorkerDiskGuard(install.ExecRunner{}, install.Options{}).Run(ctx)
 
 	slog.Info("broker: starting", "listen", listen, "ca", filepath.Join(caDir, "broker-ca.pem"))
 	for ctx.Err() == nil {

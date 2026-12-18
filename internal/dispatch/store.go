@@ -133,6 +133,21 @@ func (s *store) list() []record {
 	return out
 }
 
+// forget drops id's record from memory; the next write leaves it out of the file. Callers hold
+// the job's lock (service.lockJob).
+func (s *store) forget(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.jobs, id)
+}
+
+// persist writes the whole store to disk.
+func (s *store) persist() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.persistLocked()
+}
+
 // persistLocked writes the whole store to disk. Callers must hold s.mu.
 func (s *store) persistLocked() error {
 	if s.path == "" {
@@ -147,9 +162,15 @@ func (s *store) persistLocked() error {
 	if err != nil {
 		return err
 	}
+	// A write that fails part way (a full disk) must not leave its partial copy behind.
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }

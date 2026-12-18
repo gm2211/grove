@@ -98,7 +98,6 @@
     "internal/dispatch/evict.go": "e3b035b5fb955df55142e52407b5ec83dda873356d794b32660beaeb02101cb2",
     "internal/dispatch/gpuvariant.go": "a897d9f3921370820e1d965b222abfb351f1edba9e683c32732816f8b07397cb",
     "internal/dispatch/nomadjobs.go": "da6694edc090d33ac1f9d79b207126981170ad50d45009ce61b60ad1e04ce265",
-    "internal/dispatch/retention.go": "ed7699c677cb6bcb0bd03dda084495664d6b6f531ef7fdfa207d7c1c273eb8e7",
     "internal/dispatch/shared_artifacts.go": "dcdab78d7d3faeda0135aaa23989e587e56ce8fea71c16e39fb5c387610311e0",
     "internal/fleet/autoscale.go": "3daae09e2a5a799ecf2ae625d7930d8f268b51028563e109035e4e555bb5607a",
     "internal/fleet/broker.go": "f1266c9facbb7f07122e4db354973a125d6caed2f8759147fdf39637eb8794ed",
