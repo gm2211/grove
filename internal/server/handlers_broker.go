@@ -8,6 +8,7 @@ import (
 	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomadprobe"
+	"github.com/gm2211/grove/internal/ownerkey"
 	"github.com/gm2211/grove/internal/sshprobe"
 )
 
@@ -36,6 +37,9 @@ type BrokerEntriesResponse struct {
 	// copy of that version; on "failing" it goes back to the copy it kept before, if any
 	// (install.GoBack). It names no version: which one that is, only the worker knows.
 	JobCheck string `json:"jobCheck,omitempty"`
+	// OwnerOrder is an order signed with the fleet owner's own key that names this worker. The
+	// worker checks the signature against the keys it trusts (internal/ownerkey).
+	OwnerOrder *ownerkey.Signed `json:"ownerOrder,omitempty"`
 	// UpdateTailscale asks the worker to update its Mac's Tailscale now: an operator asked for it
 	// (POST /workers/{name}/tailscale/update or /fleet/tailscale/update) and the worker has not
 	// answered yet. It names no version; the worker's root helper picks the latest itself
@@ -154,6 +158,9 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	resp.GroveRollout = s.groveRollout(p.Name)
 	if rep, ok := ParseGroveReport(r.Header); ok && s.opts.JobCheck != nil {
 		resp.JobCheck = s.opts.JobCheck(p.Name, rep.Version)
+	}
+	if order, ok := s.ownerOrders.get(p.Name, time.Now()); ok {
+		resp.OwnerOrder = &order.signed
 	}
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	resp.NotJoined = s.notJoinedFor(p.Name)

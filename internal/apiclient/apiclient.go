@@ -18,6 +18,7 @@ import (
 	"github.com/gm2211/grove/internal/compute"
 	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/gitauth"
+	"github.com/gm2211/grove/internal/ownerkey"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/secrets"
 	"github.com/gm2211/grove/internal/server"
@@ -201,6 +202,15 @@ func (c *Client) BrokerVMImagePull(ctx context.Context) (*server.VMImagePullLogi
 func (c *Client) UpdateWorker(ctx context.Context, worker string) (*server.WorkerUpdateResponse, error) {
 	var out server.WorkerUpdateResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/workers/"+url.PathEscape(worker)+"/update", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SendOwnerOrder hands worker an order the fleet owner signed (POST /workers/{name}/owner-order).
+func (c *Client) SendOwnerOrder(ctx context.Context, worker string, order ownerkey.Signed) (*server.WorkerOrderResponse, error) {
+	var out server.WorkerOrderResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/workers/"+url.PathEscape(worker)+"/owner-order", order, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

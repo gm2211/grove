@@ -269,7 +269,30 @@ later update, the worker waits until it is idle, puts that copy back, re-runs it
 (which rewrites the setup files the failed version wrote) and restarts. It then skips the failed
 version, and so does the rollout, until a newer release. The control plane only says whether jobs
 run there: the worker alone knows which version it goes back to. A worker whose grove is Homebrew's
-is left as it is.
+is left as it is. `GET /fleet` lists a worker that went back as a `went-back` problem until it runs a
+newer release.
+
+**The owner's key.** Going below that oldest version, or sending several workers back at once, takes the
+fleet owner's fingerprint. The key is made in the Secure Enclave of the owner's Mac and can't leave it;
+the files ssh-keygen writes are only a reference to it. No password or key is stored anywhere.
+
+1. Once, on a Mac with Touch ID, make the key and write its reference:
+   `sc_auth create-ctk-identity -l grove-owner -k p-256-ne -t bio`, then, in a folder to keep it in,
+   `ssh-keygen -w /usr/lib/ssh-keychain.dylib -K -N ""`.
+2. On each worker, as its user: `grove owner trust "<the line in the .pub file>"`. This can only be done
+   on the worker itself; a control plane can't add a key.
+3. When it is needed: `grove owner go-back <worker>... --to <version> --key <the file without .pub>`.
+
+The control plane passes the order on but can't make, change, extend or repeat one. Each worker checks the
+signature, follows the order once, and installs the older release only with its checksum and build
+provenance verified. An order is good for two hours (`--for`, at most 24). The version it left is not
+installed there again; the next release is. A release from before 0.1.109 doesn't remember that, so
+update such a worker forward again before the order expires, or turn its updates off (`update.auto: false`).
+
+**The oldest version to go back to.** Each release names the oldest grove a machine may go back to
+from it (`install.OldestSafe`), for workers and the control plane alike. Raise it in the release that
+fixes a hole, so that going back never reopens it. It is compiled into the release, so its build
+provenance covers it and the control plane has no say in it.
 
 ### Updating workers from the control plane (no SSH)
 

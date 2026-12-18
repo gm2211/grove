@@ -354,6 +354,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		if selfUpdate != nil {
 			selfUpdate.Turn(resp.GroveRollout)
 			selfUpdate.heard(resp.JobCheck)
+			selfUpdate.ordered(resp.OwnerOrder)
 			if resp.UpdateGrove {
 				selfUpdate.Request()
 			}

@@ -23,7 +23,7 @@ func TestWorkerGuard_KeepsWhatWorksAndLeavesWhatDoesNot(t *testing.T) {
 			if backErr != nil {
 				return "", backErr
 			}
-			return "0.1.8", nil
+			return "0.2.8", nil
 		},
 		restart: func() { restarted++ }}
 	step := func(word string) bool { g.st.heard(word); return g.step(context.Background()) }
@@ -54,7 +54,7 @@ func TestWorkerGuard_KeepsWhatWorksAndLeavesWhatDoesNot(t *testing.T) {
 // redo its own worker install, also when this process dies in between.
 func TestUpdaterGoBack_RedoesTheEarlierGrovesInstall(t *testing.T) {
 	old := Version
-	Version = "0.1.9"
+	Version = "0.2.9"
 	defer func() { Version = old }()
 	home := t.TempDir()
 	opts := install.Options{Home: home}
@@ -64,11 +64,11 @@ func TestUpdaterGoBack_RedoesTheEarlierGrovesInstall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fake("0.1.8")
-	if err := install.KeepLastGood(context.Background(), u.runner, install.WorkerGuardDir(u.dir), u.exe, "0.1.8"); err != nil {
+	fake("0.2.8")
+	if err := install.KeepLastGood(context.Background(), u.runner, install.WorkerGuardDir(u.dir), u.exe, "0.2.8"); err != nil {
 		t.Fatal(err)
 	}
-	fake("0.1.9")
+	fake("0.2.9")
 	wrapper := filepath.Join(opts.ConfigDir(), "run-orchard-worker.zsh")
 	if err := os.MkdirAll(filepath.Dir(wrapper), 0o700); err != nil {
 		t.Fatal(err)
@@ -88,16 +88,16 @@ func TestUpdaterGoBack_RedoesTheEarlierGrovesInstall(t *testing.T) {
 	}
 	defer func() { rerunWorkerInstall = prev }()
 	v, err := u.goBack(context.Background(), io.Discard)
-	if v != "0.1.8" || err == nil {
+	if v != "0.2.8" || err == nil {
 		t.Fatalf("went back to %q, %v", v, err)
 	}
-	if len(ran) != 1 || !strings.Contains(ran[0], "0.1.8") {
+	if len(ran) != 1 || !strings.Contains(ran[0], "0.2.8") {
 		t.Fatalf("ran the install of %q", ran)
 	}
 	if _, err := os.Stat(u.pendingPath()); err != nil {
 		t.Fatal("an unfinished install is not finished at the next start")
 	}
-	if err := u.update(context.Background(), "v0.1.9", io.Discard); err == nil || !strings.Contains(err.Error(), "did not work on this machine") {
+	if err := u.update(context.Background(), "v0.2.9", io.Discard); err == nil || !strings.Contains(err.Error(), "did not work on this machine") {
 		t.Fatalf("the refused version came back: %v", err)
 	}
 }
