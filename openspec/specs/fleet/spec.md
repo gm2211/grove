@@ -149,6 +149,8 @@ SHALL be reported as a problem.
 - Implementation: internal/fleet/problems.go
 - Implementation: internal/server/handlers_fleet.go
 - Implementation: internal/server/handlers_update.go
+- Implementation: ui/src/api/types.ts
+- Implementation: ui/src/components/StuckVMs.tsx
 - Test-source: internal/install/serverguard_test.go
 - Test-source: internal/server/handlers_update_test.go
 
