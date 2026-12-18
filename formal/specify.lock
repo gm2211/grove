@@ -378,6 +378,9 @@
         }
       ]
     },
+    "install/I1 Downloads are pinned and verified": {
+      "waived": "a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -454,6 +457,12 @@
         }
       ]
     },
+    "orchard/O1 An exec without an exit status is not a success": {
+      "waived": "one decision over the frames of a closed stream; the test serves both cases from a fake Orchard"
+    },
+    "orchard/O2 A worker's Orchard account is bound to it and minimal": {
+      "waived": "a constructor with no state; the test checks its output for several names"
+    },
     "pause-state/L1 A resumed Mac works again": {
       "links": [
         {
@@ -518,6 +527,9 @@
     },
     "release/R1 The Homebrew formula installs only this repository's releases": {
       "waived": "the formula is generated text with no state to model; the test reads the committed file"
+    },
+    "release/R2 A release from one Mac pushes only a tag": {
+      "waived": "a shell script over git and two other scripts, with no state to model; the tests run it against a throwaway origin"
     },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
@@ -884,6 +896,23 @@
         "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
       ]
     },
+    "install/I1 Downloads are pinned and verified": {
+      "intent": "a157222598348862",
+      "tests": [
+        "TestControlPlanePlan_LinuxNomadMismatchFailsStep",
+        "TestFetchVerifiedFailsClosedOnMismatch",
+        "TestPinnedChecksumsCoverEverySupportedPlatform",
+        "TestPinnedNomadDownloadIsVersionedNotLatest",
+        "TestPinnedTartDownloadIsVersionedNotLatest",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/download.go",
+        "Test-source internal/install/download_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "intent": "b1564a87d2866147",
       "tests": [
@@ -949,6 +978,33 @@
         "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
       ]
     },
+    "orchard/O1 An exec without an exit status is not a success": {
+      "intent": "4b4f922cac706ad5",
+      "tests": [
+        "TestExecSession_StreamClosedWithoutExitIsNotSuccess",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/orchard/client.go",
+        "Implementation internal/orchard/orchard.go",
+        "Test-source internal/orchard/exec_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "orchard/O2 A worker's Orchard account is bound to it and minimal": {
+      "intent": "4ead6c4942cbabf4",
+      "tests": [
+        "TestNewWorkerCredentialBindsExactWorkerNameAndMinimalRoles",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/orchard/client.go",
+        "Test-source internal/orchard/worker_credential_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "pause-state/L1 A resumed Mac works again": {
       "intent": "03e6b6d4024fc19f",
       "tests": [
@@ -1010,6 +1066,21 @@
       "bindings": [
         "Implementation Formula/grove.rb",
         "Test-source internal/conformance/formula_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R2 A release from one Mac pushes only a tag": {
+      "intent": "78ab02170adad54a",
+      "tests": [
+        "TestRelease_DryRunPushesNothing",
+        "TestRelease_FailedChecksPushNothing",
+        "TestRelease_PushesOnlyTheTagAndOnlyAfterTheChecksPass",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation scripts/release.sh",
+        "Test-source scripts/release_test.go"
       ],
       "bounds": [],
       "models": []
