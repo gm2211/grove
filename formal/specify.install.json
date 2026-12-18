@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "cliVersion": "0.13.11",
+  "agents": "CLAUDE.md",
+  "tools": [
+    "claude",
+    "codex"
+  ],
+  "ci": false,
+  "skillSha256": "0151054444761d92ef13cbcd44b988131c8cdd6314a888a5f67c346a158d5ecc",
+  "launcherSha256": "d83e3876b4d78517e990615dd50694ad0fe8e5ac372e66371573f7b5139d104b",
+  "workflowSha256": "29c9d6e175f85e5228b695e7cbf4f2c1337f7884d55a444a696a5452615e3064"
+}

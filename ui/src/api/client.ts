@@ -39,7 +39,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
-    if (path.startsWith("/api/v1/jobs")) throw new ApiError(res.status, "Job operation failed; diagnostic output withheld.");
     const body = await res.text().catch(() => "");
     throw new ApiError(res.status, body || res.statusText);
   }
@@ -63,7 +62,7 @@ export const api = {
 
   async getJobs(): Promise<Job[]> {
     if (isMock) return delay(structuredClone(mock.jobs));
-    return (await request<Job[]>("/api/v1/jobs")).map(withoutJobOutput);
+    return request<Job[]>("/api/v1/jobs");
   },
 
   async getJob(id: string): Promise<Job> {
@@ -72,7 +71,7 @@ export const api = {
       if (!job) throw new ApiError(404, "job not found");
       return delay(structuredClone(job));
     }
-    return withoutJobOutput(await request<Job>(`/api/v1/jobs/${encodeURIComponent(id)}`));
+    return request<Job>(`/api/v1/jobs/${encodeURIComponent(id)}`);
   },
 
   async submitJob(req: JobRequest): Promise<Job> {
@@ -261,25 +260,111 @@ interface StreamJobLogsHandlers {
   isTerminal: () => boolean;
 }
 
-/** Job output stays quarantined even when connected to an older server. */
-export function streamJobLogs(_jobId: string, handlers: StreamJobLogsHandlers): () => void {
-  handlers.onDone?.();
-  return () => {};
-}
+const RECONNECT_DELAY_MS = 1500;
 
-// Defense in depth when this UI is served against a pre-quarantine API.
-function withoutJobOutput(job: Job): Job {
-  return {
-    id: job.id, status: job.status, allocId: job.allocId, node: job.node, exitCode: job.exitCode,
-    submittedAt: job.submittedAt, startedAt: job.startedAt, finishedAt: job.finishedAt,
-    quarantined: job.quarantined,
-    attempts: job.attempts?.map(({ vm, worker, startedAt, finishedAt, outcome, exitCode }) =>
-      ({ vm, worker, startedAt, finishedAt, outcome, exitCode })),
-    request: {
-      kind: job.request.kind, pool: job.request.pool, repo: job.request.repo, ref: job.request.ref,
-      script: job.request.script, timeout: job.request.timeout, requester: job.request.requester,
-      submittedBy: job.request.submittedBy,
-      env: job.request.env && Object.fromEntries(Object.keys(job.request.env).map((key) => [key, "[redacted]"])),
-    },
+/**
+ * Streams a job's logs over fetch + NDJSON (EventSource can't set an Authorization header, so it
+ * isn't usable here — the server intentionally accepts only the header, never a token in the
+ * URL). Returns an unsubscribe function. `onLine` fires per log line, `onDone` fires once the
+ * stream is done for good (job terminal and server closed, or unsubscribed).
+ *
+ * Reconnects with `sinceOffset` set to the last processed offset whenever the server closes the
+ * stream (or fails to connect, e.g. the job has no Nomad allocation yet) and the job is not yet
+ * terminal, per `isTerminal`.
+ */
+export function streamJobLogs(jobId: string, handlers: StreamJobLogsHandlers): () => void {
+  if (isMock) {
+    handlers.onOpen?.();
+    let i = 0;
+    const stop = mock.mockLogStream(jobId, (line) => {
+      handlers.onLine({ offset: i, ts: new Date().toISOString(), stream: "stdout", line });
+      i += 1;
+    });
+    return stop;
+  }
+
+  let stopped = false;
+  let lastOffset = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let controller: AbortController | undefined;
+
+  const base = getServerUrl();
+  const token = getToken();
+
+  async function connect() {
+    if (stopped) return;
+    controller = new AbortController();
+    const url = new URL(`${base}/api/v1/jobs/${encodeURIComponent(jobId)}/logs`);
+    url.searchParams.set("follow", "1");
+    if (lastOffset > 0) url.searchParams.set("sinceOffset", String(lastOffset));
+
+    try {
+      const res = await fetch(url.toString(), {
+        headers: {
+          Accept: "application/x-ndjson",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: controller.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        handlers.onError?.();
+        scheduleReconnectOrStop();
+        return;
+      }
+
+      handlers.onOpen?.();
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (stopped) return;
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split("\n");
+        buffer = parts.pop() ?? "";
+        for (const part of parts) {
+          if (!part.trim()) continue;
+          try {
+            const entry = JSON.parse(part) as LogLine;
+            lastOffset = Math.max(lastOffset, entry.offset + entry.line.length + 1);
+            handlers.onLine(entry);
+          } catch {
+            // skip lines that fail to parse rather than crashing the stream
+          }
+        }
+      }
+
+      if (stopped) return;
+      if (handlers.isTerminal()) {
+        handlers.onDone?.();
+      } else {
+        scheduleReconnectOrStop();
+      }
+    } catch (err) {
+      if (stopped || (err instanceof DOMException && err.name === "AbortError")) return;
+      handlers.onError?.();
+      scheduleReconnectOrStop();
+    }
+  }
+
+  function scheduleReconnectOrStop() {
+    if (stopped) return;
+    if (handlers.isTerminal()) {
+      handlers.onDone?.();
+      return;
+    }
+    reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+  }
+
+  connect();
+
+  return () => {
+    stopped = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    controller?.abort();
   };
 }

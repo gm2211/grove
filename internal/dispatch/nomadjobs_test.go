@@ -15,12 +15,12 @@ func TestEnsureJobs_RegistersAllKindsPerPool(t *testing.T) {
 		t.Fatalf("EnsureJobs: %v", err)
 	}
 
-	want := (len(allKinds) - 1) * len(pools)
+	want := len(allKinds) * len(pools)
 	if len(nc.registerCalls) != want {
 		t.Fatalf("registered %d jobs, want %d", len(nc.registerCalls), want)
 	}
 
-	for _, kind := range []Kind{KindAgent, KindShell} {
+	for _, kind := range allKinds {
 		for _, pool := range pools {
 			name := `job "grove-` + string(kind) + "-" + pool.Name + `"`
 			found := false
@@ -86,7 +86,7 @@ func TestEnsureJobs_RendersDefaultAndCustomRunnerImages(t *testing.T) {
 	if err := EnsureJobs(context.Background(), nc, []PoolConfig{{Name: "linux", RunnerImage: custom}}); err != nil {
 		t.Fatalf("EnsureJobs: %v", err)
 	}
-	if len(nc.registerCalls) != len(allKinds)-1 {
+	if len(nc.registerCalls) != len(allKinds) {
 		t.Fatalf("registered %d jobs, want %d", len(nc.registerCalls), len(allKinds))
 	}
 	for _, hcl := range nc.registerCalls {
@@ -130,7 +130,7 @@ func TestEnsureJobs_SealedPoolUsesSandboxTemplate(t *testing.T) {
 		t.Fatalf("EnsureJobs: %v", err)
 	}
 	for _, hcl := range nc.registerCalls {
-		sealed := strings.Contains(hcl, `job "grove-sealed-v1-`)
+		sealed := strings.Contains(hcl, `-linux"`)
 		if got := strings.Contains(hcl, `"sandbox", "run"`); got != sealed {
 			t.Errorf("sandbox runner in job = %v, want %v:\n%s", got, sealed, hcl)
 		}
@@ -238,7 +238,7 @@ func TestEnsureJobs_RegistersXcodeVariantsOnlyForMacOSPoolsWithXcode(t *testing.
 	if err := EnsureJobs(context.Background(), nc, pools); err != nil {
 		t.Fatalf("EnsureJobs: %v", err)
 	}
-	if want := (len(allKinds)-1)*len(pools) + len(allKinds) - 1; len(nc.registerCalls) != want {
+	if want := len(allKinds)*len(pools) + len(allKinds); len(nc.registerCalls) != want {
 		t.Fatalf("registered %d jobs, want %d", len(nc.registerCalls), want)
 	}
 	count := 0
@@ -254,7 +254,7 @@ func TestEnsureJobs_RegistersXcodeVariantsOnlyForMacOSPoolsWithXcode(t *testing.
 			t.Errorf("unexpected Xcode variant:\n%s", hcl)
 		}
 	}
-	if count != len(allKinds)-1 {
+	if count != len(allKinds) {
 		t.Errorf("registered %d Xcode variants, want %d", count, len(allKinds))
 	}
 }

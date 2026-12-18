@@ -53,13 +53,8 @@ type VM struct {
 	ShutdownScript  string        `json:"shutdownScript,omitempty"`
 	ShutdownTimeout time.Duration `json:"shutdownTimeout,omitempty"`
 	HostDirs        []HostDir     `json:"hostDirs,omitempty"`
-	Headless        bool          `json:"headless,omitempty"`
-	NoClipboard     bool          `json:"noClipboard,omitempty"`
-	NoAudio         bool          `json:"noAudio,omitempty"`
-	Nested          bool          `json:"nested,omitempty"`
-	Bridged         string        `json:"bridged,omitempty"`
-	SoftnetAllow    []string      `json:"softnetAllow,omitempty"`
-	// These observed networking fields preserve Orchard policy for admission and drift checks.
+	// Softnet and SoftnetBlock mirror the VM's Softnet settings, read back from v1.VM's
+	// netSoftnet/netSoftnetBlock, so drift detection notices a pool switching network mode.
 	Softnet      bool     `json:"softnet,omitempty"`
 	SoftnetBlock []string `json:"softnetBlock,omitempty"`
 }
@@ -89,11 +84,6 @@ type VMSpec struct {
 	Resources       map[string]uint64
 	RestartPolicy   string // Never | OnFailure
 	Headless        bool
-	NoClipboard     bool
-	NoAudio         bool
-	Nested          bool
-	Bridged         string
-	SoftnetAllow    []string
 	Username        string
 	Password        string
 	StartupScript   string
@@ -104,8 +94,7 @@ type VMSpec struct {
 	// Softnet runs the VM on Tart's Softnet network instead of the default shared NAT. Softnet's
 	// default policy lets the guest reach only public IPv4 addresses and its host Mac;
 	// SoftnetBlock adds block rules on top, e.g. "out @host" to refuse connections the guest
-	// opens to its host while still letting the host's Orchard worker SSH in. Isolated pools
-	// also block "out 0.0.0.0/0", allowing no guest-initiated traffic. Maps to v1.VM's
+	// opens to its host while still letting the host's Orchard worker SSH in. Maps to v1.VM's
 	// netSoftnet/netSoftnetBlock, which Tart passes to softnet as --net-softnet-block.
 	Softnet      bool
 	SoftnetBlock []string
@@ -113,8 +102,8 @@ type VMSpec struct {
 
 // ExecOptions controls a remote command.
 type ExecOptions struct {
-	// ExpectedUID must identify the incarnation the caller authorized.
-	ExpectedUID string
+	// Session lets a caller reattach to a still-running exec after a disconnect.
+	Session string
 	// Stdin, when set, is copied to the command's standard input; its EOF closes that input, so
 	// a command such as `tar -x` sees the end of the stream and exits.
 	Stdin io.Reader
@@ -145,7 +134,7 @@ type Client interface {
 	ListVMs(ctx context.Context) ([]VM, error)
 	GetVM(ctx context.Context, name string) (*VM, error)
 	CreateVM(ctx context.Context, spec VMSpec) (*VM, error)
-	DeleteVM(ctx context.Context, name, expectedUID string) error
+	DeleteVM(ctx context.Context, name string) error
 
 	Exec(ctx context.Context, vm string, command []string, opts ExecOptions) (ExecSession, error)
 

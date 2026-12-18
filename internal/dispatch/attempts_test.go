@@ -23,7 +23,7 @@ func TestSubmit_RetryLostMeta(t *testing.T) {
 		{"shared pool", false, JobRequest{Kind: KindShell}, ""},
 	} {
 		nc := &fakeNomad{}
-		svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, Pools: []PoolConfig{{Name: "linux", Isolated: tc.isolated}}})
+		svc := newTestServiceWithOpts(t, nc, Options{Pools: []PoolConfig{{Name: "linux", Isolated: tc.isolated}}})
 		tc.req.Pool, tc.req.Script = "linux", "true"
 		if _, _, err := svc.Submit(context.Background(), tc.req); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
@@ -38,7 +38,7 @@ func TestSubmit_RetryLostMeta(t *testing.T) {
 func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	dir := t.TempDir()
 	nc := &fakeNomad{}
-	svc := newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true, AttemptsDir: dir, Pools: []PoolConfig{{Name: "linux", Isolated: true}}})
+	svc := newTestServiceWithOpts(t, nc, Options{AttemptsDir: dir, Pools: []PoolConfig{{Name: "linux", Isolated: true}}})
 	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	}
 
 	allocs("running", nil)
-	got, err := getInternalJob(t, svc, job.ID)
+	got, err := svc.Get(context.Background(), job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	time.Sleep(2 * time.Millisecond) // past the status cache
 	exit := 125
 	allocs("complete", &exit)
-	got, err = getInternalJob(t, svc, job.ID)
+	got, err = svc.Get(context.Background(), job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestGet_AttemptsAndQuarantine(t *testing.T) {
 	if _, ok, _ := ReadAttempts(dir, job.ID); ok {
 		t.Fatal("the attempt record outlived its grace period")
 	}
-	again, _ := getInternalJob(t, svc, job.ID)
+	again, _ := svc.Get(context.Background(), job.ID)
 	if len(again.Attempts) != 2 || !again.Quarantined || again.Status != StatusFailed {
 		t.Fatalf("after the record was removed: %+v", again)
 	}

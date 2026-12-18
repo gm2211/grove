@@ -253,3 +253,42 @@ func TestFleet_NotJoinedSaysWhy(t *testing.T) {
 		t.Fatalf("problems = %+v", fr.Problems)
 	}
 }
+
+type fakeRollout struct {
+	allowed   map[string]string
+	refreshed int
+}
+
+func (f *fakeRollout) Allowed(machine string) string { return f.allowed[machine] }
+func (f *fakeRollout) Refresh()                      { f.refreshed++ }
+
+// Each worker hears only about its own turn, and "update the fleet" follows the order too.
+func TestRollout_EachWorkerHearsItsOwnTurn(t *testing.T) {
+	access, err := NewAccessStore(filepath.Join(t.TempDir(), "devices.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc := &fakeOrchard{workers: []orchard.Worker{{Name: "mac-1"}, {Name: "mac-2"}}}
+	order := &fakeRollout{allowed: map[string]string{"mac-1": "0.2.0"}}
+	opts := Options{Token: "operator", AccessStore: access, Rollout: order}
+	srv := newTestServer(oc, nil, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, opts)
+	mac1, _, _ := access.IssueJoinedBound("mac-1", []string{ScopeBroker}, Binding{IP: "127.0.0.1"})
+	mac2, _, _ := access.IssueJoinedBound("mac-2", []string{ScopeBroker}, Binding{IP: "127.0.0.1"})
+	rep := GroveReport{Version: "0.1.0", UpdateMode: UpdateModeAuto}
+	manual := GroveReport{Version: "0.1.0", UpdateMode: UpdateModeManual}
+	if _, got := brokerSync(srv, mac1, rep); got.GroveRollout != "0.2.0" {
+		t.Fatalf("mac-1 heard %q", got.GroveRollout)
+	}
+	if _, got := brokerSync(srv, mac2, manual); got.GroveRollout != GroveHold {
+		t.Fatalf("mac-2 heard %q", got.GroveRollout)
+	}
+	if rec := peerRequest(srv, http.MethodPost, "/api/v1/fleet/update", "", "127.0.0.1:1", "operator"); rec.Code != http.StatusAccepted {
+		t.Fatalf("fleet update: %d", rec.Code)
+	}
+	if _, got := brokerSync(srv, mac1, rep); got.UpdateGrove || order.refreshed != 1 {
+		t.Fatalf("a fleet update skipped the order: asked %t, refreshed %d", got.UpdateGrove, order.refreshed)
+	}
+	if _, got := brokerSync(srv, mac2, manual); !got.UpdateGrove {
+		t.Fatal("a worker that never updates by itself was not asked")
+	}
+}

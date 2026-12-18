@@ -189,33 +189,3 @@ func TestExecSession_StreamClosedWithoutExitIsNotSuccess(t *testing.T) {
 		srv.Close()
 	}
 }
-
-// Old controllers must never receive a second, unconditioned request.
-func TestUIDOperationsFailClosedOnLegacyController(t *testing.T) {
-	var mu sync.Mutex
-	var paths []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		mu.Unlock()
-		http.NotFound(w, r)
-	}))
-	defer srv.Close()
-	client, err := New(srv.URL, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, uid := range []string{"", "21f38893-226d-4128-b4d7-b0500115aa54"} {
-		if _, err := client.Exec(t.Context(), "slot", []string{"true"}, ExecOptions{ExpectedUID: uid}); err == nil {
-			t.Fatal("unbound exec accepted")
-		}
-		if err := client.DeleteVM(t.Context(), "slot", uid); err == nil {
-			t.Fatal("unbound delete accepted")
-		}
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if got := strings.Join(paths, "\n"); got != "GET /v1/vms/slot/uid/21f38893-226d-4128-b4d7-b0500115aa54/exec\nDELETE /v1/vms/slot/uid/21f38893-226d-4128-b4d7-b0500115aa54" {
-		t.Fatalf("unexpected routes: %q", got)
-	}
-}

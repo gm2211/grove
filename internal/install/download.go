@@ -37,7 +37,7 @@ const (
 	// It must carry the guest password fallback on every login path (gm2211/orchard#7, #8).
 	// grove's release workflow reads this constant to build the Orchard assets it attaches to every
 	// release (orchardAssetName), so bumping the pin here is the whole change.
-	OrchardForkCommit = "102db4597d15c196e7a709ae1ffc3a3688b65c32"
+	OrchardForkCommit = "bd232c59313b93ce101a064a92cde41888434dba"
 )
 
 // nomadZipSHA256 is the SHA-256 of nomad_<NomadVersion>_<os>_<arch>.zip, keyed "os/arch".

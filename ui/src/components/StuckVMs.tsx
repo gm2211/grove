@@ -11,13 +11,16 @@ const label: Record<FleetProblem["kind"], string> = {
   failed: "failed",
   "not-joined": "never joined Nomad",
   "worker-offline": "worker offline",
+  "job-check-failed": "runs no job",
 };
 
 /** What the section's heading calls the problems: VMs, workers, or both. */
 function heading(problems: FleetProblem[]): string {
-  const workers = problems.filter((p) => p.kind === "worker-offline").length;
+  const offline = problems.filter((p) => p.kind === "worker-offline").length;
+  const workers = problems.filter((p) => p.kind === "worker-offline" || p.kind === "job-check-failed").length;
   const vms = problems.length - workers;
   if (workers === 0) return vms === 1 ? "A VM can't take jobs" : `${vms} VMs can't take jobs`;
+  if (vms === 0 && offline < workers) return workers === 1 ? "A worker can't take jobs" : `${workers} workers can't take jobs`;
   if (vms === 0) return workers === 1 ? "A worker has been offline for a day" : `${workers} workers have been offline for a day`;
   return `${problems.length} parts of the fleet can't take jobs`;
 }
@@ -29,7 +32,8 @@ function unlockable(p: FleetProblem): boolean {
 
 /**
  * The VMs that can't take jobs, and why: a locked keychain, a boot loop, a failure, or a VM that
- * runs but never registered a Nomad node, plus any worker Mac offline for a day that nobody snoozed.
+ * runs but never registered a Nomad node, plus any worker Mac offline for a day that nobody snoozed,
+ * or on which the control plane's test job keeps failing.
  * Each one is a pool short of capacity, and the reason is otherwise only in `grove status` on the
  * control plane. Renders nothing when every VM and worker is fine.
  *

@@ -16,8 +16,8 @@ func TestComputeOffers(t *testing.T) {
 	one := 1
 	zero := 0
 	spec := &Spec{Pools: []Pool{
-		{Network: NetworkShared, Name: "macos", Image: "img", PerWorker: 1, Memory: 8192},
-		{Network: NetworkShared, Name: "metal", OS: OSMacOS, Image: "img", Memory: 98304, MinPerWorker: &zero, MaxPerWorker: &one, GPU: &PoolGPU{Backend: compute.BackendMetal}},
+		{Name: "macos", Image: "img", PerWorker: 1, Memory: 8192},
+		{Name: "metal", OS: OSMacOS, Image: "img", Memory: 98304, MinPerWorker: &zero, MaxPerWorker: &one, GPU: &PoolGPU{Backend: compute.BackendMetal}},
 	}}
 	workers := []orchard.Worker{
 		{Name: "studio", Labels: map[string]string{}},
@@ -39,7 +39,7 @@ func TestComputeOffers(t *testing.T) {
 }
 
 func TestGPUPoolSelectorAndOS(t *testing.T) {
-	p := Pool{Network: NetworkShared, Name: "metal", OS: OSMacOS, WorkerSelector: map[string]string{"site": "home"}, GPU: &PoolGPU{Backend: compute.BackendMetal}}
+	p := Pool{Name: "metal", OS: OSMacOS, WorkerSelector: map[string]string{"site": "home"}, GPU: &PoolGPU{Backend: compute.BackendMetal}}
 	sel := p.Selector()
 	if sel["gpu"] != "metal" || sel["site"] != "home" || len(p.WorkerSelector) != 1 {
 		t.Fatalf("selector %v (pool's own %v)", sel, p.WorkerSelector)
@@ -56,7 +56,7 @@ func TestGPUPoolSelectorAndOS(t *testing.T) {
 
 func TestValidateGPUPool(t *testing.T) {
 	base := func(mod func(*Pool)) error {
-		p := Pool{Network: NetworkShared, Name: "metal", OS: OSMacOS, Image: "img", PerWorker: 1, GPU: &PoolGPU{Backend: compute.BackendMetal}}
+		p := Pool{Name: "metal", OS: OSMacOS, Image: "img", PerWorker: 1, GPU: &PoolGPU{Backend: compute.BackendMetal}}
 		mod(&p)
 		return (&Spec{Pools: []Pool{p}}).Validate()
 	}
@@ -81,7 +81,7 @@ func TestValidateGPUPool(t *testing.T) {
 }
 
 func TestGPUNodePool(t *testing.T) {
-	cuda := Pool{Network: NetworkShared, Name: "cuda", GPU: &PoolGPU{Backend: compute.BackendCUDA}, Environments: &PoolEnvironments{Allow: []string{"docker.io/pytorch/"}}}
+	cuda := Pool{Name: "cuda", GPU: &PoolGPU{Backend: compute.BackendCUDA}, Environments: &PoolEnvironments{Allow: []string{"docker.io/pytorch/"}}}
 	if err := (&Spec{Pools: []Pool{cuda}}).Validate(); err != nil {
 		t.Fatalf("valid node pool: %v", err)
 	}

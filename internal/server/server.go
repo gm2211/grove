@@ -74,6 +74,11 @@ type Options struct {
 	// NomadProbe runs the test job a worker asks for (WorkerRequestHeader `probe=`). Nil answers
 	// every such request as refused.
 	NomadProbe NomadProber
+	// Rollout says which grove a machine may update to by itself (internal/rollout). Nil: any.
+	Rollout GroveRollout
+	// JobChecks lists the workers on which the control plane's scheduled test job keeps failing
+	// (nomadprobe.Watch.Problems). Nil when nothing checks.
+	JobChecks func() []fleet.Problem
 	// SSHProbe tries `tailscale ssh` to a worker when it asks (WorkerRequestHeader `ssh=`) and
 	// keeps the latest verdict for GET /fleet. Nil answers every such request as unavailable.
 	SSHProbe SSHProber
@@ -113,11 +118,12 @@ type Options struct {
 
 // Server implements http.Handler for grove's HTTP API + embedded UI.
 type Server struct {
-	orchard  orchard.Client
-	nomad    nomad.Client
-	dispatch dispatch.Service
-	opts     Options
-	log      *slog.Logger
+	orchard   orchard.Client
+	nomad     nomad.Client
+	dispatch  dispatch.Service
+	artifacts artifacts.Client
+	opts      Options
+	log       *slog.Logger
 	// startedAt is when this server was built; GET /fleet reports it (FleetResponse.ServingSince)
 	// so a client can tell "no worker has reported since a restart" from "too old to report".
 	startedAt time.Time
@@ -166,9 +172,10 @@ func (s *Server) FleetReconcile() *FleetReconcileStatus {
 	return s.fleetReconcile
 }
 
-// New keeps the legacy constructor shape for callers. The HTTP server has no
-// artifact reader, including when the caller supplies a store for retention.
-func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, _ artifacts.Client, opts Options) *Server {
+// New builds a Server wired to the given Orchard/Nomad clients, dispatch service and artifact
+// store client. ac may be nil — GET /jobs/{id}/artifacts/{path} then returns 404, and
+// dispatch.Job.Artifacts is simply never populated (see dispatch.Options.Artifacts).
+func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, ac artifacts.Client, opts Options) *Server {
 	log := opts.Logger
 	if log == nil {
 		log = slog.Default()
@@ -188,6 +195,7 @@ func New(oc orchard.Client, nc nomad.Client, ds dispatch.Service, _ artifacts.Cl
 		orchard:          oc,
 		nomad:            nc,
 		dispatch:         ds,
+		artifacts:        ac,
 		opts:             opts,
 		log:              log,
 		fleetReconcile:   &FleetReconcileStatus{},
@@ -247,8 +255,8 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("DELETE /jobs/{id}", s.handleCancelJob)
 	api.HandleFunc("POST /jobs/{id}/cancel", s.handleCancelJob)
 	api.HandleFunc("PUT /jobs/{id}/credentials", s.handleUpdateJobCredentials)
-	api.HandleFunc("GET /jobs/{id}/logs", denyJobOutput)
-	api.HandleFunc("GET /jobs/{id}/artifacts/{path...}", denyJobOutput)
+	api.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogs)
+	api.HandleFunc("GET /jobs/{id}/artifacts/{path...}", s.handleGetArtifact)
 	api.HandleFunc("GET /healthz", s.handleHealthz)
 	api.HandleFunc("GET /compute", s.handleCompute)
 	api.HandleFunc("POST /join/requests", s.handleCreateJoinRequest)

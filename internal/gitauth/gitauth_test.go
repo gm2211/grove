@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/gm2211/grove/internal/grant"
@@ -148,12 +147,6 @@ func TestDisableWipesTheTokenFromDisk(t *testing.T) {
 }
 
 func TestTTLLapseDisarmsAndWipes(t *testing.T) {
-	// Persisting the store can take longer than the test TTL under CI load.
-	// Only the explicit sleep below should advance the credential's clock.
-	synctest.Test(t, testTTLLapseDisarmsAndWipes)
-}
-
-func testTTLLapseDisarmsAndWipes(t *testing.T) {
 	store, path := newTestStore(t)
 	if _, err := store.Enable(EnableOptions{Token: "ghp_secret", Repos: []string{"gm2211/grove"}, TTL: 30 * time.Millisecond}); err != nil {
 		t.Fatalf("Enable: %v", err)
@@ -173,7 +166,7 @@ func testTTLLapseDisarmsAndWipes(t *testing.T) {
 		t.Fatalf("read store: %v", err)
 	}
 	if strings.Contains(string(data), "ghp_secret") {
-		t.Fatal("a lapsed TTL left the token on disk")
+		t.Fatalf("a lapsed TTL left the token on disk: %s", data)
 	}
 }
 

@@ -4,13 +4,22 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
-- **Orchard is current with upstream again.** grove's Orchard fork (gm2211/orchard) now carries
-  the 38 openai/orchard commits it was missing, among them Tart Guest Agent port-forwarding and
-  startup scripts, WireGuard tunnels, `compute:write` for a worker's watch stream, and dependency
-  security updates. The merge also closes a hole that would otherwise have opened: a worker's own
-  credential could have paused another worker. The fork now merges upstream every day by itself
-  and opens an issue when a merge needs a person; grove still moves to a new fork commit only in a
-  grove release.
+- **A release doesn't have to wait for GitHub's CI.** `scripts/release.sh` checks `main` on one Mac and
+  pushes the next version tag. GitHub still builds and signs the release.
+
+- **grove has its own check, `scripts/check.sh`.** It runs the formatting, UI, build, vet and test
+  checks on one Mac, so a merge doesn't wait for GitHub's runners. A release now writes its Homebrew
+  formula to the branch `formula-update` instead of pushing it to `main`.
+
+- **Updates go to one Mac first and to the control plane last.** A new grove goes to the next Mac
+  only after the control plane's test job has run on the one before. A version that stops a Mac from
+  running jobs stays on that Mac. `grove worker update <name>` still updates one worker at once;
+  updating the whole fleet now follows the order.
+
+- **The control plane checks that each Mac really runs jobs.** It runs its test job on every worker
+  soon after the worker updates grove and every 6 hours, and lists a worker where the job has not
+  run for 30 minutes as a `job-check-failed` problem. Until now an update that broke a worker's VMs
+  showed only as jobs that never started.
 
 - **App builds in a VM that shares the Mac's Xcode no longer fail at random.** Once a guest had
   opened enough files, the share gave Xcode's own headers new file IDs, sometimes in the middle of

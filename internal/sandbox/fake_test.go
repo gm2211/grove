@@ -23,12 +23,9 @@ type fakeVM struct {
 	commands []string
 	pushed   map[string]string // file name -> content from `docker cp -`
 
-	created           bool
-	removed           bool
-	readinessFailure  bool
-	readinessFailures int
-	draining          bool
-	spent             bool
+	created  bool
+	removed  bool
+	draining bool
 	// status is what inspect reports; runningInspects counts down the "running" answers before
 	// the container exits with exitCode (negative: never exits on its own).
 	status          string
@@ -94,20 +91,11 @@ func (o *fakeOrchard) ListVMs(context.Context) ([]orchard.VM, error) {
 	defer o.mu.Unlock()
 	return slices.Clone(o.vms), nil
 }
-func (o *fakeOrchard) GetVM(_ context.Context, name string) (*orchard.VM, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	for _, vm := range o.vms {
-		if vm.Name == name {
-			return &vm, nil
-		}
-	}
-	return nil, errors.New("VM not found")
-}
+func (o *fakeOrchard) GetVM(context.Context, string) (*orchard.VM, error) { return nil, nil }
 func (o *fakeOrchard) CreateVM(context.Context, orchard.VMSpec) (*orchard.VM, error) {
 	return nil, nil
 }
-func (o *fakeOrchard) DeleteVM(_ context.Context, name, expectedUID string) error {
+func (o *fakeOrchard) DeleteVM(_ context.Context, name string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.deleteErr > 0 {
@@ -170,22 +158,10 @@ func (f *fakeVM) exec(ctx context.Context, cmd string, opts orchard.ExecOptions)
 	}
 
 	switch {
-	case strings.Contains(cmd, "grove-readiness-v1"):
-		if f.readinessFailure || f.readinessFailures > 0 {
-			if f.readinessFailures > 0 {
-				f.readinessFailures--
-			}
-			return done("", 1), nil
-		}
-		return done(fakeLinuxReady, 0), nil
-	case strings.HasPrefix(cmd, "if [ -e /run/grove-draining ]; then exit 75; fi; ") && strings.Contains(cmd, "docker create "):
+	case strings.HasPrefix(cmd, "if [ -e /run/grove-draining ]; then exit 75; fi; docker create "):
 		if f.draining {
 			return done("", 75), nil
 		}
-		if f.spent {
-			return done("", macUsedExit), nil
-		}
-		f.spent = true
 		f.created = true
 		return done("cid\n", 0), nil
 

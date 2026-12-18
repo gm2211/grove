@@ -235,6 +235,12 @@ func runTailscaleUpdates(ctx context.Context, idle func(context.Context) bool, s
 	}
 }
 
+// Seams: a test must not depend on the root helper of the Mac it runs on.
+var (
+	rootHelperUpdatesTailscale = install.RootHelperUpdatesTailscale
+	rootHelperLacksTailscale   = install.RootHelperLacksTailscale
+)
+
 // tailscaleBlocked says why grove can't update this machine's Tailscale, or "".
 func tailscaleBlocked(goos string, info install.TailscaleInfo, opts install.Options) string {
 	if goos == "linux" {
@@ -247,9 +253,9 @@ func tailscaleBlocked(goos string, info install.TailscaleInfo, opts install.Opti
 		return why
 	}
 	switch {
-	case install.RootHelperUpdatesTailscale(opts):
+	case rootHelperUpdatesTailscale(opts):
 		return ""
-	case install.RootHelperLacksTailscale(opts):
+	case rootHelperLacksTailscale(opts):
 		return "this Mac's root helper predates Tailscale updates; " + doctorFixHint() + " installs the current one (one admin password, once)"
 	default:
 		return "updating Tailscale needs this Mac's root helper, which " + currentAccount() + " has none of; " + doctorFixHint() + " installs it (one admin password, once)"

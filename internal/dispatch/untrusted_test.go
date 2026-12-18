@@ -10,10 +10,10 @@ import (
 	"github.com/gm2211/grove/internal/grant"
 )
 
-// A cloud node must remain ineligible even if a stale registration survives an upgrade.
+// cloudPools is a shared Linux pool and a cloud node pool, as grove serve configures them.
 func cloudPools() []PoolConfig {
 	return []PoolConfig{
-		{Name: "linux", Isolated: true},
+		{Name: "linux"},
 		{Name: "cloud", NodePool: "cloud", NoBroker: true, Untrusted: true},
 	}
 }
@@ -30,7 +30,8 @@ func newCloudService(t *testing.T, opts Options) *service {
 	return svc.(*service)
 }
 
-// Cloud jobs are rejected before credential resolution, even for an operator.
+// A cloud node pool runs a job only when the job names it, and grove hands that job nothing: no
+// credentials, no named secrets, no private-repo token.
 func TestUntrustedPool_GetsNothing(t *testing.T) {
 	ctx := context.Background()
 	auth := &fakeRepoAuth{repo: "https://github.com/gm2211/grove", token: "ghp_secret"}
@@ -49,16 +50,21 @@ func TestUntrustedPool_GetsNothing(t *testing.T) {
 		t.Fatalf("a refused job was dispatched: %d", len(nc.dispatchCalls))
 	}
 
-	for _, kind := range []Kind{KindBuild, KindAgent, KindShell} {
-		if _, _, err := svc.Submit(ctx, JobRequest{
-			Kind: kind, Pool: "cloud", Repo: "https://github.com/gm2211/grove", Ref: "main", Script: "make test",
-			Caller: grant.Caller{ID: "operator", Operator: true},
-		}); err == nil {
-			t.Fatalf("cloud node admitted %s", kind)
-		}
+	job, _, err := svc.Submit(ctx, JobRequest{
+		Kind: KindBuild, Pool: "cloud", Repo: "https://github.com/gm2211/grove", Ref: "main", Script: "make test",
+		Caller: grant.Caller{ID: "operator", Operator: true},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(nc.dispatchCalls) != 0 {
-		t.Fatal("sent job payload to a cloud node")
+	if !job.Untrusted {
+		t.Fatal("the job record doesn't say it ran on a cloud node")
+	}
+	if tok := dispatchedToken(t, nc); tok != "" {
+		t.Fatalf("a cloud pool's job got a clone token line %q", tok)
+	}
+	if p := string(nc.dispatchCalls[0].payload); strings.Contains(p, "ghp_secret") {
+		t.Fatalf("the armed token reached a cloud node: %q", p)
 	}
 	for _, c := range auth.calls {
 		t.Errorf("asked for a token for %s on a cloud pool", c)

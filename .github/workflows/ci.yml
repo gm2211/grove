@@ -47,13 +47,11 @@ jobs:
           echo "GROVE_PF_TEST=1" >> "$GITHUB_ENV"
           GROVE_PF_TEST=1 go test -v -count=1 -run '^TestHostFirewallLoader_RealPF$' ./internal/install
 
-      - name: Verify isolated Linux containers in distinct network namespaces
-        if: runner.os == 'Linux'
-        run: GROVE_OFFLINE_DOCKER_TEST=1 go test -v -count=1 -run '^TestDockerOfflineRuntime$' ./internal/sandbox
       - run: go test ./...
 
-  # spec/: the 20 properties of spec/README.md, model-checked (Quint + TLC), proved (Lean) and
-  # queried (CodeQL), and pinned to the Go code. Every tool is pinned by version and checksum.
+  # spec/: the properties of spec/README.md, model-checked (Quint + TLC), proved (Lean) and
+  # queried (CodeQL), and pinned to the Go code. Every tool is pinned by version and checksum. It
+  # hands the Go test results to the formal job below.
   spec:
     runs-on: ubuntu-latest
     steps:
@@ -72,7 +70,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Quint, TLC, Lean, CodeQL and Specify
+      - name: Install Quint, TLC, Lean and CodeQL
         run: |
           npm install --global @informalsystems/quint@0.33.1
           curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
@@ -86,12 +84,35 @@ jobs:
           echo "64518dc413c8e7b5733fee2489e830a899bb1e3f28c8873b5869d5cc90164c5c  $RUNNER_TEMP/codeql.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/codeql.tar.gz" -C "$RUNNER_TEMP"
           echo "CODEQL=$RUNNER_TEMP/codeql/codeql" >> "$GITHUB_ENV"
-          git init -q "$RUNNER_TEMP/specify" && git -C "$RUNNER_TEMP/specify" fetch -q --depth 1 https://github.com/gm2211/specify d5e1894cf5b8772011bf961a0cfb6ba538279a54
-          git -C "$RUNNER_TEMP/specify" checkout -q FETCH_HEAD
-          (cd "$RUNNER_TEMP/specify" && npm ci --silent && npm run -s build)
-          echo "SPECIFY=$RUNNER_TEMP/specify/specify" >> "$GITHUB_ENV"
 
       - run: spec/check.sh
+
+      # The Go test results the requirements' `Verify: test` lines name, for the gate.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: test-reports
+          path: reports/junit.xml
+
+  # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
+  # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock
+  # against the pull request's base. Pinned to the commit that is Specify 0.13.11; keep both refs
+  # and formal/specify's version equal.
+  formal:
+    needs: spec
+    uses: gm2211/specify/.github/workflows/formal.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    with:
+      specify-ref: 5405778a866cfce4fd5c63237da64e01e9d06313
+      test-reports-artifact: test-reports
+
+  # One pull request comment with the requirement preview and the gate's table. It runs no code
+  # from the pull request, and only this job may write to it.
+  formal-comment:
+    needs: formal
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write
+    uses: gm2211/specify/.github/workflows/gate-comment.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
 
   ui:
     runs-on: ubuntu-latest

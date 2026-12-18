@@ -270,7 +270,7 @@ func runSetup(cmd *cobra.Command, _ []string) error {
 		return setupVerifyNomad(cmd.Context(), r, cmd.OutOrStdout(), target.User, target.GroveBin)
 	}
 	opts := install.Options{
-		Role: install.RoleWorker, Softnet: true, Controller: result.ControllerURL, ServerURL: result.ServerURL,
+		Role: install.RoleWorker, Controller: result.ControllerURL, ServerURL: result.ServerURL,
 		Token: result.BootstrapToken, BrokerToken: result.BrokerToken, RegistryUser: setupRegistryUser,
 		RegistryToken: os.Getenv("GROVE_REGISTRY_TOKEN"),
 	}

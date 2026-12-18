@@ -105,15 +105,6 @@ func TestNoNodeDialingCalls(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		// A nested Git worktree has a different revision and build. Never
-		// audit another checkout's files as part of the current one.
-		if d.IsDir() && path != filepath.Clean("../..") {
-			if git, err := os.Lstat(filepath.Join(path, ".git")); err == nil && git.Mode().IsRegular() {
-				return filepath.SkipDir
-			} else if err != nil && !os.IsNotExist(err) {
-				return err
-			}
-		}
 		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == "ui") {
 			return filepath.SkipDir
 		}

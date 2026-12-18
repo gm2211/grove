@@ -27,6 +27,9 @@ const (
 	// ProblemWorkerOffline: a worker Mac has sent no heartbeat for WorkerOfflineAfter and nobody
 	// snoozed it, so its pools have been short of it that long without anyone saying so.
 	ProblemWorkerOffline = "worker-offline"
+	// ProblemJobCheckFailed: the control plane's own test job has not run on a worker Mac for
+	// half an hour or more (nomadprobe.Watch), whatever its VMs look like from outside.
+	ProblemJobCheckFailed = "job-check-failed"
 )
 
 // WorkerOfflineAfter is how long a worker may be offline, not snoozed, before it is a problem:
@@ -39,7 +42,7 @@ const WorkerOfflineAfter = 24 * time.Hour
 const NotJoinedAfter = 5 * time.Minute
 
 // Problem is one VM that can't take jobs, or one worker that has been gone too long
-// (ProblemWorkerOffline, VM empty), and why, for an operator to see at a glance.
+// (ProblemWorkerOffline, VM empty) or runs no job (ProblemJobCheckFailed, VM empty), and why, for an operator to see at a glance.
 type Problem struct {
 	Kind   string `json:"kind"`
 	VM     string `json:"vm"`

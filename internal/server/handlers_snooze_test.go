@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/snooze"
@@ -296,5 +297,32 @@ func TestFleet_LongOfflineUnsnoozedWorkerIsAProblem(t *testing.T) {
 	}
 	if len(offline) != 1 || !strings.HasPrefix(offline[0], "mac1: offline for 8d 9h and not snoozed") {
 		t.Fatalf("worker-offline problems = %q, want only mac1's", offline)
+	}
+}
+
+// A failing job check is a problem on /fleet, unless the worker is snoozed or its trouble is listed
+// already.
+func TestFleet_ListsFailingJobChecksOncePerWorker(t *testing.T) {
+	check := func(worker string) fleet.Problem {
+		return fleet.Problem{Kind: fleet.ProblemJobCheckFailed, Worker: worker, Detail: "no job ran"}
+	}
+	oc := &fakeOrchard{workers: []orchard.Worker{{Name: "mac1"}, {Name: "mac2", Offline: true, LastSeen: time.Now().Add(-201 * time.Hour)}}}
+	srv := newTestServer(oc, nil, nil, Options{Token: "operator", JobChecks: func() []fleet.Problem {
+		return []fleet.Problem{check("mac1"), check("mac2")}
+	}})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/fleet", nil)
+	req.Header.Set("Authorization", "Bearer operator")
+	rec := httptest.NewRecorder()
+	srv.handler.ServeHTTP(rec, req)
+	var resp FleetResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range resp.Problems {
+		got = append(got, p.Worker+" "+p.Kind)
+	}
+	if strings.Join(got, ", ") != "mac2 worker-offline, mac1 job-check-failed" {
+		t.Fatalf("problems = %q", got)
 	}
 }

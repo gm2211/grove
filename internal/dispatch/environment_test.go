@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gm2211/grove/internal/nomad"
 )
 
 const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -111,7 +113,7 @@ func envService(t *testing.T, nc *fakeNomad, pools ...PoolConfig) *service {
 			{Name: "plain"},
 		}
 	}
-	return newTestServiceWithOpts(t, nc, Options{allowLegacyShared: true,
+	return newTestServiceWithOpts(t, nc, Options{
 		Pools: pools, FallbackNoNodesAfter: time.Nanosecond, FallbackAfter: time.Hour,
 	}).(*service)
 }
@@ -120,11 +122,11 @@ func buildReq(pool string, env *Environment) JobRequest {
 	return JobRequest{Kind: KindBuild, Pool: pool, Repo: "https://github.com/gm2211/x", Script: "make", Environment: env}
 }
 
-func TestLegacyEnvironment_EnvironmentSetsTaskImage(t *testing.T) {
+func TestSubmit_EnvironmentSetsTaskImage(t *testing.T) {
 	nc := fakeWithReadyPools()
 	svc := envService(t, nc)
 	image := "ghcr.io/acme/builder@" + digest
-	job, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: image}))
+	job, _, err := svc.Submit(context.Background(), buildReq("linux", &Environment{Image: image}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +138,7 @@ func TestLegacyEnvironment_EnvironmentSetsTaskImage(t *testing.T) {
 	}
 }
 
-func TestLegacyEnvironment_RejectsEnvironmentThePoolCannotHonour(t *testing.T) {
+func TestSubmit_RejectsEnvironmentThePoolCannotHonour(t *testing.T) {
 	svc := envService(t, &fakeNomad{})
 	good := "ghcr.io/acme/builder@" + digest
 	cases := []struct {
@@ -167,12 +169,12 @@ func TestLegacyEnvironment_RejectsEnvironmentThePoolCannotHonour(t *testing.T) {
 	}
 }
 
-func TestLegacyEnvironment_CallerMetaImageIsNeverForwarded(t *testing.T) {
+func TestSubmit_CallerMetaImageIsNeverForwarded(t *testing.T) {
 	nc := fakeWithReadyPools()
 	svc := envService(t, nc)
 	req := buildReq("linux", nil)
 	req.Meta = map[string]string{"image": "evil.example/x:latest", "task_image": "evil.example/y:latest"}
-	if _, _, err := svc.seedLegacyEnvironment(context.Background(), req); err != nil {
+	if _, _, err := svc.Submit(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	meta := nc.dispatchCalls[0].meta
@@ -187,7 +189,7 @@ func TestLegacyEnvironment_CallerMetaImageIsNeverForwarded(t *testing.T) {
 	}
 }
 
-func TestLegacyEnvironment_BuildAlwaysGetsTaskImage(t *testing.T) {
+func TestSubmit_BuildAlwaysGetsTaskImage(t *testing.T) {
 	for _, pools := range [][]PoolConfig{
 		nil,
 		{{Name: "linux"}},
@@ -196,7 +198,7 @@ func TestLegacyEnvironment_BuildAlwaysGetsTaskImage(t *testing.T) {
 	} {
 		nc := fakeWithReadyPools()
 		svc := envService(t, nc, pools...)
-		if _, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", nil)); err != nil {
+		if _, _, err := svc.Submit(context.Background(), buildReq("linux", nil)); err != nil {
 			t.Fatal(err)
 		}
 		if nc.dispatchCalls[0].meta["task_image"] == "" {
@@ -206,7 +208,7 @@ func TestLegacyEnvironment_BuildAlwaysGetsTaskImage(t *testing.T) {
 	// The other kinds' templates don't take one.
 	nc := fakeWithReadyPools()
 	svc := envService(t, nc)
-	if _, _, err := svc.seedLegacyEnvironment(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"}); err != nil {
+	if _, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := nc.dispatchCalls[0].meta["task_image"]; ok {
@@ -216,22 +218,27 @@ func TestLegacyEnvironment_BuildAlwaysGetsTaskImage(t *testing.T) {
 
 func TestFallback_EnvironmentNeverFallsBack(t *testing.T) {
 	nc := fakeWithReadyPools()
-	svc := toolchainService(t, nc)
-	job, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest, Toolchain: goodToolchain()}))
+	svc := envService(t, nc)
+	job, _, err := svc.Submit(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, _ := svc.store.get(job.ID)
-	if target, _ := svc.fallbackTarget(rec, noLinuxNodes(), time.Now().Add(time.Hour)); target != "" {
-		t.Fatalf("legacy shared build fell back to %s", target)
+	nc.evaluationsByJob = map[string][]nomad.Evaluation{"grove-build-linux/dispatch-1": noLinuxNodes()}
+	got, err := svc.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, pool := range []string{"linux", "macos"} {
-		if err := svc.redispatch(context.Background(), rec, pool); err == nil {
-			t.Fatal("legacy shared build redispatched")
-		}
+	if got.Fallback != nil || len(nc.dispatchCalls) != 1 {
+		t.Fatalf("a job with an environment moved to another pool: %+v", got.Fallback)
 	}
-	if len(nc.dispatchCalls) != 1 {
-		t.Fatal("refused retry reached Nomad")
+
+	// The same job without an environment does fall back, so the test above isolates the cause.
+	nc2 := fakeWithReadyPools()
+	svc2 := envService(t, nc2)
+	job2, _, _ := svc2.Submit(context.Background(), buildReq("linux", nil))
+	nc2.evaluationsByJob = map[string][]nomad.Evaluation{"grove-build-linux/dispatch-1": noLinuxNodes()}
+	if got2, _ := svc2.Get(context.Background(), job2.ID); got2.Fallback == nil {
+		t.Fatal("control job did not fall back")
 	}
 }
 
@@ -256,21 +263,38 @@ func TestUnplaceableReason_EnvironmentIsPinned(t *testing.T) {
 
 func TestRedispatch_KeepsTaskImage(t *testing.T) {
 	nc := fakeWithReadyPools()
-	svc := toolchainService(t, nc)
-	job, _, err := svc.seedLegacyEnvironment(context.Background(), buildReq("linux", &Environment{Image: "ghcr.io/acme/builder@" + digest, Toolchain: goodToolchain()}))
+	svc := envService(t, nc)
+	image := "ghcr.io/acme/builder@" + digest
+	job, _, err := svc.Submit(context.Background(), buildReq("linux", &Environment{Image: image}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, _ := svc.store.get(job.ID)
-	if target, _ := svc.fallbackTarget(rec, noLinuxNodes(), time.Now().Add(time.Hour)); target != "" {
-		t.Fatalf("legacy shared build fell back to %s", target)
+	nc.dispatchResult = &nomad.DispatchResult{DispatchedJobID: "grove-build-linux/dispatch-2", EvalID: "e2"}
+	rec, ok := svc.store.get(job.ID)
+	if !ok {
+		t.Fatal("no record")
 	}
-	for _, pool := range []string{"linux", "macos"} {
-		if err := svc.redispatch(context.Background(), rec, pool); err == nil {
-			t.Fatal("legacy shared build redispatched")
-		}
+	if err := svc.redispatch(context.Background(), rec, "linux"); err != nil {
+		t.Fatal(err)
 	}
-	if len(nc.dispatchCalls) != 1 {
-		t.Fatal("refused retry reached Nomad")
+	if got := nc.dispatchCalls[1].meta["task_image"]; got != image {
+		t.Errorf("redispatched task_image = %q, want %q", got, image)
+	}
+
+	// A build dispatched before task_image existed is given its pool's runner image, but a job that
+	// asked for an environment and lost it is not guessed at.
+	legacy := nc.dispatchCalls[0]
+	delete(legacy.meta, "task_image")
+	nc.dispatched["grove-build-linux/dispatch-2"] = legacy
+	if err := svc.redispatch(context.Background(), rec, "linux"); err == nil {
+		t.Error("redispatch of an environment job without task_image must fail closed")
+	}
+	rec.Request.Environment = nil
+	nc.dispatchResult = &nomad.DispatchResult{DispatchedJobID: "grove-build-linux/dispatch-3", EvalID: "e3"}
+	if err := svc.redispatch(context.Background(), rec, "linux"); err != nil {
+		t.Fatal(err)
+	}
+	if got := nc.dispatchCalls[len(nc.dispatchCalls)-1].meta["task_image"]; got != "ghcr.io/acme/runner:1" {
+		t.Errorf("legacy redispatch task_image = %q", got)
 	}
 }

@@ -1,17 +1,18 @@
 # spec/ — what grove promises, and the checks that hold it to them
 
-Grove checks progress (L) and safety (S) using models and tests of the Go code.
-The CI `spec` job runs `spec/check.sh` and requires both the intended properties
-and the counterexamples. See [offline isolation](#offline-isolation) for the
-scope and limits of the build proofs.
+Twenty-seven properties of grove, twelve about progress (liveness, L) and fifteen about what may happen
+(safety: mostly who can do what, S), each written down in English, stated in the tool that fits it, and checked against
+the Go code. `spec/check.sh` runs all of it and fails if any result changes, in either direction:
+a property that should hold fails, or a "before" model stops finding the bug it was written for.
+CI runs it on every push (the `spec` job).
 
 | Tool | Used for | Where |
 |---|---|---|
 | **Quint**, checked by **TLC** (exhaustive) | control loops that race: snooze, dispatch, attempts, fleet, enrolment, a job's whole lifecycle | `quint/*.qnt` |
-| **Lean 4** | authorization, artifact paths, broker authority, admission, VM reuse and guest rules | `lean/Grove/*.lean` |
+| **Lean 4** | pure decisions over every possible input: route auth, artifact paths, the broker's swap | `lean/Grove/*.lean` |
 | **CodeQL** taint tracking | where secrets can flow in the Go code | `codeql/*.ql` |
-| **Specify** (`gm2211/specify`) | link behaviors to Quint invariants and Lean theorems and check theorem dependencies | `grove.spec/` |
-| **Go tests** | compare decisions and replay scenarios against real packages | `../internal/conformance`, `../internal/*/spec_*test.go`, `../internal/fleet/convergence_test.go` |
+| **Specify** (`gm2211/specify`) | one gate over the properties as OpenSpec requirements: each linked model check, theorem and Go test, forbidden imports between components (AEL), and a lock that makes a weakened link visible | `../openspec/specs/`, `../.ael/`, `../formal/` |
+| **Go tests** | pin each model to the real packages, so code and model can't drift apart | `../internal/conformance`, `../internal/server/spec_conformance_test.go`, `../internal/fleet/convergence_test.go` |
 
 The threat model is the security review's: a tailnet device grove doesn't control (**T**), a
 malicious or compromised job (**J**), a compromised worker Mac (**W**), a leaked credential
@@ -55,37 +56,6 @@ malicious or compromised job (**J**), a compromised worker Mac (**W**), a leaked
 | S24 | One job, one watched copy: Nomad never holds two copies of a job that could run; every copy that could run is the one grove's record follows, on a record still open (or on a refused submit's record, while grove hunts the copy down); a job that ended stays ended (Cancel never turns a success into "canceled", a stale reconcile never turns a canceled job back into a running one); Nomad starts a job at most 3 times. | none: grove's own callers racing on one record, and Nomad errors | Quint `lifecycle.qnt` + Go `internal/conformance/lifecycle_test.go` (`TestS24_…`, each a TLC counterexample replayed against the real dispatch service) + 6 mutants | **Failed before this change**, four ways. Nothing serialized the callers that read a job's record and write it back (the 30 s sweep, every API Get and List, a worker's broker sync, Evict, Cancel), so: two of them handling one lost allocation dispatched two reruns, both live, one unwatched (`oneLiveCopy`, `atMostMaxRuns`; reproduced against the real code); a reconcile that read the record before a Cancel wrote it back as running (`endIsFinal`); a reconcile still holding the pre-rerun record marked the job lost while its rerun ran (`noUnwatchedCopy`). Cancel of a finished job overwrote its outcome. And a Dispatch that errored after Nomad committed it (or committed later) was a refusal with nothing recorded, so the copy ran unwatched (`lifecycleBeforeAmbiguous`). Two submits under one idempotency key could also both dispatch. Holds now, assuming A7. |
 | S25 | A worker's test job is the control plane's own fixed one-line job, pinned to one Nomad node it chose from Orchard's VM on the requesting worker (by the bound broker credential's name): no payload, meta, env, image or node name from the request; it is never a dispatched job (no record, no redispatch) and is always purged; a worker gets at most one run at a time and one per 10 minutes (30 s after a failed one), and an answered request id never runs again. | W (a worker or a job VM using the request to run its own code, to reach another worker's VM, or to load the cluster) | Go tests: `nomad/jobs/probe_test.go` (the rendered job: one node constraint, no payload/meta/env, the macOS task as `_grovejob`), `internal/nomadprobe/prober_test.go` (purge always, only that worker's running shared-pool VMs, dedupe, rate limit, one in flight, text capped), `internal/server/handlers_broker_probe_test.go` (only a bound worker credential gets an answer; malformed headers ask for nothing) | Holds. |
 
-### Offline isolation
-
-Assume any dependency can run arbitrary code with the job's privileges. These
-claims describe separate decisions. A controller that skips a check can violate
-the intended policy even when that check is correct.
-
-| ID | What Lean proves | Evidence and limits |
-|---|---|---|
-| [S26](lean/Grove/Offline.lean) | For every candidate list, a candidate passes both modeled checks exactly when authorized and its projected VM equals the required configuration. | `validateBuildPolicy` and `IsolatedVM` agree with Lean on 768 request cases and 13,824 VM configurations. Repository parsing is an input. The proof preserves the entire ordered block list and version. |
-| [S27](lean/Grove/SingleUse.lean) | At most one start per immutable UID over every finite interleaving of the modeled claims, starts, retries, crashes and retirement. Losing the guest marker admits a counterexample. | Assumes atomic persistent claims and that the checked UID is the one acted upon. Go tests race independent shell processes, restart controllers and reject observed replacements. S30 separately models the required atomic UID-conditional operation; a name-only read followed by an action cannot establish that assumption. |
-| [S28](lean/Grove/Delegation.lean) | After successful replacement from the offline dispatcher, no later job broker lookup can change provider state or return values, for any provider and sequence of requests and refreshes. | A failed initial refresh can leave an old entry usable. A modeled issuer shows how a fresh value survives masking the original. `TestSpec_OfflineBrokerUpgrade` checks the real publication, refresh and lookup decisions. In-flight requests, prior grants, clone credentials and anonymous connections are outside this claim. |
-| [S29](lean/Grove/Firewall.lean) | For accepted normalized rules, the Linux chain denies new forwarded IPv4 traffic. The macOS anchor denies off-VM traffic and job-user TCP and UDP, including loopback. | Go and Lean compare 15,624 listings per OS. Assumes packets reach the modeled filter and rules remain effective. Linux IPv6 isolation depends on the network namespace and other runtime controls. |
-| [S30](lean/Grove/UIDAction.lean) | Every accepted exec/delete affects exactly the requested nonempty UID, over arbitrary replacements and operation histories. A stale read followed by a name-only action has a counterexample. | `TestSpec_UIDAction` compares UID admission decisions with Lean. The model assumes the authority compares and binds the operation atomically; a client-side UID check does not prove Orchard implements it. |
-| [S31](lean/Grove/JobOutput.lean) | Logs, artifacts and diagnostics expose no bytes, including historical records and nonempty attempted writes. Arbitrary payload substitutions leave observations identical for equal public request counts. | `TestSpec_JobOutput` compares the policy and serving boundary with Lean. No debug bypass is modeled. Integration must cover every sink; timing, status, resource use and other external channels are outside this claim. |
-
-The 45,840 differential cases are synthetic inputs. Lean quantifies over the
-modeled domains beyond that sample. Neither result proves hypervisor safety,
-live packet delivery or coverage of all output sinks. S31 proves the modeled
-output boundary; integration tests supply separate evidence for the real boundaries.
-Use the [offline acceptance procedure](../docs/OFFLINE.md) before enabling a fleet.
-
-To build these proofs and run the focused checks from the repository root, use
-the pinned Lean toolchain and Go.
-
-```sh
-(cd spec/lean && lake build)
-GROVE_SPEC_BIN="$PWD/spec/lean/.lake/build/bin/grove-spec" go test -count=1 -v \
-  -run 'TestSpec_Offline|TestSpec_UIDAction|TestSpec_JobOutput|TestClaimAtomicAndPersistent|TestSlotsClaimSurvivesReleaseAndRestart' \
-  ./internal/dispatch ./internal/fleet ./internal/sandbox ./internal/server
-```
-
 ### How the models are tied to the code
 
 A model proves things about itself. Three kinds of check make the build break when the Go code
@@ -100,16 +70,16 @@ stops doing what the model says:
   chain is: every writer holds the worker's lock, so requests serialize (`TestS1_WritersHoldTheWorkersLock`,
   under `-race`); each request does what the model's step does (the replay); and the model has
   the properties (TLC).
-- **Differential tests (S5-S7, S9, S26, S29-S31).** The Lean decisions run as a binary and are compared with the
-  Go functions on route pairs, paths, job and VM configurations, and guest rule listings.
+- **Differential tests (S5-S7, S9).** The Lean decisions run as a binary and are compared with the
+  Go functions on every route pair and on hostile paths.
 - **Scenario tests (L4, L6, S3, L2).** The counterexamples TLC found, replayed against the real
   packages, plus a 500-fleet property test for convergence.
 
 `spec/mutants.py` then puts each old bug back into a scratch copy, one at a time, and requires a
 conformance test to fail on it. A mutant that survives, or whose code is gone, fails the build.
-Its six offline regressions cover skipped admission in Submit, shared placement,
-host mounts, reuse of a spent UID, stale broker entries and missing off-VM filtering.
-The other cases exercise snooze, lifecycle, enrollment and roll call.
+It holds 12: the 6 S24 bugs above (`TestS24_…`), and Engage marking a lapsed snooze's pause external, Wake and the Expirer clearing
+before resuming, resume going through while snoozed, pause skipping the operator reason, and Wake
+without the lock.
 
 The replay found one bug the model checks couldn't, because the Go code and the model disagreed:
 snoozing a Mac again after its snooze lapsed but before the Expirer cleared it recorded the pause
@@ -175,14 +145,32 @@ snooze, lapsed or not, as grove's own pause.
 ## Running it
 
 ```
-spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CODEQL for S10; SPECIFY for grove.spec
+spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CODEQL for S10
+lake env formal/specify gate --base origin/main --no-cache     # Specify's gate; needs ael too
 ```
 
-`grove.spec/` is the [Specify](https://github.com/gm2211/specify) view of selected properties
-with 36 formal links, including 25 Lean theorems. `specify formal check
---spec spec/grove.spec` runs them (Quint invariants by seeded simulation, Lean theorems with their
-axioms checked). Specify's formal check runs invariants only, so the temporal properties (L1-L5,
-L7's replacement half, L9, L10), L6 and S10 stay unlinked there and are checked by the rows above.
+The Lake project (`../lakefile.toml`, `../lean-toolchain`) sits at the repository root with its
+sources here in `lean/`, which is where Specify and its CI workflow look for it.
+
+`../openspec/specs/` holds the properties as [OpenSpec](https://github.com/Fission-AI/OpenSpec)
+requirements, one file per area, each with its property ID. Under a requirement, `Formal:` lines
+name its Quint properties (checked by TLC, temporal ones included, each with the "before" model
+that must fail where one exists) and Lean theorems, `Verify: test` lines name the Go tests that tie
+it to the code, and `Implementation:` lines name the production files.
+[Specify](https://github.com/gm2211/specify)'s gate reruns those links, reads the test results
+`spec/check.sh` wrote to `reports/junit.xml`, runs AEL on `../.ael/` (grove's components and the
+imports that must never appear, with one injected forbidden import that has to be caught) and
+compares everything with `../formal/specify.lock`: removing a link, flipping an expectation or
+editing a linked property needs an OpenSpec change that names the requirement. In CI the `spec`
+job runs `spec/check.sh` and uploads the report, and the `formal` job runs the gate through
+Specify's reusable workflow and posts its table on the pull request.
+
+The policy is `incremental` (`../formal/specify.json`). `../formal/specify.baseline.json` records
+what was not covered when the requirements moved here, so it stays visible and can only shrink:
+eight properties with no model that makes them fail (L3, L5, L11, S2, S4, L10 and half of L4 and
+L7), three liveness properties with no Go test (L3, L5, L11), and the production files no
+requirement names yet. S10's CodeQL queries and the mutants stay with the rows above; the gate
+does not run them.
 
 To check one model by hand:
 `quint verify quint/snooze.qnt --main=snoozeAll --backend=tlc --invariant=snoozedMeansPaused`.

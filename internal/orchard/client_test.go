@@ -348,7 +348,6 @@ func (fc *fakeController) handle(w http.ResponseWriter, r *http.Request) {
 		var vm v1.VM
 		_ = json.NewDecoder(r.Body).Decode(&vm)
 		vm.Status = v1.VMStatusRunning
-		vm.UID = "21f38893-226d-4128-b4d7-b0500115aa54"
 		fc.vms[vm.Name] = vm
 		w.WriteHeader(http.StatusOK)
 	case strings.HasPrefix(path, "/v1/vms/") && r.Method == http.MethodGet:
@@ -360,11 +359,7 @@ func (fc *fakeController) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, vm)
 	case strings.HasPrefix(path, "/v1/vms/") && r.Method == http.MethodDelete:
-		name, uid, bound := strings.Cut(strings.TrimPrefix(path, "/v1/vms/"), "/uid/")
-		if !bound || uid == "" || fc.vms[name].UID != uid {
-			w.WriteHeader(http.StatusPreconditionFailed)
-			return
-		}
+		name := strings.TrimPrefix(path, "/v1/vms/")
 		delete(fc.vms, name)
 		w.WriteHeader(http.StatusOK)
 	default:
@@ -482,10 +477,7 @@ func TestClient_EndToEnd(t *testing.T) {
 		t.Fatalf("want 1 vm, got %d", len(vms))
 	}
 
-	if err := c.DeleteVM(ctx, got.Name, "7322b63b-4c98-4f2b-b11f-d536822c8f35"); err == nil {
-		t.Fatal("delete accepted stale UID")
-	}
-	if err := c.DeleteVM(ctx, got.Name, got.UID); err != nil {
+	if err := c.DeleteVM(ctx, "linux-mac1-0"); err != nil {
 		t.Fatalf("DeleteVM: %v", err)
 	}
 
@@ -496,51 +488,5 @@ func TestClient_EndToEnd(t *testing.T) {
 
 	if len(vms) != 0 {
 		t.Fatalf("want 0 vms after delete, got %d", len(vms))
-	}
-}
-
-func TestVMDefensivePolicyRoundTrip(t *testing.T) {
-	spec := VMSpec{Name: "policy", Headless: true, NoClipboard: true, NoAudio: true, Softnet: true, SoftnetBlock: []string{"out @host", "out 0.0.0.0/0"}}
-	wire := vmToV1(spec)
-	encoded, err := json.Marshal(wire)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, field := range []string{`"headless":true`, `"netSoftnetBlock":["out @host","out 0.0.0.0/0"]`} {
-		if !strings.Contains(string(encoded), field) {
-			t.Fatalf("missing policy field %s", field)
-		}
-	}
-	// Audio and clipboard sharing are opt-in in Orchard, so a defensive spec sends neither.
-	for _, field := range []string{`"audio"`, `"clipboard"`} {
-		if strings.Contains(string(encoded), field) {
-			t.Fatalf("defensive spec enables %s", field)
-		}
-	}
-	if enabled := vmToV1(VMSpec{Name: "shared"}); !enabled.Audio || !enabled.Clipboard {
-		t.Fatal("a spec that doesn't refuse audio and clipboard must keep them on")
-	}
-	observed := vmFromV1(*wire)
-	if !observed.Headless || !observed.NoClipboard || !observed.NoAudio {
-		t.Fatal("integration policy lost on read")
-	}
-	wire.NetBridged = "en0"
-	wire.Nested = true
-	wire.NetSoftnetAllow = []string{"out 1.1.1.1"}
-	observed = vmFromV1(*wire)
-	if observed.Bridged != "en0" || !observed.Nested || len(observed.SoftnetAllow) != 1 {
-		t.Fatal("unsafe policy fields lost on read")
-	}
-	wire.NetSoftnetAllow[0] = "changed"
-	if observed.SoftnetAllow[0] != "out 1.1.1.1" {
-		t.Fatal("observed allow list aliases wire data")
-	}
-	unknown := vmFromV1(v1.VM{})
-	if unknown.Headless {
-		t.Fatal("unknown policy read as safe")
-	}
-	// Orchard's VM has audio and clipboard off unless asked for, so their absence is safe.
-	if !unknown.NoAudio || !unknown.NoClipboard {
-		t.Fatal("audio or clipboard read as on when Orchard has them off")
 	}
 }

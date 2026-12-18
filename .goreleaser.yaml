@@ -61,7 +61,9 @@ brews:
     repository:
       owner: gm2211
       name: grove
-      branch: main
+      # Not main: that takes only pull requests that passed argos/validate, and a refused push
+      # would stop the release before it is attested. The branch is merged by pull request.
+      branch: formula-update
       token: "{{ .Env.GITHUB_TOKEN }}"
     directory: Formula
     commit_msg_template: "Formula: update grove to {{ .Tag }} [skip ci]"

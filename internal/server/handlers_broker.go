@@ -27,6 +27,10 @@ type BrokerEntriesResponse struct {
 	// (POST /workers/{name}/update or /fleet/update) and the worker has not answered yet. It names
 	// no version; the worker installs only the latest verified release (handlers_update.go).
 	UpdateGrove bool `json:"updateGrove,omitempty"`
+	// GroveRollout is the one version the worker may update to by itself now, GroveHold when it
+	// must wait its turn, or "" from a control plane that orders no updates. It can only hold an
+	// update back: the worker still installs nothing but the latest verified release.
+	GroveRollout string `json:"groveRollout,omitempty"`
 	// UpdateTailscale asks the worker to update its Mac's Tailscale now: an operator asked for it
 	// (POST /workers/{name}/tailscale/update or /fleet/tailscale/update) and the worker has not
 	// answered yet. It names no version; the worker's root helper picks the latest itself
@@ -115,6 +119,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 		s.brokerPolls.record(p.Name, time.Now())
 		resp := BrokerEntriesResponse{Entries: []broker.Entry{}}
 		resp.UpdateGrove = s.observeGroveReport(r, p.Name)
+		resp.GroveRollout = s.groveRollout(p.Name)
 		s.gpuNodePoll(r, p.Name, &resp)
 		w.Header().Set("Cache-Control", "no-store")
 		s.writeJSON(w, http.StatusOK, resp)
@@ -141,6 +146,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	s.observeBrokerCA(r, p.Name)
 	s.observeVMFirewall(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
+	resp.GroveRollout = s.groveRollout(p.Name)
 	resp.UpdateTailscale = s.observeTailscaleReport(r, p.Name)
 	resp.NotJoined = s.notJoinedFor(p.Name)
 	resp.VMs = s.fleetReconcile.WorkerVMsFor(p.Name)
