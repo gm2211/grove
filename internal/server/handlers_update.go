@@ -287,6 +287,9 @@ type GroveRollout interface {
 }
 
 func (s *Server) groveRollout(machine string) string {
+	if _, ok := s.ownerOrders.get(machine, time.Now()); ok {
+		return GroveHold // the owner sent it to an older release: don't bring it forward meanwhile
+	}
 	if s.opts.Rollout == nil {
 		return ""
 	}

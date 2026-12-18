@@ -9,6 +9,7 @@ import (
 
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/nomadprobe"
+	"github.com/gm2211/grove/internal/ownerkey"
 	"github.com/gm2211/grove/internal/server"
 )
 
@@ -24,6 +25,10 @@ type workerGuard struct {
 	restart func()
 	kept    bool
 	over    bool // nothing to go back to: said once
+	// obey checks an order passed on as the owner's and acts on it. It returns the release it
+	// went to, or "" when it did nothing.
+	obey func(context.Context, ownerkey.Signed) (string, error)
+	said string // the last refusal logged
 }
 
 // heard records the control plane's word on this worker (BrokerEntriesResponse.JobCheck).
@@ -33,11 +38,30 @@ func (s *selfUpdateState) heard(jobCheck string) {
 	s.jobCheck = jobCheck
 }
 
+// ordered records an order passed on as the fleet owner's.
+func (s *selfUpdateState) ordered(order *ownerkey.Signed) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ownerOrder = order
+}
+
 // step acts on the last word heard. It returns whether the process is restarting.
 func (g *workerGuard) step(ctx context.Context) bool {
 	g.st.mu.Lock()
-	word := g.st.jobCheck
+	word, order := g.st.jobCheck, g.st.ownerOrder
 	g.st.mu.Unlock()
+	if order != nil && g.obey != nil && g.idle() {
+		to, err := g.obey(ctx, *order)
+		if to != "" {
+			slog.Warn("broker: went to an older grove on the owner's order", "from", Version, "to", to, "err", err)
+			g.restart()
+			return true
+		}
+		if err != nil && err.Error() != g.said {
+			g.said = err.Error()
+			slog.Warn("broker: not following an order passed on as the owner's", "err", err)
+		}
+	}
 	switch {
 	case word == nomadprobe.VerdictPassed && !g.kept:
 		if err := g.keep(ctx); err != nil {
@@ -80,6 +104,10 @@ func runWorkerGuard(ctx context.Context, st *selfUpdateState, idle func() bool, 
 		goBack: func(ctx context.Context) (string, error) {
 			var log bytes.Buffer
 			return u.goBack(ctx, &log)
+		},
+		obey: func(ctx context.Context, order ownerkey.Signed) (string, error) {
+			var log bytes.Buffer
+			return u.obeyOwner(ctx, order, time.Now(), &log)
 		}}
 	t := time.NewTicker(interval)
 	defer t.Stop()

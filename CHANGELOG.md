@@ -8,6 +8,9 @@ All notable changes to grove are documented here.
   GitHub, the model APIs and the package registries, for operators, in `GET /fleet`. Nothing is
   refused: this is what a list of allowed sites will be made from (docs/STRICT-JOBS.md).
 
+- **Sending workers back further takes the owner's fingerprint.** `grove owner go-back` signs an order with
+  a key in the owner's Secure Enclave; each worker checks it against the keys trusted on that worker.
+
 - **Going back can't reopen a closed hole.** Each release names the oldest version a machine may go
   back to from it. A Mac that went back is listed as a `went-back` problem.
 
