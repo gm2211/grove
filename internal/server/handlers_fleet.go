@@ -150,6 +150,7 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			// The one free-text field a worker writes. Its operator needs it to fix the worker;
 			// nobody else should read a worker's words in the control plane's voice.
 			entry.Grove.UpdateError = ""
+			entry.Grove.OtherSites = nil
 		}
 		entry.Tailscale = s.workerTailscales.status(wrk.Name)
 		if entry.Tailscale != nil && !operator {

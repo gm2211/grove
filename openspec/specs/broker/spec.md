@@ -36,3 +36,26 @@ job sent it.
 
 - **WHEN** a placeholder appears outside Authorization and X-Api-Key
 - **THEN** the header leaves unchanged
+
+### Requirement: B1 The sites jobs reach are recorded for operators only
+
+A worker's broker SHALL record the names of the sites that jobs reached beyond the base list, and
+SHALL refuse none of them for it. Only an operator SHALL see them, as plain host names, never a
+path, a job or a count, and the list SHALL be bounded.
+
+- Formal: none (a bounded set of names and one scope check, with no state worth a model; pinned by the broker's and the server's tests)
+- Verify: test TestProxyRecordsOtherSites
+- Verify: test TestSites_NamesOnlyAndBounded
+- Verify: test TestFleet_OtherSitesAreForOperators
+- Implementation: internal/broker/sites.go
+- Implementation: internal/broker/proxy.go
+- Implementation: internal/cli/broker.go
+- Implementation: internal/server/handlers_fleet.go
+- Implementation: internal/server/handlers_update.go
+- Test-source: internal/broker/sites_test.go
+- Test-source: internal/server/handlers_update_test.go
+
+#### Scenario: A reader asks for the fleet
+
+- **WHEN** a credential with only the read scope lists the fleet
+- **THEN** no site a job reached is in the answer

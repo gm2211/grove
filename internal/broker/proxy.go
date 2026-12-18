@@ -57,6 +57,8 @@ type Proxy struct {
 	// NomadRelay is set when the broker's port also relays job VMs' Nomad RPC (NomadRelay.Split);
 	// GET /nomad-relay then answers NomadRelayMarker, which a VM's enrolment looks for.
 	NomadRelay bool
+	// Sites, when set, records the sites jobs reach beyond the base list (sites.go).
+	Sites *Sites
 	// Upstream sends intercepted and plain-HTTP requests; nil means a transport dialing through
 	// Dialer with the system's roots. Tests replace it.
 	Upstream          http.RoundTripper
@@ -208,6 +210,7 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, src netip.Addr) 
 		return
 	}
 	defer upstream.Close()
+	p.noteSite(host)
 	client, err := hijack(w)
 	if err != nil {
 		return
@@ -410,6 +413,12 @@ func (p *Proxy) injectHandler(host string, src netip.Addr) http.Handler {
 	})
 }
 
+func (p *Proxy) noteSite(host string) {
+	if p.Sites.note(host) {
+		p.Log.Info("broker: a job reached a site that is not on the base list (nothing is refused)", "site", host)
+	}
+}
+
 // forwardPlain relays a plain-HTTP proxy request to a public address. Nothing is injected, so a
 // placeholder sent this way stays a placeholder, and the inject hosts are refused outright.
 func (p *Proxy) forwardPlain(w http.ResponseWriter, r *http.Request) {
@@ -421,6 +430,7 @@ func (p *Proxy) forwardPlain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "broker: use https for "+r.URL.Hostname(), http.StatusForbidden)
 		return
 	}
+	p.noteSite(normalizeHost(r.URL.Hostname()))
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			u := *r.URL

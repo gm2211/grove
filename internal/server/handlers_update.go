@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gm2211/grove/internal/broker"
 	"github.com/gm2211/grove/internal/fleet"
 )
 
@@ -52,6 +53,9 @@ const (
 	// GroveRefusedHeader names the version the worker went back from, so a rollout of it stops
 	// even when the control plane has restarted since.
 	GroveRefusedHeader = "Grove-Refused"
+	// GroveSitesHeader lists the sites beyond the base list that jobs reached through the worker's
+	// broker (broker.Sites), comma-separated.
+	GroveSitesHeader = "Grove-Other-Sites"
 )
 
 // Update modes: how a grove keeps itself current.
@@ -95,6 +99,9 @@ type GroveReport struct {
 	// Refused is the version this machine went back from because no job ran on it, until
 	// it runs a newer one; else "".
 	Refused string `json:"refused,omitempty"`
+	// OtherSites are the sites beyond the base list that jobs reached from this worker since its
+	// broker started. For an operator's eyes: a site's name can say what a job works on.
+	OtherSites []string `json:"otherSites,omitempty"`
 }
 
 // SetHeaders writes r into h as the report headers.
@@ -112,6 +119,9 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	set(GroveVMFirewallHeader, r.VMFirewall)
 	set(GroveKeychainHeader, r.Keychain)
 	set(GroveRefusedHeader, r.Refused)
+	if len(r.OtherSites) > 0 {
+		h.Set(GroveSitesHeader, strings.Join(r.OtherSites, ","))
+	}
 	if !r.CheckedAt.IsZero() {
 		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
 	}
@@ -128,6 +138,7 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 		Account:     cleanReportField(h.Get(GroveAccountHeader)),
 		Refused:     cleanReportField(h.Get(GroveRefusedHeader)),
 	}
+	r.OtherSites = broker.ParseSites(h.Get(GroveSitesHeader))
 	if v := h.Get(GroveVMFirewallHeader); v == fleet.VMFirewallLoaded || v == fleet.VMFirewallMissing {
 		r.VMFirewall = v
 	}
