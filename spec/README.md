@@ -11,7 +11,7 @@ CI runs it on every push (the `spec` job).
 | **Quint**, checked by **TLC** (exhaustive) | control loops that race: snooze, dispatch, attempts, fleet, enrolment, a job's whole lifecycle | `quint/*.qnt` |
 | **Lean 4** | pure decisions over every possible input: route auth, artifact paths, the broker's swap | `lean/Grove/*.lean` |
 | **CodeQL** taint tracking | where secrets can flow in the Go code | `codeql/*.ql` |
-| **Specify** (`gm2211/specify`) | the same 22 properties as behaviors with stable IDs, linked to the Quint invariants and Lean theorems Specify can run | `grove.spec/` |
+| **Specify** (`gm2211/specify`) | one gate over the properties as OpenSpec requirements: each linked model check, theorem and Go test, forbidden imports between components (AEL), and a lock that makes a weakened link visible | `../openspec/specs/`, `../.ael/`, `../formal/` |
 | **Go tests** | pin each model to the real packages, so code and model can't drift apart | `../internal/conformance`, `../internal/server/spec_conformance_test.go`, `../internal/fleet/convergence_test.go` |
 
 The threat model is the security review's: a tailnet device grove doesn't control (**T**), a
@@ -145,14 +145,32 @@ snooze, lapsed or not, as grove's own pause.
 ## Running it
 
 ```
-spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CODEQL for S10; SPECIFY for grove.spec
+spec/check.sh     # needs quint, TLA2TOOLS_JAR, java, lake (Lean 4.35.0), go; CODEQL for S10
+lake env formal/specify gate --base origin/main --no-cache     # Specify's gate; needs ael too
 ```
 
-`grove.spec/` is the [Specify](https://github.com/gm2211/specify) view of the same properties: one
-behavior per property, its ID in `details` and `tags`, and 18 formal links. `specify formal check
---spec spec/grove.spec` runs them (Quint invariants by seeded simulation, Lean theorems with their
-axioms checked). Specify's formal check runs invariants only, so the temporal properties (L1-L5,
-L7's replacement half, L9, L10), L6 and S10 stay unlinked there and are checked by the rows above.
+The Lake project (`../lakefile.toml`, `../lean-toolchain`) sits at the repository root with its
+sources here in `lean/`, which is where Specify and its CI workflow look for it.
+
+`../openspec/specs/` holds the properties as [OpenSpec](https://github.com/Fission-AI/OpenSpec)
+requirements, one file per area, each with its property ID. Under a requirement, `Formal:` lines
+name its Quint properties (checked by TLC, temporal ones included, each with the "before" model
+that must fail where one exists) and Lean theorems, `Verify: test` lines name the Go tests that tie
+it to the code, and `Implementation:` lines name the production files.
+[Specify](https://github.com/gm2211/specify)'s gate reruns those links, reads the test results
+`spec/check.sh` wrote to `reports/junit.xml`, runs AEL on `../.ael/` (grove's components and the
+imports that must never appear, with one injected forbidden import that has to be caught) and
+compares everything with `../formal/specify.lock`: removing a link, flipping an expectation or
+editing a linked property needs an OpenSpec change that names the requirement. In CI the `spec`
+job runs `spec/check.sh` and uploads the report, and the `formal` job runs the gate through
+Specify's reusable workflow and posts its table on the pull request.
+
+The policy is `incremental` (`../formal/specify.json`). `../formal/specify.baseline.json` records
+what was not covered when the requirements moved here, so it stays visible and can only shrink:
+eight properties with no model that makes them fail (L3, L5, L11, S2, S4, L10 and half of L4 and
+L7), three liveness properties with no Go test (L3, L5, L11), and the production files no
+requirement names yet. S10's CodeQL queries and the mutants stay with the rows above; the gate
+does not run them.
 
 To check one model by hand:
 `quint verify quint/snooze.qnt --main=snoozeAll --backend=tlc --invariant=snoozedMeansPaused`.

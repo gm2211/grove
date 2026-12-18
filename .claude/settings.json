@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./formal/specify gate --hook stop --changed --skip-verify"
+          }
+        ]
+      }
+    ]
+  }
+}

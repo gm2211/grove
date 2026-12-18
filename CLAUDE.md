@@ -51,7 +51,11 @@ images/                         Packer templates
 nomad/jobs/                     parameterized Nomad job HCL
 scripts/install.sh              curl | sh → brew tap + grove install
 docs/                            INSTALL.md, OPERATIONS.md
-spec/                            27 properties: Quint models, Lean proofs, CodeQL queries, Specify spec (spec/grove.spec); spec/check.sh (see spec/README.md)
+spec/                            27 properties: Quint models, Lean proofs, CodeQL queries; spec/check.sh (see spec/README.md)
+openspec/specs/                  the properties as OpenSpec requirements, linked to their models, theorems, Go tests and files
+.ael/                            components and forbidden imports (AEL), with a negative control
+formal/                          Specify: pinned launcher, policy, drift lock, baseline (see the last section)
+lakefile.toml, lean-toolchain    the Lake project of spec/lean, at the root where Specify's gate and CI workflow expect it
 ```
 
 **Contract packages** (`config`, `orchard`, `nomad`, `dispatch`, `fleet` *types*) define the Go
@@ -762,7 +766,8 @@ go test ./...
 make build        # binary to bin/grove, version via -ldflags
 make test         # go vet + go test
 make ui           # cd ui && npm ci && npm run build (only needed once ui/ has content)
-spec/check.sh     # every model check, proof and query; needs quint, TLA2TOOLS_JAR, java, lake, go (CODEQL optional)
+spec/check.sh     # every model check, proof and query; needs quint, TLA2TOOLS_JAR, java, lake, go (CODEQL optional); writes reports/junit.xml
+lake env formal/specify gate --base origin/main --no-cache   # Specify's gate over openspec/specs, .ael and that report (needs ael)
 ```
 
 A change to snooze, dispatch reconcile, attempts, fleet TTL/health, Enrol/RollCall, route scopes,
@@ -791,6 +796,10 @@ Homebrew tap, no separate `gm2211/homebrew-tap` repo or PAT.
 
 `main` takes only pull requests that passed `argos/validate`: Argos runs `scripts/check.sh` on its own
 Mac for each one. Run it before pushing. GitHub's CI is extra, not what a merge waits for.
+
+`scripts/release.sh` releases `main`'s tip without waiting for GitHub's CI: it runs `scripts/check.sh` on
+that commit and pushes the next patch tag, which starts release.yml. The build and its signature stay on
+GitHub; never build or sign a release anywhere else, since no machine would install it.
 
 ## If asked to install grove on this machine
 
@@ -821,3 +830,71 @@ Full walkthrough, flags, and failure modes (Local Network permission popup, File
 reboots, Mac App Store Tailscale, the 2-macOS-VM cap): **[docs/INSTALL.md](docs/INSTALL.md)**.
 Day-2 operations (recycling, image rollouts, pausing a Mac, logs, upgrading):
 **[docs/OPERATIONS.md](docs/OPERATIONS.md)**.
+
+
+<!-- specify:begin:formal-workflow -->
+## Formal properties (Specify)
+
+Use `./formal/specify capabilities` and `./formal/specify guide` for current commands and examples.
+Run `./formal/specify discover` to inventory existing evidence and `./formal/specify status` to choose one gap.
+For “assess this repo using specify”, complete adoption unless the user requests a read-only
+review. The `assess` command itself stays read-only. Verify the latest official release archive
+against SHA256SUMS, compare capabilities and use that release to preview `upgrade --dry-run`,
+review and apply `upgrade`, or run `init` for a new project. Preserve customizations. Adopt
+applicable features including CI, hooks and PR previews. Check the installed version and run
+`doctor`, the full gate below and report any exclusions with reasons.
+
+Review architecture separately with `./formal/specify assess`. Model boundaries in `.ael/`, bind
+production sources, declare forbidden dependencies and add a negative control in `.ael/control.json`.
+Check AEL in CI. For unsupported languages record a reviewed waiver with a reason.
+
+When asked to use, install or upgrade Specify, run `./formal/specify assess` and pursue one important
+gap in specification coverage or verification within scope. Check undocumented invariants and
+paths that bypass verified functions. Compare available authorized read-only logs, metrics, traces
+and incidents against current specs. Run `./formal/specify assess --observations events.jsonl` on
+sanitized caller events. With no spec, omit requirement IDs and propose candidates. For linked
+events add `--rules rules.json` with reviewed rules. Report intended, inferred, observed and
+verified behavior separately, including sample size, freshness, blind spots and what improved.
+Cite the caller, observation filename and applicable requirement ID. Label hypotheses explicitly.
+If telemetry is missing, propose a query or measurement.
+
+Run `./formal/specify investigate --deep` to examine a suspected bug. Confirm intent, reproduce the
+counterexample through a production caller and keep a passing control. Preview
+`./formal/specify capture --input finding.json` before writing a proposal. Review changed paths with
+`./formal/specify drift`.
+
+After committing, run `./formal/specify pr-spec --base origin/main --format markdown` with the fetched
+PR target. Include the marked preview in the PR description even without CI. After pushes, pass
+`--body current.md` with the latest description and use the output to update it. Preserve other
+text and review the result before publishing.
+
+For an offline HTML walkthrough, run `./formal/specify investigate --walkthrough --deep`.
+Trace one user action through requirements, callers and counterexamples. Cite sources, distinguish
+declared checks from results and flag evidence gaps.
+
+Use `./formal/specify guide --workflow design` to review contrasting examples, decisions and open questions.
+Save Markdown drafts with `./formal/specify design --area <area> --change <name> --save`. Propose them
+for review before accepting an agreed revision with its decision source.
+
+Run `./formal/specify start "task description"` before editing. Reconcile each affected behavior with
+`./formal/specify review --base origin/main` using the fetched target. Generate a draft with `--template`
+and complete formal/review.json with specific reasons and passing test selectors. Investigate new
+symbols even in linked files. Treat unresolved rows as open work. Never edit intent to clear review.
+
+Review inferred properties with the owner. Update OpenSpec requirements before changing behavior.
+Use `./formal/specify impact --base origin/main` with the project's target branch to find affected
+requirements. Link production callers with `Implementation:`, native harnesses with `Test-source:`,
+imported contracts with `Dependency:` and tests with `Verify: test`. Attach checked `Evidence:`
+for `conform`, `refine` or `mutate`. Include a matching OpenSpec delta in the same diff when
+changing intent, selectors, bounds or bindings. A `Formal: none` waiver still needs a named
+passing test. Never introduce a verification exemption to silence a finding.
+For positive Quint properties include a negative case with `expect=fails`.
+Distinguish observed results from hypothetical counterexamples. Run native tests to refresh reports.
+Regenerate configured receipts with `./formal/specify receipt` after fresh runs.
+
+Before pushing or finishing, run `./formal/specify gate --base <ref> --no-cache` locally with the
+target branch or commit. Quick hooks skip test reports. Do not assume CI will run.
+Review link changes before refreshing the lock.
+Report proof scope, model checks, implementation tests and remaining gaps separately.
+Use `./formal/specify doctor` to check installation drift.
+<!-- specify:end:formal-workflow -->
