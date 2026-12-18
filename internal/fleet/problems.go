@@ -35,6 +35,30 @@ const (
 	ProblemWentBack = "went-back"
 )
 
+// A worker Mac's login keychain, as its wrapper last saw it in the worker daemon's session and its
+// broker reported it (server.GroveReport.Keychain). macOS VMs boot only while it is unlocked.
+const (
+	KeychainUnlocked     = "unlocked"
+	KeychainLocked       = "locked"
+	KeychainUnlockFailed = "unlock-failed" // the last password typed into the panel did not unlock it
+)
+
+// KeychainProblem is the needs-unlock problem of a worker whose broker reports its login keychain
+// locked (state, one of the Keychain words), with no VM named: the Map then offers Unlock keychain
+// before, not only after, a macOS VM fails on it. ok is false for an unlocked or unknown state.
+func KeychainProblem(worker, state string) (Problem, bool) {
+	p := Problem{Kind: ProblemNeedsUnlock, Worker: worker}
+	switch state {
+	case KeychainLocked:
+		p.Detail = "the login keychain of the worker user on " + worker + " is locked, so its macOS VMs can't boot; unlock it here, or log that user in"
+	case KeychainUnlockFailed:
+		p.Detail = "the password last typed in did not unlock the login keychain of the worker user on " + worker + "; try again, or log that user in"
+	default:
+		return Problem{}, false
+	}
+	return p, true
+}
+
 // WorkerOfflineAfter is how long a worker may be offline, not snoozed, before it is a problem:
 // long enough to ride out a night asleep or a reboot, short enough that a Mac left unplugged is
 // noticed the next day.

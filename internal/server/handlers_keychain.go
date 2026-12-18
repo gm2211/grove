@@ -100,6 +100,10 @@ type KeychainUnlockStatus struct {
 	Worker    string     `json:"worker"`
 	Pending   bool       `json:"pending"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Keychain is the worker's login keychain as its broker last reported it ("unlocked",
+	// "locked", "unlock-failed"; "" when it never said), and KeychainAt when.
+	Keychain   string     `json:"keychain,omitempty"`
+	KeychainAt *time.Time `json:"keychainAt,omitempty"`
 }
 
 func (s *Server) handleQueueKeychainUnlock(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +151,9 @@ func (s *Server) handleKeychainUnlockStatus(w http.ResponseWriter, r *http.Reque
 	st := KeychainUnlockStatus{Worker: name}
 	if exp, ok := s.keychainUnlocks.pending(name); ok {
 		st.Pending, st.ExpiresAt = true, &exp
+	}
+	if rep, at := s.WorkerGroveReport(name); rep.Keychain != "" {
+		st.Keychain, st.KeychainAt = rep.Keychain, &at
 	}
 	s.writeJSON(w, http.StatusOK, st)
 }

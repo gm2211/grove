@@ -19,7 +19,8 @@ const label: Record<FleetProblem["kind"], string> = {
 function heading(problems: FleetProblem[]): string {
   const offline = problems.filter((p) => p.kind === "worker-offline").length;
   const undone = problems.filter((p) => p.kind === "went-back").length;
-  const workers = offline + undone + problems.filter((p) => p.kind === "job-check-failed").length;
+  // Every problem that names no VM is a worker's: offline, undone, no job, or its keychain locked.
+  const workers = problems.filter((p) => !p.vm).length;
   const vms = problems.length - workers;
   if (workers === 0) return vms === 1 ? "A VM can't take jobs" : `${vms} VMs can't take jobs`;
   if (undone === problems.length) return undone === 1 ? "A worker undid its grove update" : `${undone} workers undid their grove update`;

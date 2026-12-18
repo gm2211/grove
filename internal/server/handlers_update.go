@@ -45,6 +45,10 @@ const (
 	// GroveVMFirewallHeader carries a worker Mac's VM firewall state (fleet.VMFirewallLoaded or
 	// fleet.VMFirewallMissing); a grove older than this header sends none.
 	GroveVMFirewallHeader = "Grove-Vm-Firewall"
+	// GroveKeychainHeader carries whether the worker user's login keychain is unlocked in the
+	// worker daemon's session (fleet.KeychainUnlocked, KeychainLocked or KeychainUnlockFailed),
+	// as the worker wrapper last saw it; a grove older than this header sends none.
+	GroveKeychainHeader = "Grove-Keychain"
 	// GroveRefusedHeader names the version the worker went back from, so a rollout of it stops
 	// even when the control plane has restarted since.
 	GroveRefusedHeader = "Grove-Refused"
@@ -85,6 +89,9 @@ type GroveReport struct {
 	// VMFirewall is whether the reporting worker Mac's VM firewall is loaded ("loaded" or
 	// "missing"; "" from a machine that is no worker Mac, or an older grove).
 	VMFirewall string `json:"vmFirewall,omitempty"`
+	// Keychain is whether the reporting worker Mac's login keychain is unlocked for its VMs
+	// ("unlocked", "locked" or "unlock-failed"; "" when it doesn't say).
+	Keychain string `json:"keychain,omitempty"`
 	// Refused is the version this machine went back from because no job ran on it, until
 	// it runs a newer one; else "".
 	Refused string `json:"refused,omitempty"`
@@ -103,6 +110,7 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	set(GroveUpdateErrorHeader, r.UpdateError)
 	set(GroveAccountHeader, r.Account)
 	set(GroveVMFirewallHeader, r.VMFirewall)
+	set(GroveKeychainHeader, r.Keychain)
 	set(GroveRefusedHeader, r.Refused)
 	if !r.CheckedAt.IsZero() {
 		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
@@ -122,6 +130,10 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 	}
 	if v := h.Get(GroveVMFirewallHeader); v == fleet.VMFirewallLoaded || v == fleet.VMFirewallMissing {
 		r.VMFirewall = v
+	}
+	switch v := h.Get(GroveKeychainHeader); v {
+	case fleet.KeychainUnlocked, fleet.KeychainLocked, fleet.KeychainUnlockFailed:
+		r.Keychain = v
 	}
 	if t, err := time.Parse(time.RFC3339, h.Get(GroveUpdateCheckedHeader)); err == nil {
 		r.CheckedAt = t.UTC()

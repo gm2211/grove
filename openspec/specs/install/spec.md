@@ -25,3 +25,26 @@ and nothing installed from it. A platform with no pin SHALL be refused.
 
 - **WHEN** the downloaded Nomad archive's SHA-256 differs from the pin
 - **THEN** the file is deleted and no install, chmod or unzip runs
+
+### Requirement: I2 A worker's login keychain is reported and unlocked, never stored
+
+A worker Mac's wrapper SHALL say whether the worker user's login keychain is unlocked in the worker
+daemon's session (unlocked, locked, or unlock-failed after a wrong password) in a file holding only
+that word, the broker SHALL report only those words, and the control plane SHALL list a locked one as
+a needs-unlock problem of that worker so the Map offers Unlock keychain before a VM fails on it. The
+password typed in SHALL reach the keychain only through memory, the broker's poll and the FIFO, never
+a file, argv or log.
+
+- Formal: none (a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end)
+- Verify: test TestReadKeychainState
+- Verify: test TestWorkerWrapperWritesTheKeychainState
+- Verify: test TestBrokerSyncReportsTheKeychain
+- Implementation: internal/install/loginkeychain.go
+- Implementation: internal/server/handlers_keychain.go
+- Test-source: internal/install/keychainstate_test.go
+- Test-source: internal/server/broker_keychain_state_test.go
+
+#### Scenario: A worker's keychain is locked after a reboot
+
+- **WHEN** a worker's broker reports its login keychain locked
+- **THEN** /fleet lists a needs-unlock problem for that worker with no VM, and it goes once the broker reports it unlocked

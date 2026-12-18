@@ -218,6 +218,20 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	resp.Problems = append(fleet.Problems(vms, nodes, now), fleet.HeldProblems(missing, vms)...)
 	resp.Problems = append(resp.Problems,
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
+	// A worker whose broker says its keychain is locked, unless one of its VMs already says so.
+	unlockListed := map[string]bool{}
+	for _, p := range resp.Problems {
+		if p.Kind == fleet.ProblemNeedsUnlock {
+			unlockListed[p.Worker] = true
+		}
+	}
+	for _, wrk := range workers {
+		if g := s.workerGroves.status(wrk.Name); g != nil && !wrk.Offline && !unlockListed[wrk.Name] {
+			if p, ok := fleet.KeychainProblem(wrk.Name, g.Keychain); ok {
+				resp.Problems = append(resp.Problems, p)
+			}
+		}
+	}
 	for _, wrk := range workers {
 		g := s.workerGroves.status(wrk.Name)
 		if g == nil || g.Refused == "" {

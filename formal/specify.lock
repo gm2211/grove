@@ -390,6 +390,9 @@
     "install/I1 Downloads are pinned and verified": {
       "waived": "a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner"
     },
+    "install/I2 A worker's login keychain is reported and unlocked, never stored": {
+      "waived": "a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -989,6 +992,23 @@
       "bindings": [
         "Implementation internal/install/download.go",
         "Test-source internal/install/download_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I2 A worker's login keychain is reported and unlocked, never stored": {
+      "intent": "90a8eb043f7733c8",
+      "tests": [
+        "TestBrokerSyncReportsTheKeychain",
+        "TestReadKeychainState",
+        "TestWorkerWrapperWritesTheKeychainState",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/loginkeychain.go",
+        "Implementation internal/server/handlers_keychain.go",
+        "Test-source internal/install/keychainstate_test.go",
+        "Test-source internal/server/broker_keychain_state_test.go"
       ],
       "bounds": [],
       "models": []
