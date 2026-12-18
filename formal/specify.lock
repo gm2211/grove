@@ -337,6 +337,9 @@
     "fleet/F2 Updates go one worker at a time": {
       "waived": "an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests"
     },
+    "fleet/F3 A worker goes back to what worked": {
+      "waived": "one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests"
+    },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
@@ -845,6 +848,31 @@
       "bindings": [
         "Implementation internal/rollout/rollout.go",
         "Test-source internal/rollout/rollout_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F3 A worker goes back to what worked": {
+      "intent": "31a4dbf20e5a3122",
+      "tests": [
+        "TestAVersionAWorkerWentBackFromIsOver",
+        "TestGoBack_OneStepToTheRecordedCopy",
+        "TestRollout_EachWorkerHearsItsOwnTurn",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/cli/self_update.go",
+        "Implementation internal/cli/self_update_loop.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/cli/worker_guard.go",
+        "Implementation internal/install/serverguard.go",
+        "Implementation internal/rollout/rollout.go",
+        "Implementation internal/server/handlers_update.go",
+        "Test-source internal/cli/worker_guard_test.go",
+        "Test-source internal/install/serverguard_test.go",
+        "Test-source internal/rollout/rollout_test.go",
+        "Test-source internal/server/handlers_update_test.go"
       ],
       "bounds": [],
       "models": []
