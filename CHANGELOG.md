@@ -14,6 +14,17 @@ All notable changes to grove are documented here.
 - **A Mac that runs no job after an update goes back by itself.** It returns to the last grove it ran
   jobs on, with that version's setup files, and no other Mac gets the version it left.
 
+- **Orchard is current with upstream again.** grove's Orchard fork (gm2211/orchard) now carries
+  the 38 openai/orchard commits it was missing (Tart Guest Agent port-forwarding and startup
+  scripts, WireGuard tunnels, `compute:write` for a worker's watch stream, dependency security
+  updates) and merges upstream every day by itself; grove still moves to a new fork commit only in
+  a release. This release also closes two holes in the fork: a worker's own credential could have
+  paused another worker, and could have reached any worker's VMs through the controller's SSH
+  listener. VMs now start with audio and clipboard sharing off, which Orchard made opt-in.
+
+- **A release doesn't have to wait for GitHub's CI.** `scripts/release.sh` checks `main` on one Mac and
+  pushes the next version tag. GitHub still builds and signs the release.
+
 - **grove has its own check, `scripts/check.sh`.** It runs the formatting, UI, build, vet and test
   checks on one Mac, so a merge doesn't wait for GitHub's runners. A release now writes its Homebrew
   formula to the branch `formula-update` instead of pushing it to `main`.
