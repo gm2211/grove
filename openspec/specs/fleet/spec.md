@@ -158,3 +158,32 @@ SHALL be reported as a problem.
 
 - **WHEN** a machine would go back to a grove older than the oldest safe version its release names
 - **THEN** it stays where it is and the fleet reports it
+
+### Requirement: F5 The owner signs an unusual rollback
+
+A worker SHALL go below the oldest safe version, or back on request, only on an order signed by a
+key its own user trusted on that worker, made with someone present at the key, naming that worker,
+within its life of at most 24 hours, and not followed there before. No control plane SHALL be able
+to make or change one, and the release it names SHALL still carry grove's build provenance. The
+private key is never grove's to hold.
+
+- Formal: none (a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests)
+- Verify: test TestVerify_OnlyTheOwnersOwnWords
+- Verify: test TestVerifySignature_ReadsWhatSSHKeygenWrites
+- Verify: test TestLoadKeys
+- Verify: test TestOwnerOrder_ReachesOnlyTheWorkersItNames
+- Implementation: internal/ownerkey/ownerkey.go
+- Implementation: internal/cli/owner.go
+- Implementation: internal/cli/worker_guard.go
+- Implementation: internal/cli/self_update_loop.go
+- Implementation: internal/server/handlers_owner_order.go
+- Implementation: internal/server/handlers_broker.go
+- Implementation: internal/apiclient/apiclient.go
+- Test-source: internal/ownerkey/ownerkey_test.go
+- Test-source: internal/cli/owner_test.go
+- Test-source: internal/server/handlers_owner_order_test.go
+
+#### Scenario: An order signed by a key the worker never trusted
+
+- **WHEN** a worker gets a go-back order signed by a key not in its user's trusted keys
+- **THEN** it ignores the order and stays on its version
