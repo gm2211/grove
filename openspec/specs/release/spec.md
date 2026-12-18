@@ -20,3 +20,20 @@ formula's own version, with its SHA-256 beside it.
 
 - **WHEN** GoReleaser commits a new Formula/grove.rb
 - **THEN** each url is a gm2211/grove release archive of that version and is followed by its SHA-256
+
+### Requirement: R2 A release from one Mac pushes only a tag
+
+scripts/release.sh SHALL push nothing but the next release tag at main's tip, and only after
+scripts/check.sh passed on that commit. A dry run and a failed check SHALL push nothing.
+
+- Formal: none (a shell script over git and two other scripts, with no state to model; the tests run it against a throwaway origin)
+- Verify: test TestRelease_PushesOnlyTheTagAndOnlyAfterTheChecksPass
+- Verify: test TestRelease_FailedChecksPushNothing
+- Verify: test TestRelease_DryRunPushesNothing
+- Implementation: scripts/release.sh
+- Test-source: scripts/release_test.go
+
+#### Scenario: The checks fail
+
+- **WHEN** scripts/check.sh exits non-zero on main's tip
+- **THEN** no ref on origin changes
