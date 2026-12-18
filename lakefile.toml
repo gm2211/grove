@@ -1,0 +1,14 @@
+# The Lean proofs of spec/README.md (sources under spec/lean). The Lake project sits at the
+# repository root so `lake env formal/specify gate` and Specify's CI workflow find the built
+# library; `lake build` here is what spec/check.sh runs.
+name = "grove-spec"
+defaultTargets = ["Grove", "grove-spec"]
+
+[[lean_lib]]
+name = "Grove"
+srcDir = "spec/lean"
+
+[[lean_exe]]
+name = "grove-spec"
+root = "Main"
+srcDir = "spec/lean"
