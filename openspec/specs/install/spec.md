@@ -48,3 +48,31 @@ a file, argv or log.
 
 - **WHEN** a worker's broker reports its login keychain locked
 - **THEN** /fleet lists a needs-unlock problem for that worker with no VM, and it goes once the broker reports it unlocked
+
+### Requirement: I3 grove's own files never fill a host's disk
+
+`grove serve` and every worker's broker SHALL keep what grove leaves on a host bounded: each `*.log`
+in grove's log directories past 64 MiB SHALL be cut back in place to its last 8 MiB (launchd never
+rotates them), only the newest two `grove.<version>.bak` binaries a self-update kept SHALL stay, and
+on a worker Mac Tart's cached images and IPSWs that no clone opened in 7 days SHALL be pruned
+through the Grove Tart shim, never a VM. Only regular files this user owns SHALL be touched, never
+through a symlink.
+
+- Formal: none (periodic housekeeping over files with no shared state to model; the tests drive each rule on real files and the fake runner)
+- Verify: test TestCapLogsTrimsOnlyBigOwnedLogsToTheirTail
+- Verify: test TestCapLogsAppendingWriterAcrossATrim
+- Verify: test TestCapLogMarkerNamesWhatWasKept
+- Verify: test TestPruneUpdateBackupsKeepsTheNewestByVersion
+- Verify: test TestDiskGuardPrunesTartCachesOnlyThroughTheShim
+- Implementation: internal/install/diskguard.go
+- Test-source: internal/install/diskguard_test.go
+
+#### Scenario: A daemon's log passes 64 MiB
+
+- **WHEN** a worker's broker.err.log, held open by launchd in append mode, grows past 64 MiB
+- **THEN** it is cut to its last 8 MiB from a line boundary behind a marker line, and the daemon's next line lands at the new end
+
+#### Scenario: Many self-updates
+
+- **WHEN** grove.0.1.9.bak, grove.0.1.10.bak, grove.0.1.99.bak and grove.0.1.100.bak sit beside grove
+- **THEN** only grove.0.1.100.bak and grove.0.1.99.bak stay

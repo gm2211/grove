@@ -749,6 +749,15 @@ pinned mise (`internal/fleet/toolchain.go`, `nomad/jobs/build.nomad.hcl`).
   inside the entry's directory. `_grovetool` stays in the pf fence and the SSH block.
 - `internal/fleet/toolchain_test.go` and `nomad/jobs/toolchain_test.go` assert it.
 
+## Disk space — keep it that way
+
+Nothing grove leaves on a host may grow without bound (docs/OPERATIONS.md "Disk space"). The disk
+guard (`internal/install/diskguard.go`, run by `grove serve` and every broker) caps launchd logs in
+place, keeps the newest two self-update `.bak` binaries and prunes Tart's cache (never a VM) through
+the Grove Tart shim; `dispatch` drops old finished jobs from jobs.json (`history.go`); the artifact
+store keeps 5 GiB free (`artifacts.ErrLowDisk`). A new file grove writes again and again needs a
+bound like these, touching only regular files this user owns, never through a symlink.
+
 ## Local socket (`server.socket`)
 
 `internal/server/localsock.go` lets a client on the control-plane Mac (Argos) reach the API

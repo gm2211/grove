@@ -40,6 +40,66 @@ const staleTmpAge = 24 * time.Hour
 // regular file, symlinks included.
 type FSStore struct {
 	dir string
+	// MinFree is how much free space Put leaves on the store's volume: it refuses an upload, or
+	// stops one part way, that would take the volume below it. Zero means DefaultMinFree.
+	MinFree int64
+}
+
+// DefaultMinFree is the free space the artifact store never takes a volume below. Per-job limits
+// and retention bound what one job leaves; this bounds what many jobs inside one retention window
+// can, so artifacts never fill the control plane's disk.
+const DefaultMinFree = 5 << 30
+
+// ErrLowDisk is returned by Put when the upload would leave less than MinFree on the volume.
+var ErrLowDisk = errors.New("artifacts: not enough free disk space")
+
+// freeSpace reports the bytes available to this user on dir's volume; tests replace it.
+var freeSpace = func(dir string) (int64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	return int64(st.Bavail) * int64(st.Bsize), nil
+}
+
+// freeCheckEvery is how many bytes Put copies between free-space checks.
+const freeCheckEvery = 32 << 20
+
+func (s *FSStore) minFree() int64 {
+	if s.MinFree > 0 {
+		return s.MinFree
+	}
+	return DefaultMinFree
+}
+
+// roomFor fails with ErrLowDisk when writing n more bytes would leave less than minFree.
+func (s *FSStore) roomFor(n int64) error {
+	free, err := freeSpace(s.dir)
+	if err != nil {
+		return nil // can't tell: the write itself still fails on a full disk
+	}
+	if free-n < s.minFree() {
+		return fmt.Errorf("%w: %d MiB free on the store's volume, keeping %d MiB", ErrLowDisk, free>>20, s.minFree()>>20)
+	}
+	return nil
+}
+
+// floorWriter checks the free space every freeCheckEvery bytes.
+type floorWriter struct {
+	w       io.Writer
+	s       *FSStore
+	pending int64
+}
+
+func (f *floorWriter) Write(p []byte) (int, error) {
+	f.pending += int64(len(p))
+	if f.pending >= freeCheckEvery {
+		if err := f.s.roomFor(f.pending); err != nil {
+			return 0, err
+		}
+		f.pending = 0
+	}
+	return f.w.Write(p)
 }
 
 var (
@@ -253,6 +313,9 @@ func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, size int64, 
 	if !validKey(key) {
 		return fmt.Errorf("artifacts: invalid key %q", key)
 	}
+	if err := s.roomFor(max(size, 0)); err != nil {
+		return fmt.Errorf("artifacts: put %s: %w", key, err)
+	}
 	root, err := s.open()
 	if err != nil {
 		return err
@@ -281,7 +344,7 @@ func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, size int64, 
 	if size >= 0 {
 		src = io.LimitReader(r, size)
 	}
-	n, err := io.Copy(f, ctxReader{ctx: ctx, r: src})
+	n, err := io.Copy(&floorWriter{w: f, s: s}, ctxReader{ctx: ctx, r: src})
 	if err != nil {
 		return fmt.Errorf("artifacts: put %s: %w", key, err)
 	}

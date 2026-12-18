@@ -47,6 +47,9 @@
         }
       ]
     },
+    "artifacts/A1 The artifact store keeps free space": {
+      "waived": "one free-space comparison before and during a copy; the tests drive Put with a faked volume"
+    },
     "artifacts/S9 An artifact path stays inside": {
       "links": [
         {
@@ -72,6 +75,9 @@
           "definition": "0d9251aab591c8e0"
         }
       ]
+    },
+    "dispatch/H1 The job history is bounded": {
+      "waived": "an age and count filter over terminal records, taken under each job's lock; S24's model covers the records that stay"
     },
     "dispatch/L11 Shared-pool jobs terminate": {
       "links": [
@@ -396,6 +402,9 @@
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "waived": "a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end"
     },
+    "install/I3 grove's own files never fill a host's disk": {
+      "waived": "periodic housekeeping over files with no shared state to model; the tests drive each rule on real files and the fake runner"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -611,6 +620,20 @@
       "bounds": [],
       "models": []
     },
+    "artifacts/A1 The artifact store keeps free space": {
+      "intent": "b1ac16d033e56117",
+      "tests": [
+        "TestPutRefusesWhatWouldTakeTheVolumeBelowMinFree",
+        "TestPutStopsAnUploadOfUnknownSizeWhenTheDiskFillsUp",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/artifacts/fs.go",
+        "Test-source internal/artifacts/lowdisk_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "artifacts/S9 An artifact path stays inside": {
       "intent": "8c62a69582137305",
       "tests": [
@@ -662,6 +685,22 @@
         "Implementation internal/broker/sync.go",
         "Test-source internal/broker/proxy_test.go",
         "Test-source internal/broker/sync_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "dispatch/H1 The job history is bounded": {
+      "intent": "bf597e7de7bb3960",
+      "tests": [
+        "TestExpireHistoryBoundsTheJobHistory",
+        "TestStorePersistRemovesItsPartialCopyOnFailure",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/history.go",
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/dispatch/store.go",
+        "Test-source internal/dispatch/history_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1035,6 +1074,23 @@
         "Implementation internal/server/handlers_keychain.go",
         "Test-source internal/install/keychainstate_test.go",
         "Test-source internal/server/broker_keychain_state_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I3 grove's own files never fill a host's disk": {
+      "intent": "eec63aac1e707995",
+      "tests": [
+        "TestCapLogMarkerNamesWhatWasKept",
+        "TestCapLogsAppendingWriterAcrossATrim",
+        "TestCapLogsTrimsOnlyBigOwnedLogsToTheirTail",
+        "TestDiskGuardPrunesTartCachesOnlyThroughTheShim",
+        "TestPruneUpdateBackupsKeepsTheNewestByVersion",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/diskguard.go",
+        "Test-source internal/install/diskguard_test.go"
       ],
       "bounds": [],
       "models": []

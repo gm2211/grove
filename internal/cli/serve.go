@@ -358,6 +358,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	}
 	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false, hold)
 	go keepLastGood(ctx, install.ServerGuardDir(filepath.Dir(cfgPath)), lastGoodAfter)
+	// Logs launchd never rotates and the binaries self-update keeps must not fill this disk.
+	go install.ServeDiskGuard(install.ExecRunner{}, install.Options{}).Run(ctx)
 	// Restarting this machine's tailscaled cuts every worker off the control plane for a moment.
 	go runTailscaleUpdates(ctx, idle, tailscaleSelf)
 	// The controller reload pauses scheduling for seconds, so it waits for idle too.
