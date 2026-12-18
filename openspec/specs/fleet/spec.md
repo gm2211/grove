@@ -1,0 +1,160 @@
+# fleet Specification
+
+## Purpose
+
+The reconciler keeps Orchard's VMs matching fleet.yaml, drains a VM before its TTL recycles it and
+rebuilds VMs that fail.
+
+## Requirements
+
+### Requirement: L6 Reconcile converges
+
+From any fleet, one Plan and Apply SHALL converge: the next Plan is empty and stays empty, and every
+VM left runs on an online, unpaused worker its pool's selector matches and that can get the pool's
+image.
+
+- Formal: none (property test over 500 random fleets against the real reconciler)
+- Verify: test TestL6_ReconcilerConvergesWithoutFlapping
+- Implementation: internal/fleet/reconcile.go
+- Test-source: internal/fleet/convergence_test.go
+
+#### Scenario: A random fleet
+
+- **WHEN** Plan and Apply run once on an arbitrary fleet
+- **THEN** the next Plan has no creates and no deletes
+
+### Requirement: L7 A VM is drained before it is recycled
+
+A VM reaching its TTL SHALL be drained before Orchard recycles it, so no job lands on a dying VM,
+and the pool SHALL get a replacement. This holds while DrainNode fails on fewer than four ticks in a
+row.
+
+- Formal: quint spec/quint/fleet.qnt noJobOnRecyclingVM main=fleetTTL
+- Formal: quint spec/quint/fleet.qnt noJobOnRecyclingVM main=fleetTTLDrainDown expect=fails
+- Formal: quint spec/quint/fleet.qnt drainedBeforeRecycle main=fleetTTL
+- Formal: quint spec/quint/fleet.qnt drainedBeforeRecycle main=fleetTTLDrainDown expect=fails
+- Formal: quint spec/quint/fleet.qnt alwaysComesBack temporal main=fleetTTL
+- Verify: test TestRollCall_DrainsAVMAheadOfItsTTL
+- Implementation: internal/fleet/rollcall.go
+- Test-source: internal/fleet/rollcall_test.go
+
+#### Scenario: Drain fails four ticks in a row
+
+- **WHEN** DrainNode fails on four consecutive ticks before the TTL
+- **THEN** the model shows a job on a recycling VM, so three is the tolerated bound
+
+### Requirement: L10 A broken VM is rebuilt
+
+A failed or boot-looping VM, or a not-joined VM its worker asked to rebuild, SHALL be rebuilt, once
+and only while idle.
+
+- Formal: quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal main=fleetTTL
+- Verify: test TestPlan_BootLoopingVM_Rebuilt
+- Verify: test TestPlan_FailedVM_RebuiltAfterRetryWait
+- Verify: test TestPlan_RebuildsANotJoinedVMItsWorkerAskedAboutOnce
+- Implementation: internal/fleet/reconcile.go
+- Implementation: internal/fleet/rejoin.go
+- Test-source: internal/fleet/reconcile_test.go
+- Test-source: internal/fleet/rejoin_test.go
+
+#### Scenario: A boot-looping VM
+
+- **WHEN** a VM keeps restarting
+- **THEN** the next Plan deletes and recreates it
+
+### Requirement: F1 Each worker is proven to run jobs
+
+The control plane SHALL run its own test job on every worker that should have VMs, soon after the
+worker reports a new grove version and every six hours, and SHALL list a worker where it has not run
+for 30 minutes as a problem until it does. Only the worker's own failures SHALL count, and offline,
+paused and snoozed workers SHALL be left alone.
+
+- Formal: none (a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests)
+- Verify: test TestWatch_ChecksAfterAnUpdateAndOnSchedule
+- Verify: test TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns
+- Verify: test TestWatch_OnlyTheWorkersOwnFailuresCount
+- Verify: test TestWatch_LeavesOfflineAndPausedWorkersAlone
+- Verify: test TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes
+- Implementation: internal/nomadprobe/watch.go
+- Test-source: internal/nomadprobe/watch_test.go
+
+#### Scenario: A test the control plane could not run
+
+- **WHEN** the control plane fails to run its test job for a reason that is not the worker's
+- **THEN** the worker is not listed as a problem for it
+
+### Requirement: F2 Updates go one worker at a time
+
+A new grove version SHALL go to one worker first, then to the others one at a time, then to GPU
+nodes and the control plane, each step waiting until the control plane's test job has run on the
+worker before it. The order SHALL only hold an update back: a machine still installs only the latest
+verified release.
+
+- Formal: none (an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests)
+- Verify: test TestOneWorkerThenTheRestThenTheControlPlane
+- Verify: test TestAVersionThatBreaksTheFirstWorkerGoesNoFurther
+- Verify: test TestAWorkerBrokenBeforeProvesNothing
+- Verify: test TestWorkersThatCannotTakeTheirTurn
+- Implementation: internal/rollout/rollout.go
+- Test-source: internal/rollout/rollout_test.go
+
+#### Scenario: A version that breaks the first worker
+
+- **WHEN** the first worker stops running the test job after its update
+- **THEN** no other machine is asked to update
+
+### Requirement: F3 A worker goes back to what worked
+
+A worker on which no job has run for 30 minutes since an update SHALL go back by itself to the last
+grove it ran jobs on, and that version's setup files with it, in one step, only to this machine's own
+copy whose digest still matches, and only while idle. The version it left SHALL be installed on no
+other machine by the rollout, and not again on this one. The control plane SHALL say only whether
+its test job runs there, never which version to run.
+
+- Formal: none (one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests)
+- Verify: test TestGoBack_OneStepToTheRecordedCopy
+- Verify: test TestAVersionAWorkerWentBackFromIsOver
+- Verify: test TestRollout_EachWorkerHearsItsOwnTurn
+- Implementation: internal/install/serverguard.go
+- Implementation: internal/cli/worker_guard.go
+- Implementation: internal/cli/self_update.go
+- Implementation: internal/cli/self_update_loop.go
+- Implementation: internal/cli/serve.go
+- Implementation: internal/cli/broker.go
+- Implementation: internal/server/handlers_update.go
+- Implementation: internal/rollout/rollout.go
+- Test-source: internal/install/serverguard_test.go
+- Test-source: internal/cli/worker_guard_test.go
+- Test-source: internal/rollout/rollout_test.go
+- Test-source: internal/server/handlers_update_test.go
+
+#### Scenario: An update after which no job runs
+
+- **WHEN** 30 minutes pass after an update with no job run on the worker
+- **THEN** the worker reinstalls its recorded earlier copy, and the rollout offers the version it left to no machine
+
+### Requirement: F4 Going back stops at the oldest safe version
+
+No machine SHALL go back by itself to a grove older than the oldest one named by the release it
+leaves, so going back never reopens a hole that a release closed and said so. The bound SHALL be
+compiled into the release; the control plane SHALL have no say in it. A machine held at the bound
+SHALL be reported as a problem.
+
+- Formal: none (one comparison against a constant compiled into the release; pinned by the go-back tests)
+- Verify: test TestGoingBack_StopsAtTheOldestSafeVersion
+- Implementation: internal/install/serverguard.go
+- Implementation: internal/install/serverguard.sh
+- Implementation: internal/cli/worker_guard.go
+- Implementation: internal/cli/preflight.go
+- Implementation: internal/fleet/problems.go
+- Implementation: internal/server/handlers_fleet.go
+- Implementation: internal/server/handlers_update.go
+- Implementation: ui/src/api/types.ts
+- Implementation: ui/src/components/StuckVMs.tsx
+- Test-source: internal/install/serverguard_test.go
+- Test-source: internal/server/handlers_update_test.go
+
+#### Scenario: The previous grove is older than the oldest safe version
+
+- **WHEN** a machine would go back to a grove older than the oldest safe version its release names
+- **THEN** it stays where it is and the fleet reports it

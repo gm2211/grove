@@ -102,8 +102,6 @@ type VMSpec struct {
 
 // ExecOptions controls a remote command.
 type ExecOptions struct {
-	// Session lets a caller reattach to a still-running exec after a disconnect.
-	Session string
 	// Stdin, when set, is copied to the command's standard input; its EOF closes that input, so
 	// a command such as `tar -x` sees the end of the stream and exits.
 	Stdin io.Reader
