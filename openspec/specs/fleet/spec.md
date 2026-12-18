@@ -1,0 +1,104 @@
+# fleet Specification
+
+## Purpose
+
+The reconciler keeps Orchard's VMs matching fleet.yaml, drains a VM before its TTL recycles it and
+rebuilds VMs that fail.
+
+## Requirements
+
+### Requirement: L6 Reconcile converges
+
+From any fleet, one Plan and Apply SHALL converge: the next Plan is empty and stays empty, and every
+VM left runs on an online, unpaused worker its pool's selector matches and that can get the pool's
+image.
+
+- Formal: none (property test over 500 random fleets against the real reconciler)
+- Verify: test TestL6_ReconcilerConvergesWithoutFlapping
+- Implementation: internal/fleet/reconcile.go
+- Test-source: internal/fleet/convergence_test.go
+
+#### Scenario: A random fleet
+
+- **WHEN** Plan and Apply run once on an arbitrary fleet
+- **THEN** the next Plan has no creates and no deletes
+
+### Requirement: L7 A VM is drained before it is recycled
+
+A VM reaching its TTL SHALL be drained before Orchard recycles it, so no job lands on a dying VM,
+and the pool SHALL get a replacement. This holds while DrainNode fails on fewer than four ticks in a
+row.
+
+- Formal: quint spec/quint/fleet.qnt noJobOnRecyclingVM main=fleetTTL
+- Formal: quint spec/quint/fleet.qnt noJobOnRecyclingVM main=fleetTTLDrainDown expect=fails
+- Formal: quint spec/quint/fleet.qnt drainedBeforeRecycle main=fleetTTL
+- Formal: quint spec/quint/fleet.qnt drainedBeforeRecycle main=fleetTTLDrainDown expect=fails
+- Formal: quint spec/quint/fleet.qnt alwaysComesBack temporal main=fleetTTL
+- Verify: test TestRollCall_DrainsAVMAheadOfItsTTL
+- Implementation: internal/fleet/rollcall.go
+- Test-source: internal/fleet/rollcall_test.go
+
+#### Scenario: Drain fails four ticks in a row
+
+- **WHEN** DrainNode fails on four consecutive ticks before the TTL
+- **THEN** the model shows a job on a recycling VM, so three is the tolerated bound
+
+### Requirement: L10 A broken VM is rebuilt
+
+A failed or boot-looping VM, or a not-joined VM its worker asked to rebuild, SHALL be rebuilt, once
+and only while idle.
+
+- Formal: quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal main=fleetTTL
+- Verify: test TestPlan_BootLoopingVM_Rebuilt
+- Verify: test TestPlan_FailedVM_RebuiltAfterRetryWait
+- Verify: test TestPlan_RebuildsANotJoinedVMItsWorkerAskedAboutOnce
+- Implementation: internal/fleet/reconcile.go
+- Implementation: internal/fleet/rejoin.go
+- Test-source: internal/fleet/reconcile_test.go
+- Test-source: internal/fleet/rejoin_test.go
+
+#### Scenario: A boot-looping VM
+
+- **WHEN** a VM keeps restarting
+- **THEN** the next Plan deletes and recreates it
+
+### Requirement: F1 Each worker is proven to run jobs
+
+The control plane SHALL run its own test job on every worker that should have VMs, soon after the
+worker reports a new grove version and every six hours, and SHALL list a worker where it has not run
+for 30 minutes as a problem until it does. Only the worker's own failures SHALL count, and offline,
+paused and snoozed workers SHALL be left alone.
+
+- Formal: none (a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests)
+- Verify: test TestWatch_ChecksAfterAnUpdateAndOnSchedule
+- Verify: test TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns
+- Verify: test TestWatch_OnlyTheWorkersOwnFailuresCount
+- Verify: test TestWatch_LeavesOfflineAndPausedWorkersAlone
+- Verify: test TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes
+- Implementation: internal/nomadprobe/watch.go
+- Test-source: internal/nomadprobe/watch_test.go
+
+#### Scenario: A test the control plane could not run
+
+- **WHEN** the control plane fails to run its test job for a reason that is not the worker's
+- **THEN** the worker is not listed as a problem for it
+
+### Requirement: F2 Updates go one worker at a time
+
+A new grove version SHALL go to one worker first, then to the others one at a time, then to GPU
+nodes and the control plane, each step waiting until the control plane's test job has run on the
+worker before it. The order SHALL only hold an update back: a machine still installs only the latest
+verified release.
+
+- Formal: none (an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests)
+- Verify: test TestOneWorkerThenTheRestThenTheControlPlane
+- Verify: test TestAVersionThatBreaksTheFirstWorkerGoesNoFurther
+- Verify: test TestAWorkerBrokenBeforeProvesNothing
+- Verify: test TestWorkersThatCannotTakeTheirTurn
+- Implementation: internal/rollout/rollout.go
+- Test-source: internal/rollout/rollout_test.go
+
+#### Scenario: A version that breaks the first worker
+
+- **WHEN** the first worker stops running the test job after its update
+- **THEN** no other machine is asked to update
