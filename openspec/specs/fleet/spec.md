@@ -102,3 +102,88 @@ verified release.
 
 - **WHEN** the first worker stops running the test job after its update
 - **THEN** no other machine is asked to update
+
+### Requirement: F3 A worker goes back to what worked
+
+A worker on which no job has run for 30 minutes since an update SHALL go back by itself to the last
+grove it ran jobs on, and that version's setup files with it, in one step, only to this machine's own
+copy whose digest still matches, and only while idle. The version it left SHALL be installed on no
+other machine by the rollout, and not again on this one. The control plane SHALL say only whether
+its test job runs there, never which version to run.
+
+- Formal: none (one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests)
+- Verify: test TestGoBack_OneStepToTheRecordedCopy
+- Verify: test TestAVersionAWorkerWentBackFromIsOver
+- Verify: test TestRollout_EachWorkerHearsItsOwnTurn
+- Implementation: internal/install/serverguard.go
+- Implementation: internal/cli/worker_guard.go
+- Implementation: internal/cli/self_update.go
+- Implementation: internal/cli/self_update_loop.go
+- Implementation: internal/cli/serve.go
+- Implementation: internal/cli/broker.go
+- Implementation: internal/server/handlers_update.go
+- Implementation: internal/rollout/rollout.go
+- Test-source: internal/install/serverguard_test.go
+- Test-source: internal/cli/worker_guard_test.go
+- Test-source: internal/rollout/rollout_test.go
+- Test-source: internal/server/handlers_update_test.go
+
+#### Scenario: An update after which no job runs
+
+- **WHEN** 30 minutes pass after an update with no job run on the worker
+- **THEN** the worker reinstalls its recorded earlier copy, and the rollout offers the version it left to no machine
+
+### Requirement: F4 Going back stops at the oldest safe version
+
+No machine SHALL go back by itself to a grove older than the oldest one named by the release it
+leaves, so going back never reopens a hole that a release closed and said so. The bound SHALL be
+compiled into the release; the control plane SHALL have no say in it. A machine held at the bound
+SHALL be reported as a problem.
+
+- Formal: none (one comparison against a constant compiled into the release; pinned by the go-back tests)
+- Verify: test TestGoingBack_StopsAtTheOldestSafeVersion
+- Implementation: internal/install/serverguard.go
+- Implementation: internal/install/serverguard.sh
+- Implementation: internal/cli/worker_guard.go
+- Implementation: internal/cli/preflight.go
+- Implementation: internal/fleet/problems.go
+- Implementation: internal/server/handlers_fleet.go
+- Implementation: internal/server/handlers_update.go
+- Implementation: ui/src/api/types.ts
+- Implementation: ui/src/components/StuckVMs.tsx
+- Test-source: internal/install/serverguard_test.go
+- Test-source: internal/server/handlers_update_test.go
+
+#### Scenario: The previous grove is older than the oldest safe version
+
+- **WHEN** a machine would go back to a grove older than the oldest safe version its release names
+- **THEN** it stays where it is and the fleet reports it
+
+### Requirement: F5 The owner signs an unusual rollback
+
+A worker SHALL go below the oldest safe version, or back on request, only on an order signed by a
+key its own user trusted on that worker, made with someone present at the key, naming that worker,
+within its life of at most 24 hours, and not followed there before. No control plane SHALL be able
+to make or change one, and the release it names SHALL still carry grove's build provenance. The
+private key is never grove's to hold.
+
+- Formal: none (a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests)
+- Verify: test TestVerify_OnlyTheOwnersOwnWords
+- Verify: test TestVerifySignature_ReadsWhatSSHKeygenWrites
+- Verify: test TestLoadKeys
+- Verify: test TestOwnerOrder_ReachesOnlyTheWorkersItNames
+- Implementation: internal/ownerkey/ownerkey.go
+- Implementation: internal/cli/owner.go
+- Implementation: internal/cli/worker_guard.go
+- Implementation: internal/cli/self_update_loop.go
+- Implementation: internal/server/handlers_owner_order.go
+- Implementation: internal/server/handlers_broker.go
+- Implementation: internal/apiclient/apiclient.go
+- Test-source: internal/ownerkey/ownerkey_test.go
+- Test-source: internal/cli/owner_test.go
+- Test-source: internal/server/handlers_owner_order_test.go
+
+#### Scenario: An order signed by a key the worker never trusted
+
+- **WHEN** a worker gets a go-back order signed by a key not in its user's trusted keys
+- **THEN** it ignores the order and stays on its version

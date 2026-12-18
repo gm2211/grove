@@ -797,6 +797,28 @@ Homebrew tap, no separate `gm2211/homebrew-tap` repo or PAT.
 `main` takes only pull requests that passed `argos/validate`: Argos runs `scripts/check.sh` on its own
 Mac for each one. Run it before pushing. GitHub's CI is extra, not what a merge waits for.
 
+**Every pull request: name the files you touch.** Specify's gate (the `formal` job) closes on a
+changed or new production file that no requirement in `openspec/specs/` names, and a pull request
+that leaves one turns the gate red on `main` for everyone after it. So before pushing a change to
+code, images, job files or scripts:
+
+1. `./formal/specify impact --base origin/main` lists the requirements your change touches and the
+   changed files nothing names.
+2. For each unnamed file, add `- Implementation: <path>` under the requirement it serves, or write a
+   new requirement for it in the matching `openspec/specs/<area>/spec.md`: one SHALL sentence, a
+   `Formal:` link (or `Formal: none (<reason>)`), at least one `Verify: test <name>` that passes and
+   really exercises that file, and a scenario. If the test's package is not in `spec/check.sh`'s
+   report list, add it there.
+3. `./formal/specify lock`, then `./formal/specify baseline --refresh` (it may only shrink), and
+   commit both files with the change.
+4. `spec/check.sh`, then `lake env formal/specify gate --base origin/main --no-cache`: the gate must
+   say open.
+
+Never bind a file to a requirement it does not serve, never name a test that does not exercise it,
+and never delete or re-create `formal/specify.baseline.json` to get past the gate: that needs the
+operator's yes. Which files count is Specify's call, not a list here: the gate's "new or changed
+unbound source" lines name them (tests and Markdown do not count).
+
 `scripts/release.sh` releases `main`'s tip without waiting for GitHub's CI: it runs `scripts/check.sh` on
 that commit and pushes the next patch tag, which starts release.yml. The build and its signature stay on
 GitHub; never build or sign a release anywhere else, since no machine would install it.

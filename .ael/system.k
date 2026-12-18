@@ -204,7 +204,7 @@ impl.Bind(ref.component("stores")) {
 
 ael.Component("platform") {
     title = "Contracts and adapters"
-    statement = "Config, the Orchard and Nomad client seams, GPU shapes and the allow-list syntax every other package builds against."
+    statement = "Config, the Orchard and Nomad client seams, GPU shapes, the owner's signed orders and the allow-list syntax every other package builds against."
     forbids = [
         ael.Forbid(ref.component("cli")) { per = [ref.decision("contracts_stay_below")] },
         ael.Forbid(ref.component("machine_setup")) { per = [ref.decision("contracts_stay_below")] },
@@ -222,6 +222,7 @@ impl.Bind(ref.component("platform")) {
         impl.glob("internal/nomad/**"),
         impl.glob("internal/compute/**"),
         impl.glob("internal/grant/**"),
+        impl.glob("internal/ownerkey/**"),
     ]
 }
 

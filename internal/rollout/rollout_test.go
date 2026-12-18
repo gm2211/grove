@@ -20,10 +20,11 @@ type world struct {
 	versions map[string]string
 	modes    map[string]string
 	proofs   map[string]nomadprobe.Proof
+	refused  map[string]string
 }
 
 func newWorld(names ...string) *world {
-	w := &world{now: time.Unix(1_800_000_000, 0), latest: "v0.2.0", versions: map[string]string{}, modes: map[string]string{}, proofs: map[string]nomadprobe.Proof{}}
+	w := &world{now: time.Unix(1_800_000_000, 0), latest: "v0.2.0", versions: map[string]string{}, modes: map[string]string{}, proofs: map[string]nomadprobe.Proof{}, refused: map[string]string{}}
 	for _, n := range names {
 		w.workers = append(w.workers, orchard.Worker{Name: n})
 		w.versions[n], w.modes[n] = "0.1.0", server.UpdateModeAuto
@@ -36,7 +37,7 @@ func newWorld(names ...string) *world {
 			if w.versions[n] == "" {
 				return server.GroveReport{}, time.Time{}
 			}
-			return server.GroveReport{Version: w.versions[n], UpdateMode: w.modes[n]}, w.now
+			return server.GroveReport{Version: w.versions[n], UpdateMode: w.modes[n], Refused: w.refused[n]}, w.now
 		},
 		Proof: func(n, _ string) nomadprobe.Proof { return w.proofs[n] },
 	}
@@ -143,4 +144,21 @@ func TestWorkersThatCannotTakeTheirTurn(t *testing.T) {
 	if got := w.after(ReportGrace); got != "b" {
 		t.Fatalf("a never reports: %q", got)
 	}
+}
+
+// A worker that went back is older than the release again. That is no new turn, for anyone, however
+// long it waits and even after the control plane restarted.
+func TestAVersionAWorkerWentBackFromIsOver(t *testing.T) {
+	w := newWorld("a", "b")
+	w.want(t, "start", "a")
+	w.refused["a"] = "0.2.0"
+	w.want(t, "a went back", "")
+	if got := w.after(2 * TurnPatience); got != "" {
+		t.Fatalf("offered again after a while: %q", got)
+	}
+	w.turns, w.target, w.looked = nil, "", time.Time{} // restarted
+	w.want(t, "restarted", "")
+	w.latest = "v0.2.1"
+	w.Refresh()
+	w.want(t, "a newer release", "a")
 }

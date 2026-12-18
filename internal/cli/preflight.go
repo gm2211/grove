@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/gm2211/grove/internal/config"
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/install"
 )
 
 // preflightCmd is what an older grove runs on a downloaded newer one before switching to it
@@ -28,7 +30,21 @@ var preflightCmd = &cobra.Command{
 	},
 }
 
-func init() { Root.AddCommand(preflightCmd) }
+// mayGoBackCmd is what the control plane's guard (install/serverguard.sh) asks the version it is
+// about to leave; like preflight, a contract between versions.
+var mayGoBackCmd = &cobra.Command{
+	Use:    "may-go-back-to <version>",
+	Short:  "Exit 3 when that version is older than the oldest this grove allows going back to",
+	Hidden: true,
+	Args:   cobra.ExactArgs(1),
+	Run: func(_ *cobra.Command, args []string) {
+		if install.BelowOldestSafe(args[0]) {
+			os.Exit(3)
+		}
+	},
+}
+
+func init() { Root.AddCommand(preflightCmd, mayGoBackCmd) }
 
 func preflight(cfg *config.Config) error {
 	if cfg.Fleet == "" {

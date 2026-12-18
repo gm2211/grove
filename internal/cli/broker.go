@@ -175,6 +175,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	go syncer.Run(ctx)
 	// No entries: no job on this Mac is using a credential that a restart would drop.
 	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true, nil)
+	go runWorkerGuard(ctx, selfUpdate, func() bool { return store.Len() == 0 }, time.Minute)
 	// The same idle for Tailscale: its restart drops the tailnet under a job's VM for a moment.
 	go runTailscaleUpdates(ctx, func(context.Context) bool { return store.Len() == 0 }, tailscale)
 
@@ -352,6 +353,8 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		}
 		if selfUpdate != nil {
 			selfUpdate.Turn(resp.GroveRollout)
+			selfUpdate.heard(resp.JobCheck)
+			selfUpdate.ordered(resp.OwnerOrder)
 			if resp.UpdateGrove {
 				selfUpdate.Request()
 			}

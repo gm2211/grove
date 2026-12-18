@@ -146,6 +146,13 @@ func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 		}
 		return names[i] < names[j]
 	})
+	for _, w := range workers { // any of them, even one that is away now
+		if rep, _ := r.Report(w.Name); rep.Refused == r.target {
+			r.turns, r.done = map[string]time.Time{}, false
+			r.wait(w.Name, "went back from it; waiting for a newer release")
+			return
+		}
+	}
 	proven, broken := false, []string{} // broken: on the target, but ran no job before it either
 	for _, name := range names {
 		rep, at := r.Report(name)

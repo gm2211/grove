@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/orchard"
 )
 
@@ -270,7 +271,12 @@ func TestRollout_EachWorkerHearsItsOwnTurn(t *testing.T) {
 	}
 	oc := &fakeOrchard{workers: []orchard.Worker{{Name: "mac-1"}, {Name: "mac-2"}}}
 	order := &fakeRollout{allowed: map[string]string{"mac-1": "0.2.0"}}
-	opts := Options{Token: "operator", AccessStore: access, Rollout: order}
+	opts := Options{Token: "operator", AccessStore: access, Rollout: order, JobCheck: func(worker, version string) string {
+		if worker == "mac-1" && version == "0.1.0" {
+			return "failing"
+		}
+		return ""
+	}}
 	srv := newTestServer(oc, nil, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, opts)
 	mac1, _, _ := access.IssueJoinedBound("mac-1", []string{ScopeBroker}, Binding{IP: "127.0.0.1"})
 	mac2, _, _ := access.IssueJoinedBound("mac-2", []string{ScopeBroker}, Binding{IP: "127.0.0.1"})
@@ -278,6 +284,24 @@ func TestRollout_EachWorkerHearsItsOwnTurn(t *testing.T) {
 	manual := GroveReport{Version: "0.1.0", UpdateMode: UpdateModeManual}
 	if _, got := brokerSync(srv, mac1, rep); got.GroveRollout != "0.2.0" {
 		t.Fatalf("mac-1 heard %q", got.GroveRollout)
+	}
+	if _, got := brokerSync(srv, mac1, rep); got.JobCheck != "failing" {
+		t.Fatalf("mac-1 heard %q about its version", got.JobCheck)
+	}
+	if _, got := brokerSync(srv, mac1, GroveReport{Version: "0.1.1", UpdateMode: UpdateModeAuto, Refused: "0.1.2"}); got.JobCheck != "" {
+		t.Fatalf("mac-1 heard %q about a version that was not checked", got.JobCheck)
+	}
+	_, fr := fleetWorker(t, srv, "mac-1")
+	if len(fr.Problems) != 1 || fr.Problems[0].Kind != fleet.ProblemWentBack || !strings.Contains(fr.Problems[0].Detail, "0.1.2") {
+		t.Fatalf("going back is not a problem on /fleet: %+v", fr.Problems)
+	}
+	brokerSync(srv, mac1, GroveReport{Version: "0.1.3", UpdateMode: UpdateModeAuto})
+	if _, fr := fleetWorker(t, srv, "mac-1"); len(fr.Problems) != 0 {
+		t.Fatalf("still a problem after a newer release: %+v", fr.Problems)
+	}
+	brokerSync(srv, mac1, GroveReport{Version: "0.1.1", UpdateMode: UpdateModeAuto, Refused: "0.1.2"})
+	if got, _ := srv.WorkerGroveReport("mac-1"); got.Refused != "0.1.2" {
+		t.Fatalf("the refused version is reported as %q", got.Refused)
 	}
 	if _, got := brokerSync(srv, mac2, manual); got.GroveRollout != GroveHold {
 		t.Fatalf("mac-2 heard %q", got.GroveRollout)

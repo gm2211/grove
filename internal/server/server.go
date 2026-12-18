@@ -76,6 +76,9 @@ type Options struct {
 	NomadProbe NomadProber
 	// Rollout says which grove a machine may update to by itself (internal/rollout). Nil: any.
 	Rollout GroveRollout
+	// JobCheck is what the control plane's test jobs say about a worker's grove version
+	// (nomadprobe.Watch.Verdict). Nil: nothing.
+	JobCheck func(worker, version string) string
 	// JobChecks lists the workers on which the control plane's scheduled test job keeps failing
 	// (nomadprobe.Watch.Problems). Nil when nothing checks.
 	JobChecks func() []fleet.Problem
@@ -135,6 +138,7 @@ type Server struct {
 	// workerGroves holds each worker's reported grove version and pending update request
 	// (handlers_update.go). Memory only.
 	workerGroves *workerGroves
+	ownerOrders  ownerOrders
 	// workerTailscales holds each worker's reported Tailscale and pending update request
 	// (handlers_tailscale.go). Memory only.
 	workerTailscales *workerTailscales
@@ -282,6 +286,7 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("POST /workers/{name}/unlock-keychain", s.handleQueueKeychainUnlock)
 	api.HandleFunc("GET /workers/{name}/unlock-keychain", s.handleKeychainUnlockStatus)
 	api.HandleFunc("POST /workers/{name}/update", s.handleWorkerUpdate)
+	api.HandleFunc("POST /workers/{name}/owner-order", s.handleOwnerOrder)
 	api.HandleFunc("POST /fleet/update", s.handleFleetUpdate)
 	api.HandleFunc("POST /workers/{name}/tailscale/update", s.handleWorkerTailscaleUpdate)
 	api.HandleFunc("POST /fleet/tailscale/update", s.handleFleetTailscaleUpdate)

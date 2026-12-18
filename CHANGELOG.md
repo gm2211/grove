@@ -7,6 +7,15 @@ All notable changes to grove are documented here.
 - **Going back to the previous release can't fail on files the newer one wrote.** Every check now saves
   each of the control plane's files with the new code and loads it with the previous release's.
 
+- **Sending workers back further takes the owner's fingerprint.** `grove owner go-back` signs an order with
+  a key in the owner's Secure Enclave; each worker checks it against the keys trusted on that worker.
+
+- **Going back can't reopen a closed hole.** Each release names the oldest version a machine may go
+  back to from it. A Mac that went back is listed as a `went-back` problem.
+
+- **A Mac that runs no job after an update goes back by itself.** It returns to the last grove it ran
+  jobs on, with that version's setup files, and no other Mac gets the version it left.
+
 - **Orchard is current with upstream again.** grove's Orchard fork (gm2211/orchard) now carries
   the 38 openai/orchard commits it was missing (Tart Guest Agent port-forwarding and startup
   scripts, WireGuard tunnels, `compute:write` for a worker's watch stream, dependency security

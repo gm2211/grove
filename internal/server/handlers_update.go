@@ -45,6 +45,9 @@ const (
 	// GroveVMFirewallHeader carries a worker Mac's VM firewall state (fleet.VMFirewallLoaded or
 	// fleet.VMFirewallMissing); a grove older than this header sends none.
 	GroveVMFirewallHeader = "Grove-Vm-Firewall"
+	// GroveRefusedHeader names the version the worker went back from, so a rollout of it stops
+	// even when the control plane has restarted since.
+	GroveRefusedHeader = "Grove-Refused"
 )
 
 // Update modes: how a grove keeps itself current.
@@ -82,6 +85,9 @@ type GroveReport struct {
 	// VMFirewall is whether the reporting worker Mac's VM firewall is loaded ("loaded" or
 	// "missing"; "" from a machine that is no worker Mac, or an older grove).
 	VMFirewall string `json:"vmFirewall,omitempty"`
+	// Refused is the version this machine went back from because no job ran on it, until
+	// it runs a newer one; else "".
+	Refused string `json:"refused,omitempty"`
 }
 
 // SetHeaders writes r into h as the report headers.
@@ -97,6 +103,7 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	set(GroveUpdateErrorHeader, r.UpdateError)
 	set(GroveAccountHeader, r.Account)
 	set(GroveVMFirewallHeader, r.VMFirewall)
+	set(GroveRefusedHeader, r.Refused)
 	if !r.CheckedAt.IsZero() {
 		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
 	}
@@ -111,6 +118,7 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 		UpdateState: cleanReportField(h.Get(GroveUpdateStateHeader)),
 		UpdateError: cleanReportField(h.Get(GroveUpdateErrorHeader)),
 		Account:     cleanReportField(h.Get(GroveAccountHeader)),
+		Refused:     cleanReportField(h.Get(GroveRefusedHeader)),
 	}
 	if v := h.Get(GroveVMFirewallHeader); v == fleet.VMFirewallLoaded || v == fleet.VMFirewallMissing {
 		r.VMFirewall = v
@@ -268,6 +276,9 @@ type GroveRollout interface {
 }
 
 func (s *Server) groveRollout(machine string) string {
+	if _, ok := s.ownerOrders.get(machine, time.Now()); ok {
+		return GroveHold // the owner sent it to an older release: don't bring it forward meanwhile
+	}
 	if s.opts.Rollout == nil {
 		return ""
 	}

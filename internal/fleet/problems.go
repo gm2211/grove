@@ -30,6 +30,9 @@ const (
 	// ProblemJobCheckFailed: the control plane's own test job has not run on a worker Mac for
 	// half an hour or more (nomadprobe.Watch), whatever its VMs look like from outside.
 	ProblemJobCheckFailed = "job-check-failed"
+	// ProblemWentBack: a worker Mac left a grove version on which no job ran, so that version is
+	// held back from the whole fleet until a newer release.
+	ProblemWentBack = "went-back"
 )
 
 // WorkerOfflineAfter is how long a worker may be offline, not snoozed, before it is a problem:

@@ -12,14 +12,17 @@ const label: Record<FleetProblem["kind"], string> = {
   "not-joined": "never joined Nomad",
   "worker-offline": "worker offline",
   "job-check-failed": "runs no job",
+  "went-back": "update undone",
 };
 
 /** What the section's heading calls the problems: VMs, workers, or both. */
 function heading(problems: FleetProblem[]): string {
   const offline = problems.filter((p) => p.kind === "worker-offline").length;
-  const workers = problems.filter((p) => p.kind === "worker-offline" || p.kind === "job-check-failed").length;
+  const undone = problems.filter((p) => p.kind === "went-back").length;
+  const workers = offline + undone + problems.filter((p) => p.kind === "job-check-failed").length;
   const vms = problems.length - workers;
   if (workers === 0) return vms === 1 ? "A VM can't take jobs" : `${vms} VMs can't take jobs`;
+  if (undone === problems.length) return undone === 1 ? "A worker undid its grove update" : `${undone} workers undid their grove update`;
   if (vms === 0 && offline < workers) return workers === 1 ? "A worker can't take jobs" : `${workers} workers can't take jobs`;
   if (vms === 0) return workers === 1 ? "A worker has been offline for a day" : `${workers} workers have been offline for a day`;
   return `${problems.length} parts of the fleet can't take jobs`;
