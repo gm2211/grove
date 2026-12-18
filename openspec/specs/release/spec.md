@@ -37,3 +37,23 @@ scripts/check.sh passed on that commit. A dry run and a failed check SHALL push 
 
 - **WHEN** scripts/check.sh exits non-zero on main's tip
 - **THEN** no ref on origin changes
+
+### Requirement: R3 The previous release reads what this one saves
+
+Every check (`scripts/check.sh`) SHALL save each of the control plane's state files with this tree's
+code, every field set, and load them with the previous release's code, failing when that release
+can't read a file or loses a field it knows, since a failed update goes back to that release.
+
+- Formal: none (a round trip of each file between two source trees; the TestStateCompat tests run it and the script runs them across releases)
+- Verify: test TestStateCompat
+- Implementation: internal/statecompat/statecompat.go
+- Implementation: scripts/check-old-reads-new.sh
+- Implementation: scripts/check.sh
+- Test-source: internal/dispatch/state_compat_test.go
+- Test-source: internal/fleet/state_compat_test.go
+- Test-source: internal/server/state_compat_test.go
+
+#### Scenario: A renamed field
+
+- **WHEN** this tree renames a field of a saved file that the previous release reads
+- **THEN** the previous release's TestStateCompat fails and the check fails

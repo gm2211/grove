@@ -531,6 +531,9 @@
     "release/R2 A release from one Mac pushes only a tag": {
       "waived": "a shell script over git and two other scripts, with no state to model; the tests run it against a throwaway origin"
     },
+    "release/R3 The previous release reads what this one saves": {
+      "waived": "a round trip of each file between two source trees; the TestStateCompat tests run it and the script runs them across releases"
+    },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
     }
@@ -1081,6 +1084,23 @@
       "bindings": [
         "Implementation scripts/release.sh",
         "Test-source scripts/release_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R3 The previous release reads what this one saves": {
+      "intent": "d199ab8a29d09c1d",
+      "tests": [
+        "TestStateCompat",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/statecompat/statecompat.go",
+        "Implementation scripts/check-old-reads-new.sh",
+        "Implementation scripts/check.sh",
+        "Test-source internal/dispatch/state_compat_test.go",
+        "Test-source internal/fleet/state_compat_test.go",
+        "Test-source internal/server/state_compat_test.go"
       ],
       "bounds": [],
       "models": []
