@@ -97,8 +97,12 @@ func UnlockLoginKeychain(ctx context.Context, r Runner, password, keychain strin
 //     password lives only in this shell's memory and is kept nowhere.
 //
 //   - It keeps KeychainStateFileName, beside the FIFO, saying whether the keychain is unlocked in
-//     this session: after each unlock ("unlocked" or "unlock-failed") and once a minute from
-//     `security show-keychain-info` ("unlocked" or "locked"). The broker reports it
+//     this session: once when the loop starts, from `security show-keychain-info` ("unlocked" or
+//     "locked"), then "unlocked" or "unlock-failed" after each unlock; set-keychain-settings keeps
+//     it from locking again. The probe runs only outside a GUI session (`launchctl managername`
+//     is not Aqua): there, on a locked keychain, macOS would ask the person for it and the probe
+//     would block until they answered (grove's own tests did that on the operator's Mac). The
+//     worker daemon's session (SessionCreate) has no GUI, so it fails at once instead. The broker reports it
 //     (ReadKeychainState) so the Map can flag a locked keychain before a VM fails on it, and say
 //     when a typed password did not unlock it. The file holds one of those words, never a secret.
 //
@@ -111,18 +115,15 @@ func workerWrapperUnlockScript(legacyPath, fifoPath string) string {
 	return fmt.Sprintf(`/bin/rm -f %q
 grove_unlock_fifo=%q
 grove_keychain_state_file=%q
-grove_keychain_failed=0
 grove_keychain_state() {
   print -r -- "$1" >| "$grove_keychain_state_file.tmp" 2>/dev/null &&
     /bin/mv -f "$grove_keychain_state_file.tmp" "$grove_keychain_state_file" 2>/dev/null
   return 0
 }
-grove_keychain_check() {
+grove_keychain_probe() {
+  [ "$(/bin/launchctl managername 2>/dev/null)" = Aqua ] && return 0
   if /usr/bin/security show-keychain-info "$HOME/%s" >/dev/null 2>&1; then
-    grove_keychain_failed=0
     grove_keychain_state unlocked
-  elif [ "$grove_keychain_failed" = 1 ]; then
-    grove_keychain_state unlock-failed
   else
     grove_keychain_state locked
   fi
@@ -140,12 +141,10 @@ grove_unlock_keychain_with() {
   grove_pw_raw=""
   if [[ "$out" == *"security: "* || "$out" == *SecKeychain* ]]; then
     print -u2 -r -- "grove: could not unlock the login keychain (macOS VMs need it): ${out}"
-    grove_keychain_failed=1
     grove_keychain_state unlock-failed
     return 1
   fi
   /usr/bin/security set-keychain-settings "$HOME/%s" >/dev/null 2>&1 || true
-  grove_keychain_failed=0
   grove_keychain_state unlocked
   return 0
 }
@@ -156,16 +155,13 @@ fi
 if [ -p "$grove_unlock_fifo" ]; then
   grove_wrapper_pid=$$
   ( exec {grove_fd}<>"$grove_unlock_fifo" || exit 0
-    grove_keychain_check
-    grove_ticks=0
+    grove_keychain_probe
     while kill -0 "$grove_wrapper_pid" 2>/dev/null; do
       grove_pw=""
       if IFS= read -r -t 2 -u $grove_fd grove_pw && [ -n "$grove_pw" ]; then
         if grove_unlock_keychain_with; then print -u2 -r -- "grove: unlocked the login keychain from the control panel"; fi
       fi
       grove_pw=""
-      grove_ticks=$(( grove_ticks + 1 ))
-      if (( grove_ticks >= 30 )); then grove_ticks=0; grove_keychain_check; fi
     done ) &!
 fi
 `, legacyPath, fifoPath, statePath, loginKeychainPath, loginKeychainPath, loginKeychainPath)

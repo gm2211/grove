@@ -44,8 +44,10 @@ func TestReadKeychainState(t *testing.T) {
 	}
 }
 
-// The wrapper writes the state beside the FIFO, only ever as one of the known words, after each
-// unlock and once a minute, and never with the password anywhere near it.
+// The wrapper writes the state beside the FIFO, only ever as one of the known words, at start and
+// after each unlock, never with the password anywhere near it. It probes the keychain only outside
+// a GUI session, once, before its loop: in a GUI session macOS would prompt for a locked keychain
+// and the probe would block (grove's own tests did that on the operator's Mac).
 func TestWorkerWrapperWritesTheKeychainState(t *testing.T) {
 	s := workerWrapperUnlockScript("/x/login-keychain", "/x/creds/keychain-unlock.fifo")
 	if !strings.Contains(s, `grove_keychain_state_file="/x/creds/keychain-state"`) {
@@ -56,8 +58,17 @@ func TestWorkerWrapperWritesTheKeychainState(t *testing.T) {
 			t.Fatalf("a state write mentions the password: %s", line)
 		}
 	}
-	for _, want := range []string{"grove_keychain_state unlocked", "grove_keychain_state locked", "grove_keychain_state unlock-failed",
-		`/usr/bin/security show-keychain-info "$HOME/` + loginKeychainPath + `"`, "grove_ticks >= 30"} {
+	if strings.Count(s, "show-keychain-info") != 1 || strings.Count(s, "grove_keychain_probe") != 2 {
+		t.Fatalf("the keychain is probed other than once, before the loop:\n%s", s)
+	}
+	guard := strings.Index(s, `[ "$(/bin/launchctl managername 2>/dev/null)" = Aqua ] && return 0`)
+	if guard < 0 || guard > strings.Index(s, "show-keychain-info") {
+		t.Fatalf("the probe must skip a GUI session first:\n%s", s)
+	}
+	if strings.Index(s, "    grove_keychain_probe") > strings.Index(s, "while kill -0") {
+		t.Fatal("the probe must run once, before the read loop")
+	}
+	for _, want := range []string{"grove_keychain_state unlocked", "grove_keychain_state locked", "grove_keychain_state unlock-failed"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q:\n%s", want, s)
 		}
