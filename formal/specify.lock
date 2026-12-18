@@ -519,6 +519,9 @@
     "release/R1 The Homebrew formula installs only this repository's releases": {
       "waived": "the formula is generated text with no state to model; the test reads the committed file"
     },
+    "release/R2 A release from one Mac pushes only a tag": {
+      "waived": "a shell script over git and two other scripts, with no state to model; the tests run it against a throwaway origin"
+    },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
     }
@@ -1010,6 +1013,21 @@
       "bindings": [
         "Implementation Formula/grove.rb",
         "Test-source internal/conformance/formula_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R2 A release from one Mac pushes only a tag": {
+      "intent": "78ab02170adad54a",
+      "tests": [
+        "TestRelease_DryRunPushesNothing",
+        "TestRelease_FailedChecksPushNothing",
+        "TestRelease_PushesOnlyTheTagAndOnlyAfterTheChecksPass",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation scripts/release.sh",
+        "Test-source scripts/release_test.go"
       ],
       "bounds": [],
       "models": []
