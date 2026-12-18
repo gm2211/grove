@@ -285,7 +285,7 @@ history that fails part way SHALL NOT leave its partial copy on disk.
 - Verify: test TestStorePersistRemovesItsPartialCopyOnFailure
 - Implementation: internal/dispatch/history.go
 - Implementation: internal/dispatch/store.go
-- Implementation: internal/dispatch/service.go
+- Implementation: internal/dispatch/retention.go
 - Test-source: internal/dispatch/history_test.go
 
 #### Scenario: A control plane that ran jobs for months

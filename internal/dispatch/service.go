@@ -128,11 +128,6 @@ type Options struct {
 	// record. Who may name which secret is decided before Submit, by the API
 	// (internal/server); nil means a request naming any secret is rejected.
 	Secrets SecretResolver
-	// HistoryRetention and HistoryMax bound the job history (history.go): a finished job's record
-	// is dropped once it ended HistoryRetention ago, and the oldest finished ones beyond HistoryMax
-	// records. Zero values take DefaultHistoryRetention and DefaultHistoryMax.
-	HistoryRetention time.Duration
-	HistoryMax       int
 	// AttemptsDir is where sealed pools' job drivers write each job's attempt record (see
 	// AttemptRecord). Empty uses DefaultAttemptsDir.
 	AttemptsDir string
@@ -1433,7 +1428,6 @@ func (s *service) RunReconciler(ctx context.Context, interval time.Duration) err
 		}
 		s.expireArtifacts(ctx, time.Now().UTC())
 		s.expireAttempts(time.Now().UTC())
-		s.expireHistory(time.Now().UTC())
 	}
 
 	tick()

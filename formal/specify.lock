@@ -698,7 +698,7 @@
       ],
       "bindings": [
         "Implementation internal/dispatch/history.go",
-        "Implementation internal/dispatch/service.go",
+        "Implementation internal/dispatch/retention.go",
         "Implementation internal/dispatch/store.go",
         "Test-source internal/dispatch/history_test.go"
       ],

@@ -14,7 +14,10 @@ func TestExpireHistoryBoundsTheJobHistory(t *testing.T) {
 	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
 	day := 24 * time.Hour
 	path := filepath.Join(t.TempDir(), "jobs.json")
-	svc, err := New(&fakeNomad{}, Options{StorePath: path, HistoryMax: 5})
+	old := historyMax
+	historyMax = 5
+	t.Cleanup(func() { historyMax = old })
+	svc, err := New(&fakeNomad{}, Options{StorePath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +42,8 @@ func TestExpireHistoryBoundsTheJobHistory(t *testing.T) {
 		}
 	}
 
-	s.expireHistory(now)
+	// The sweep's retention pass runs it, with no artifact store configured too.
+	s.expireArtifacts(t.Context(), now)
 
 	var kept []string
 	for _, r := range s.store.list() {

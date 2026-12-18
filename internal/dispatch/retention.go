@@ -15,6 +15,8 @@ import (
 // knows about (history removed, or uploaded by hand under jobs/) expire too, Failure after they
 // were last written. A failed listing or delete is logged and retried on the next sweep.
 func (s *service) expireArtifacts(ctx context.Context, now time.Time) {
+	// The job history has its own retention, swept on the same tick (history.go).
+	defer s.expireHistory(now)
 	deleter, ok := s.artifacts.(artifacts.Deleter)
 	if !ok || s.artifacts == nil {
 		return

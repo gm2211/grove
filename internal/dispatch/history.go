@@ -7,14 +7,20 @@ import (
 )
 
 // The job history (jobs.json) is rewritten whole on every change, so it must not grow with every
-// job grove ever ran. expireHistory drops a finished job's record once it ended HistoryRetention
-// ago, and the oldest finished ones beyond HistoryMax. A record is never dropped within
+// job grove ever ran. expireHistory drops a finished job's record once it ended
+// DefaultHistoryRetention ago, and the oldest finished ones beyond DefaultHistoryMax. A record is never dropped within
 // PoisonMemory of its end (the quarantine memory reads the history), while it isn't terminal, or
 // while sweepNotDispatched may still be looking for a copy Nomad made of it. Its artifacts and
 // attempt record expire on their own (expireArtifacts treats a job it no longer knows as failed).
 const (
 	DefaultHistoryRetention = 30 * 24 * time.Hour
 	DefaultHistoryMax       = 5000
+)
+
+// historyRetention and historyMax are the bounds expireHistory applies; tests lower them.
+var (
+	historyRetention = DefaultHistoryRetention
+	historyMax       = DefaultHistoryMax
 )
 
 // historyEnd is when a record counts as ended for expiry.
@@ -36,16 +42,11 @@ func expirable(r *record, now time.Time) bool {
 	return now.Sub(historyEnd(r)) > PoisonMemory
 }
 
-// expireHistory removes the records that HistoryRetention and HistoryMax say to, each under its
-// job's lock and re-checked there, and writes the history once.
+// expireHistory removes the records that historyRetention and historyMax say to, each under its
+// job's lock and re-checked there, and writes the history once. The reconcile sweep runs it with
+// the other retention (expireArtifacts).
 func (s *service) expireHistory(now time.Time) {
-	retention, maxJobs := s.opts.HistoryRetention, s.opts.HistoryMax
-	if retention <= 0 {
-		retention = DefaultHistoryRetention
-	}
-	if maxJobs <= 0 {
-		maxJobs = DefaultHistoryMax
-	}
+	retention, maxJobs := historyRetention, historyMax
 	recs := s.store.list()
 	var candidates []*record
 	for i := range recs {
