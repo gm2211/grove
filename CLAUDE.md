@@ -792,6 +792,10 @@ Homebrew tap, no separate `gm2211/homebrew-tap` repo or PAT.
 `main` takes only pull requests that passed `argos/validate`: Argos runs `scripts/check.sh` on its own
 Mac for each one. Run it before pushing. GitHub's CI is extra, not what a merge waits for.
 
+`scripts/release.sh` releases `main`'s tip without waiting for GitHub's CI: it runs `scripts/check.sh` on
+that commit and pushes the next patch tag, which starts release.yml. The build and its signature stay on
+GitHub; never build or sign a release anywhere else, since no machine would install it.
+
 ## If asked to install grove on this machine
 
 Decision tree:
