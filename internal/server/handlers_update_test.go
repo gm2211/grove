@@ -316,3 +316,23 @@ func TestRollout_EachWorkerHearsItsOwnTurn(t *testing.T) {
 		t.Fatal("a worker that never updates by itself was not asked")
 	}
 }
+
+// The sites jobs reached show to an operator only, and only as plain host names.
+func TestFleet_OtherSitesAreForOperators(t *testing.T) {
+	access, err := NewAccessStore(filepath.Join(t.TempDir(), "devices.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc := &fakeOrchard{workers: []orchard.Worker{{Name: "mac-1"}}}
+	srv := newTestServer(oc, nil, &fakeDispatch{jobs: map[string]*dispatch.Job{}}, Options{Token: "operator", AccessStore: access})
+	mac1, _, _ := access.IssueJoinedBound("mac-1", []string{ScopeBroker}, Binding{IP: "127.0.0.1"})
+	reader, _, _ := access.Issue("viewer", []string{ScopeRead})
+	brokerSync(srv, mac1, GroveReport{Version: "0.1.0", OtherSites: []string{"example.com", "<b>x</b>", "ip-address"}})
+	if w, _ := fleetWorker(t, srv, "mac-1"); strings.Join(w.Grove.OtherSites, " ") != "example.com ip-address" {
+		t.Fatalf("operator sees %q", w.Grove.OtherSites)
+	}
+	rec := peerRequest(srv, http.MethodGet, "/api/v1/fleet", "", "127.0.0.1:1", reader)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "example.com") {
+		t.Fatalf("a reader sees the sites: %d %s", rec.Code, rec.Body)
+	}
+}

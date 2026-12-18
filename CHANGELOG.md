@@ -7,6 +7,10 @@ All notable changes to grove are documented here.
 - **Going back to the previous release can't fail on files the newer one wrote.** Every check now saves
   each of the control plane's files with the new code and loads it with the previous release's.
 
+- **grove records which sites jobs use.** Each worker's broker lists the sites jobs reached beyond
+  GitHub, the model APIs and the package registries, for operators, in `GET /fleet`. Nothing is
+  refused: this is what a list of allowed sites will be made from (docs/STRICT-JOBS.md).
+
 - **Sending workers back further takes the owner's fingerprint.** `grove owner go-back` signs an order with
   a key in the owner's Secure Enclave; each worker checks it against the keys trusted on that worker.
 
