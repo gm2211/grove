@@ -238,12 +238,13 @@ impl.Bind(ref.component("ui")) {
 
 ael.Component("tooling") {
     title = "Build and conformance tooling"
-    statement = "The UI embed stub, the helpers conformance tests share, the mutant runner and the test report converter."
+    statement = "The UI embed stub, the helpers conformance tests share, the mutant runner, the test report converter and the state round-trip check."
 }
 impl.Bind(ref.component("tooling")) {
     owns = [
         impl.glob("scripts/embed.go"),
         impl.glob("internal/conformance/**"),
+        impl.glob("internal/statecompat/**"),
         impl.glob("spec/*.py"),
     ]
 }

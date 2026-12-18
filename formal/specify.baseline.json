@@ -243,7 +243,6 @@
     "nomad/jobs/embed.go": "6911fa088777ef07c26736e4f37e3eb1b36403a45580b26eabed2f9481fbb1c8",
     "nomad/jobs/sandbox.nomad.hcl": "205534143e1565b1a21bd574d7e6783e393f382b1840d92e3b1ade2e9fc62d5a",
     "scripts/build-worker-nomad.sh": "4e7dfd6bf366a06e27fadc0e3b2becdb40fc8c1c945e4fe31c59dd89ba646dfa",
-    "scripts/check.sh": "b8a133de156af7a4def77403773b5843363a3354ad8e2df0d91d3b1919fbb01d",
     "scripts/embed.go": "4a3373af0becacf1a682d66cad3d5f68bd46b94ba1a4ee109f9cae78865ebc7d",
     "scripts/install-windows.ps1": "db2e842e3f749968860518b60bf1de9776520a87c646f6af2fb1eee93db184d6",
     "scripts/install.sh": "16a9ad836621d43a73fbf2c18a91fb50df96b7b672c38b17297553af1a9f74d2",
