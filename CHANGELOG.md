@@ -4,6 +4,14 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Orchard is current with upstream again.** grove's Orchard fork (gm2211/orchard) now carries
+  the 38 openai/orchard commits it was missing (Tart Guest Agent port-forwarding and startup
+  scripts, WireGuard tunnels, `compute:write` for a worker's watch stream, dependency security
+  updates) and merges upstream every day by itself; grove still moves to a new fork commit only in
+  a release. This release also closes two holes in the fork: a worker's own credential could have
+  paused another worker, and could have reached any worker's VMs through the controller's SSH
+  listener. VMs now start with audio and clipboard sharing off, which Orchard made opt-in.
+
 - **A release doesn't have to wait for GitHub's CI.** `scripts/release.sh` checks `main` on one Mac and
   pushes the next version tag. GitHub still builds and signs the release.
 
