@@ -156,7 +156,6 @@ impl.Bind(ref.component("dispatch")) {
         impl.glob("internal/dispatch/**"),
         impl.glob("nomad/jobs/**"),
         impl.glob("internal/artifacts/**"),
-        impl.glob("internal/joboutput/**"),
     ]
 }
 

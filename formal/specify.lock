@@ -331,6 +331,12 @@
     "dispatch/S25 A worker's test job is the control plane's own": {
       "waived": "request handling and rate limits, covered by Go tests"
     },
+    "fleet/F1 Each worker is proven to run jobs": {
+      "waived": "a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests"
+    },
+    "fleet/F2 Updates go one worker at a time": {
+      "waived": "an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests"
+    },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
@@ -794,6 +800,39 @@
         "Test-source internal/nomadprobe/prober_test.go",
         "Test-source internal/server/handlers_broker_probe_test.go",
         "Test-source nomad/jobs/probe_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F1 Each worker is proven to run jobs": {
+      "intent": "fdeb3a8901b4f6ba",
+      "tests": [
+        "TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns",
+        "TestWatch_ChecksAfterAnUpdateAndOnSchedule",
+        "TestWatch_LeavesOfflineAndPausedWorkersAlone",
+        "TestWatch_OnlyTheWorkersOwnFailuresCount",
+        "TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/nomadprobe/watch.go",
+        "Test-source internal/nomadprobe/watch_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F2 Updates go one worker at a time": {
+      "intent": "1e82e6a9471e78c0",
+      "tests": [
+        "TestAVersionThatBreaksTheFirstWorkerGoesNoFurther",
+        "TestAWorkerBrokenBeforeProvesNothing",
+        "TestOneWorkerThenTheRestThenTheControlPlane",
+        "TestWorkersThatCannotTakeTheirTurn",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/rollout/rollout.go",
+        "Test-source internal/rollout/rollout_test.go"
       ],
       "bounds": [],
       "models": []
