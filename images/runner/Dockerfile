@@ -11,6 +11,9 @@
 #          (or `docker buildx imagetools inspect ubuntu:24.04`)
 #   Node:  https://nodejs.org/dist/v<version>/SHASUMS256.txt, node-v<version>-linux-{arm64,x64}.tar.gz
 #   Go:    https://go.dev/dl/?mode=json&include=all, go<version>.linux-{arm64,amd64}.tar.gz
+# Specify and its tools carry their own pins (images/formal-tools), checked the same way.
+# Build it with that directory as a second context (.github/workflows/images.yml):
+#   docker buildx build --build-context formal-tools=images/formal-tools images/runner
 # The apt packages (Ubuntu's, and gh and docker-ce-cli from their vendors' signed apt repositories)
 # are whatever is current at build time.
 FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
@@ -82,6 +85,37 @@ RUN mkdir -p -m 0755 /etc/apt/keyrings \
     && apt-get update -y \
     && apt-get install -y --no-install-recommends docker-ce-cli \
     && rm -rf /var/lib/apt/lists/*
+
+# --- Specify and the tools its gate runs ------------------------------------------------------------
+# images/formal-tools/install.sh, whose pins (version and SHA-256, and an npm lock file) a daily
+# workflow moves to the latest Specify release (docs/IMAGES.md "Specify and its tools"). One layer
+# per tool, the ones that change least first, and each layer sees only its own pins: a new Specify
+# then costs a VM a pull of its last few megabytes, not Lean's 600 again.
+RUN apt-get update -y && apt-get install -y --no-install-recommends \
+      bubblewrap \
+      openjdk-21-jre-headless \
+      zstd \
+      $([ "$(dpkg --print-architecture)" != arm64 ] || echo dotnet-runtime-8.0) \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=formal-tools install.sh /opt/grove/formal-src/
+COPY --from=formal-tools pins/lean.env /opt/grove/formal-src/pins/
+RUN /opt/grove/formal-src/install.sh lean
+COPY --from=formal-tools pins/verus.env /opt/grove/formal-src/pins/
+RUN /opt/grove/formal-src/install.sh verus
+COPY --from=formal-tools pins/apalache.env /opt/grove/formal-src/pins/
+RUN /opt/grove/formal-src/install.sh apalache
+COPY --from=formal-tools pins/dafny.env /opt/grove/formal-src/pins/
+RUN /opt/grove/formal-src/install.sh dafny
+COPY --from=formal-tools pins/tla.env pins/quint-evaluator.env pins/ael.env /opt/grove/formal-src/pins/
+RUN /opt/grove/formal-src/install.sh tla quint-evaluator ael
+COPY --from=formal-tools npm /opt/grove/formal-src/npm
+RUN /opt/grove/formal-src/install.sh npm
+COPY --from=formal-tools pins/specify.env /opt/grove/formal-src/pins/
+RUN /opt/grove/formal-src/install.sh specify
+ENV TLA2TOOLS_JAR=/opt/grove/formal/tla/current/tla2tools.jar
+# As nobody, with an empty home: the build fails here if a job could not run one of them.
+COPY --from=formal-tools verify.sh /opt/grove/formal-src/
+RUN setpriv --reuid=65534 --regid=65534 --clear-groups /opt/grove/formal-src/verify.sh
 
 WORKDIR /workspace
 

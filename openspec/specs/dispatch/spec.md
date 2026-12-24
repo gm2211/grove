@@ -254,6 +254,7 @@ at most one run at a time and one per 10 minutes.
 - Verify: test TestRun_OneVMPassesAndTheJobIsPurged
 - Verify: test TestRun_NeverTouchesAnotherWorkersVMsOrSealedGPUOrStoppedOnes
 - Verify: test TestRequest_DedupesRateLimitsAndOneRunPerWorker
+- Verify: test TestRun_AnAcceptedJobGetsTimeToPullItsImage
 - Verify: test TestBrokerEntries_ProbeIsTheBoundWorkersOwn
 - Verify: test TestBrokerEntries_ProbeNeverForGPUNodesOrUnboundCredentials
 - Implementation: internal/nomadprobe/prober.go

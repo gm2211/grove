@@ -1,21 +1,23 @@
 name: images
 
-# Builds and pushes images/runner (the default container for linux build/agent/shell jobs) on
-# changes to it. The Tart worker images (images/macos-worker, images/linux-worker) CANNOT be built
-# here: Tart is built on Apple's Virtualization.framework and only runs on Apple Silicon Macs,
-# which GitHub-hosted runners are not (even the macos-14 arm64 runners run inside a VM that
-# doesn't support nested virtualization). Build those locally with `make images` — see
-# docs/IMAGES.md.
+# Builds and pushes images/runner (the default container for linux build/agent/shell jobs, with
+# Specify's tools from images/formal-tools) on changes to either. The Tart worker images
+# (images/macos-worker, images/linux-worker) CANNOT be built here: Tart is built on Apple's
+# Virtualization.framework and only runs on Apple Silicon Macs, which GitHub-hosted runners are not
+# (even the macos-14 arm64 runners run inside a VM that doesn't support nested virtualization).
+# Build those locally with `make images` — see docs/IMAGES.md.
 
 on:
   push:
     branches: [main]
     paths:
       - "images/runner/**"
+      - "images/formal-tools/**"
       - ".github/workflows/images.yml"
   pull_request:
     paths:
       - "images/runner/**"
+      - "images/formal-tools/**"
       - ".github/workflows/images.yml"
   workflow_dispatch: {}
 
@@ -25,19 +27,24 @@ on:
 permissions:
   contents: read
 
+# Each architecture is built on a machine of its own, not under emulation: the build ends by running
+# every formal tool (images/formal-tools/verify.sh), and emulated model checks run into their
+# timeouts.
 jobs:
   check:
-    name: build grove-runner (pull request, no push)
+    name: build grove-runner ${{ matrix.arch }} (pull request, no push)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, os: ubuntu-24.04}
+          - {arch: arm64, os: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     steps:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Set up QEMU (cross-arch emulation for the amd64 leg on arm64 and vice versa)
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -46,15 +53,21 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: images/runner
+          build-contexts: formal-tools=images/formal-tools
           file: images/runner/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/${{ matrix.arch }}
           push: false
-          cache-from: type=gha
+          cache-from: type=gha,scope=runner-${{ matrix.arch }}
 
-  runner:
-    name: build & push grove-runner
+  build:
+    name: build & push grove-runner ${{ matrix.arch }}
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, os: ubuntu-24.04}
+          - {arch: arm64, os: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
       packages: write
@@ -62,8 +75,69 @@ jobs:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Set up QEMU (cross-arch emulation for the amd64 leg on arm64 and vice versa)
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute labels
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ghcr.io/gm2211/grove-runner
+          # latest moves with every push. sha-<commit> names the build of one commit (short, and in
+          # full so it cannot collide). Neither is what grove runs by default: that is the digest
+          # in internal/dispatch/nomadjobs.go (DefaultRunnerImage), which only a commit changes.
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+            type=sha,format=long
+
+      # By digest only: no tag moves until both architectures are there (the runner job).
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: images/runner
+          build-contexts: formal-tools=images/formal-tools
+          file: images/runner/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/gm2211/grove-runner,push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=runner-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=runner-${{ matrix.arch }}
+
+      - name: Hand over the digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+
+  runner:
+    name: tag grove-runner
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -88,25 +162,27 @@ jobs:
             type=sha,format=short
             type=sha,format=long
 
-      - name: Build and push
-        id: push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: images/runner
-          file: images/runner/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Push the multi-arch index
+        id: index
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          image=ghcr.io/gm2211/grove-runner
+          args=()
+          while IFS= read -r tag; do [ -z "$tag" ] || args+=(--tag "$tag"); done <<<"$TAGS"
+          sources=()
+          for file in "$RUNNER_TEMP"/digests/*; do sources+=("$image@sha256:$(basename "$file")"); done
+          [ "${#sources[@]}" = 2 ] || { echo "expected two architectures, got ${#sources[@]}" >&2; exit 1; }
+          docker buildx imagetools create "${args[@]}" "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$image:sha-$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       # The digest is the only name of this build that cannot be moved. A pool can use it as its
       # runnerImage right away; it becomes grove's default only when DefaultRunnerImage is changed
       # to it (docs/IMAGES.md "The default runner image").
       - name: Report the pushed digest
         env:
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.index.outputs.digest }}
         run: |
           case "$DIGEST" in
           sha256:*) ;;
@@ -118,5 +194,5 @@ jobs:
             echo "Pushed \`ghcr.io/gm2211/grove-runner@${DIGEST}\`."
             echo
             echo "A pool can run it now: set that reference as the pool's \`runnerImage\` in fleet.yaml."
-            echo "To make it grove's default, set \`DefaultRunnerImage\` in \`internal/dispatch/nomadjobs.go\` to it."
+            echo "To make it grove's default, run \`scripts/pin-runner-image.sh\` and commit what it changes."
           } >> "$GITHUB_STEP_SUMMARY"

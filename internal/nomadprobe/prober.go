@@ -35,7 +35,10 @@ const (
 // Defaults.
 const (
 	DefaultAllocTimeout = 2 * time.Minute
-	DefaultPoll         = 2 * time.Second
+	// DefaultPullTimeout is how long an allocation its VM has accepted may take: the first job on a
+	// new VM pulls the runner image, about 2 GB with Specify's tools in it (images/formal-tools).
+	DefaultPullTimeout = 8 * time.Minute
+	DefaultPoll        = 2 * time.Second
 	// DefaultMinInterval is how often one worker may have a test run: one per 10 minutes. A run
 	// that found something wrong may be repeated after FailedRetryAfter, since the repair it
 	// leads to is what the second run is for.
@@ -95,7 +98,8 @@ type Prober struct {
 	// VMs lists the VMs Orchard has, through the cutoff gate.
 	VMs func(ctx context.Context, worker string) ([]orchard.VM, error)
 
-	AllocTimeout time.Duration // per VM (default 2m)
+	AllocTimeout time.Duration // per VM, until it accepts the job (default 2m)
+	PullTimeout  time.Duration // per VM, once it has: the image pull and the job (default 8m)
 	Poll         time.Duration // default 2s
 	MinInterval  time.Duration // between runs of one worker (default 10m)
 	Keep         time.Duration // how long a result is kept (default 1h)
@@ -131,6 +135,13 @@ func (p *Prober) allocTimeout() time.Duration {
 		return p.AllocTimeout
 	}
 	return DefaultAllocTimeout
+}
+
+func (p *Prober) pullTimeout() time.Duration {
+	if p.PullTimeout > 0 {
+		return p.PullTimeout
+	}
+	return max(DefaultPullTimeout, p.allocTimeout())
 }
 
 func (p *Prober) poll() time.Duration {
@@ -245,8 +256,8 @@ func (p *Prober) begin(worker, id string) (*run, bool) {
 
 func (p *Prober) execute(r *run, worker, id string) {
 	slog.Info("nomad probe: running a test job on each VM of a worker", "worker", worker)
-	// Bounded: every VM's wait is AllocTimeout and they run side by side.
-	ctx, cancel := context.WithTimeout(context.Background(), 3*p.allocTimeout()+time.Minute)
+	// Bounded: every VM's wait is at most PullTimeout and they run side by side.
+	ctx, cancel := context.WithTimeout(context.Background(), p.pullTimeout()+2*p.allocTimeout()+time.Minute)
 	defer cancel()
 	vms, note := p.runAll(ctx, worker, id)
 	bad := len(note) > 0 && len(vms) == 0
@@ -405,9 +416,10 @@ func (p *Prober) probeVM(ctx context.Context, t target, id string, nodes []nomad
 	return res
 }
 
-// wait polls the job's allocations until one ends or AllocTimeout passes.
+// wait polls the job's allocations until one ends, AllocTimeout passes with none, or PullTimeout
+// passes with one that hasn't ended.
 func (p *Prober) wait(ctx context.Context, jobID, nodeID string) (status, detail string) {
-	deadline := p.now().Add(p.allocTimeout())
+	start, patience := p.now(), p.allocTimeout()
 	var last string
 	for {
 		allocs, err := p.Nomad.ListAllocations(ctx, jobID)
@@ -432,16 +444,17 @@ func (p *Prober) wait(ctx context.Context, jobID, nodeID string) (status, detail
 				return StatusFailed, capDetail(why)
 			default:
 				last = "the allocation is " + a.ClientStatus
+				patience = p.pullTimeout()
 			}
 		}
 		if len(allocs) == 0 {
 			last = p.evalDetail(ctx, jobID)
 		}
-		if !p.now().Before(deadline) {
+		if p.now().Sub(start) >= patience {
 			if last == "" {
 				last = "no allocation yet"
 			}
-			return StatusTimeout, capDetail("no result in " + p.allocTimeout().String() + ": " + last)
+			return StatusTimeout, capDetail("no result in " + patience.String() + ": " + last)
 		}
 		select {
 		case <-ctx.Done():

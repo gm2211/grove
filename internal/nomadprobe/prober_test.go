@@ -443,3 +443,29 @@ func TestRun_MacOSPoolProbesWithTheXcodeVariant(t *testing.T) {
 		t.Fatalf("result = %+v\n%v", res, h.nomad.registers)
 	}
 }
+
+// The first job on a new VM pulls the runner image, which takes minutes: an allocation the VM has
+// accepted gets PullTimeout, and only a job no VM accepted is given up on after AllocTimeout.
+func TestRun_AnAcceptedJobGetsTimeToPullItsImage(t *testing.T) {
+	h := newHarness()
+	h.clk.step = 20 * time.Second
+	start := h.clk.t
+	h.nomad.allocFor = func(string) []nomad.Allocation {
+		if h.clk.Now().Sub(start) < 5*time.Minute {
+			return []nomad.Allocation{{ClientStatus: "pending"}}
+		}
+		return complete("")
+	}
+	res := h.p.Run(context.Background(), "mac1", id1)
+	if len(res.VMs) != 1 || res.VMs[0].Status != StatusOK {
+		t.Fatalf("result = %+v, want ok after a five minute pull", res)
+	}
+
+	h = newHarness()
+	h.clk.step = 20 * time.Second
+	h.nomad.allocFor = func(string) []nomad.Allocation { return []nomad.Allocation{{ClientStatus: "pending"}} }
+	res = h.p.Run(context.Background(), "mac1", id1)
+	if len(res.VMs) != 1 || res.VMs[0].Status != StatusTimeout || !strings.Contains(res.VMs[0].Detail, "no result in 8m0s") {
+		t.Fatalf("result = %+v, want a timeout after 8m", res)
+	}
+}
