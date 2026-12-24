@@ -358,9 +358,14 @@
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
+          "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetNoRebuild",
+          "expect": "fails",
+          "definition": "file:d8ba71b2e6444c04"
+        },
+        {
           "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         }
       ]
     },
@@ -372,27 +377,27 @@
         {
           "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         }
       ]
     },
@@ -1044,7 +1049,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+        "spec/quint/fleet.qnt d8ba71b2e6444c0428a35381de175db3619d938f01aefd69e5364fa021805e9f"
       ]
     },
     "fleet/L6 Reconcile converges": {
@@ -1072,7 +1077,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+        "spec/quint/fleet.qnt d8ba71b2e6444c0428a35381de175db3619d938f01aefd69e5364fa021805e9f"
       ]
     },
     "install/I1 Downloads are pinned and verified": {
