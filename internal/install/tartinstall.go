@@ -57,15 +57,55 @@ func tartBrewInstallPending(ctx context.Context, r Runner, opts Options) bool {
 	return !foreign
 }
 
+// tartOutdated reports the version of the Tart the worker's copy is made from and whether it is
+// older than TartVersion. A version that can't be read is not called old: grove can't tell, and the
+// step must not reinstall Tart on every run for it.
+func tartOutdated(ctx context.Context, r Runner, opts Options) (have string, old bool) {
+	src, err := installedTartSource(ctx, r, opts, false)
+	if err != nil {
+		return "", false
+	}
+	return src.Version, NewerVersion(TartVersion, src.Version)
+}
+
+// updateTart brings an installed Tart that is older than TartVersion up to it: `brew upgrade tart`
+// when the Tart is this user's own Homebrew's, otherwise (or when that leaves it old) the pinned
+// release tarball into grove's own place, which the copy is then made from because it is newer.
+// Grove's Orchard passes options an old Tart refuses (`--no-usb-accessories` needs 2.39.0), so a
+// worker with one fails every VM at launch (the Studio, 2.37.0, 2026-12-24).
+func updateTart(ctx context.Context, r Runner, opts Options, have string, out io.Writer) error {
+	fmt.Fprintf(out, "        Tart %s is older than %s, which grove's Orchard needs; updating it.\n", have, TartVersion)
+	if _, _, _, foreign := brewForeignOwner(ctx, r); !foreign {
+		if _, found := brewTartApp(ctx, r); found {
+			if _, _, err := r.Run(ctx, "brew", "upgrade", "tart"); err == nil {
+				if _, old := tartOutdated(ctx, r, opts); !old {
+					return nil
+				}
+			}
+		}
+	}
+	return installTartFromRelease(ctx, r, opts, out)
+}
+
 func tartStep(r Runner, opts Options, out io.Writer) Step {
 	return Step{
 		Name: "tart",
-		Description: fmt.Sprintf("Install Tart (`brew install openai/tools/tart`, falling back to `brew install cirruslabs/cli/tart` if that tap doesn't have it). If Homebrew belongs to another user, install Tart %s from its release tarball instead (pinned SHA-256; bundle id, signature and team checked) into %s, linked at %s.",
-			TartVersion, groveManagedTartApp(opts), groveManagedTartLink(opts)),
+		Description: fmt.Sprintf("Install Tart (`brew install openai/tools/tart`, falling back to `brew install cirruslabs/cli/tart` if that tap doesn't have it). If Homebrew belongs to another user, install Tart %s from its release tarball instead (pinned SHA-256; bundle id, signature and team checked) into %s, linked at %s. A Tart older than %s is updated the same way (`brew upgrade tart`, or that tarball).",
+			TartVersion, groveManagedTartApp(opts), groveManagedTartLink(opts), TartVersion),
 		Check: func(ctx context.Context) (bool, error) {
-			return tartUsable(opts), nil
+			if !tartUsable(opts) {
+				return false, nil
+			}
+			_, old := tartOutdated(ctx, r, opts)
+			return !old, nil
 		},
 		Apply: func(ctx context.Context) error {
+			if tartUsable(opts) {
+				if have, old := tartOutdated(ctx, r, opts); old {
+					return updateTart(ctx, r, opts, have, out)
+				}
+				return nil
+			}
 			if _, _, _, foreign := brewForeignOwner(ctx, r); foreign {
 				return installTartFromRelease(ctx, r, opts, out)
 			}

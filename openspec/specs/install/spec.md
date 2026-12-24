@@ -76,3 +76,29 @@ through a symlink.
 
 - **WHEN** grove.0.1.9.bak, grove.0.1.10.bak, grove.0.1.99.bak and grove.0.1.100.bak sit beside grove
 - **THEN** only grove.0.1.100.bak and grove.0.1.99.bak stay
+
+### Requirement: I4 A worker's Tart is never older than grove's pinned Tart
+
+The worker install's tart step SHALL be satisfied only when the Tart the Grove Tart copy is made
+from is at least TartVersion, and an older one SHALL be updated by the same worker install that a
+grove self-update re-runs: `brew upgrade tart` when Homebrew is this user's own and holds the Tart,
+otherwise (or when that leaves it old) the pinned, checksummed release tarball into grove's own
+place. Of several installed Tarts the copy SHALL be made from the newest, and `grove doctor` SHALL
+fail its tart check naming an older version. A Tart whose version can't be read SHALL not be
+reinstalled for that.
+
+- Formal: none (a version compare over installed bundles, with no state to model; the tests drive the step and the doctor through the fake runner)
+- Verify: test TestTartStep_UpdatesAnOldTartWhenHomebrewIsForeign
+- Verify: test TestTartStep_UpgradesTheUsersOwnHomebrewTart
+- Verify: test TestTartStep_LeavesACurrentTartAlone
+- Verify: test TestInstalledTartSource_PicksTheNewestTart
+- Verify: test TestCheckTart_FlagsAnOldTart
+- Implementation: internal/install/tartinstall.go
+- Implementation: internal/install/tartheadless.go
+- Implementation: internal/install/doctor.go
+- Test-source: internal/install/tartupdate_test.go
+
+#### Scenario: A worker whose own Tart predates Orchard's options
+
+- **WHEN** a worker's grove-installed Tart is 2.37.0, its Homebrew is an admin's, and grove pins 2.41.1
+- **THEN** the tart step fails its check, installs the pinned 2.41.1 tarball over it, and the Grove Tart copy is re-made from 2.41.1
