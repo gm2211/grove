@@ -10,6 +10,9 @@ All notable changes to grove are documented here.
   macOS VM updates its image's tools at boot (docs/IMAGES.md "Specify and its tools"). The control
   plane's test job now waits up to eight minutes for a new VM to pull the larger runner image.
 
+- **The macOS image's scan reads every file it can reach.** It used to skip the ones only the guest's
+  root may read. The image also builds on a Mac whose Go is newer than the one its Nomad is pinned to.
+
 - **Going back to the previous release can't fail on files the newer one wrote.** Every check now saves
   each of the control plane's files with the new code and loads it with the previous release's.
 

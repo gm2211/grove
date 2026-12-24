@@ -21,6 +21,8 @@ fail() {
 [[ "$(uname -m)" == "arm64" ]] || fail "requires a native Apple Silicon build host"
 [[ -f "${patch_file}" ]] || fail "missing tracked patch: ${patch_file}"
 
+# Any Go from 1.21 on fetches exactly this toolchain, checked against sum.golang.org, and runs it.
+export GOTOOLCHAIN="${GO_VERSION}"
 actual_go_version="$(go env GOVERSION)"
 [[ "${actual_go_version}" == "${GO_VERSION}" ]] || fail "requires ${GO_VERSION}; found ${actual_go_version}"
 [[ "$(go env GOOS)" == "darwin" && "$(go env GOARCH)" == "arm64" ]] || \
@@ -88,7 +90,6 @@ git -C "${source_dir}" apply "${patch_file}"
 
 export GOMODCACHE="${build_root}/gomodcache"
 export GOCACHE="${build_root}/gocache"
-export GOTOOLCHAIN=local
 export CGO_ENABLED=1
 export GOOS=darwin
 export GOARCH=arm64
