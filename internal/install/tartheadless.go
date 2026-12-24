@@ -169,28 +169,62 @@ func pathTartApp(opts Options) string {
 }
 
 // installedTartSource locates the tart.app the copy is made from and, when verify is set, refuses
-// anything that is not the genuine, validly signed Cirrus Labs bundle. The source is Homebrew's
-// (`brew --prefix tart`) when it is there, else grove's own install of the release tarball, else the
-// bundle the `tart` on PATH resolves into, so a
-// worker whose Tart did not come from Homebrew (or whose Homebrew another user owns) heals too.
+// anything that is not the genuine, validly signed Cirrus Labs bundle. The candidates are Homebrew's
+// (`brew --prefix tart`), grove's own install of the release tarball and the bundle the `tart` on
+// PATH resolves into, so a worker whose Tart did not come from Homebrew (or whose Homebrew another
+// user owns) heals too; of those present, the newest wins (newestTartApp), in that order on a tie.
 // Without verify it only reads the version and code-directory hash (the doctor and the
 // idempotency check).
 func installedTartSource(ctx context.Context, r Runner, opts Options, verify bool) (tartSource, error) {
-	var s tartSource
 	brewApp, found := brewTartApp(ctx, r)
-	switch {
-	case found:
-		s.App = brewApp
-	case isDir(groveManagedTartApp(opts)):
-		s.App = resolvedPath(groveManagedTartApp(opts))
-	case pathTartApp(opts) != "":
-		s.App = pathTartApp(opts)
-	case brewApp != "":
-		s.App = brewApp
-	default:
-		return s, fmt.Errorf("found no installed tart.app: `brew --prefix tart` has no Homebrew tart, there is none at %s, and no `tart` on PATH resolves into a .app bundle", groveManagedTartApp(opts))
+	var candidates []string
+	add := func(app string) {
+		for _, c := range candidates {
+			if c == app {
+				return
+			}
+		}
+		candidates = append(candidates, app)
 	}
-	return inspectTartApp(ctx, r, s.App, verify)
+	if found {
+		add(brewApp)
+	}
+	if isDir(groveManagedTartApp(opts)) {
+		add(resolvedPath(groveManagedTartApp(opts)))
+	}
+	if p := pathTartApp(opts); p != "" {
+		add(p)
+	}
+	switch {
+	case len(candidates) == 0 && brewApp != "":
+		candidates = []string{brewApp}
+	case len(candidates) == 0:
+		return tartSource{}, fmt.Errorf("found no installed tart.app: `brew --prefix tart` has no Homebrew tart, there is none at %s, and no `tart` on PATH resolves into a .app bundle", groveManagedTartApp(opts))
+	}
+	return inspectTartApp(ctx, r, newestTartApp(ctx, r, candidates), verify)
+}
+
+// newestTartApp is the candidate with the highest version, the first one on a tie or when no
+// version reads: a Mac can hold an old Tart beside a newer one (an admin's Homebrew that this user
+// can't upgrade, and grove's own install of the pinned release), and the copy must be made from the
+// newer, since grove's Orchard passes options an old Tart refuses.
+func newestTartApp(ctx context.Context, r Runner, candidates []string) string {
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+	version := func(app string) string {
+		v, _ := plutilRaw(ctx, r, filepath.Join(app, "Contents", "Info.plist"), "CFBundleShortVersionString")
+		return v
+	}
+	best, bestVersion := candidates[0], version(candidates[0])
+	_, bestKnown := parseVersion(bestVersion)
+	for _, app := range candidates[1:] {
+		v := version(app)
+		if _, ok := parseVersion(v); ok && (!bestKnown || NewerVersion(v, bestVersion)) {
+			best, bestVersion, bestKnown = app, v, true
+		}
+	}
+	return best
 }
 
 // inspectTartApp reads the version and code-directory hash of the tart.app at app and, when verify

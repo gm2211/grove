@@ -358,9 +358,14 @@
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
+          "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetNoRebuild",
+          "expect": "fails",
+          "definition": "file:d8ba71b2e6444c04"
+        },
+        {
           "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         }
       ]
     },
@@ -372,27 +377,27 @@
         {
           "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:d8ba71b2e6444c04"
         }
       ]
     },
@@ -404,6 +409,9 @@
     },
     "install/I3 grove's own files never fill a host's disk": {
       "waived": "periodic housekeeping over files with no shared state to model; the tests drive each rule on real files and the fake runner"
+    },
+    "install/I4 A worker's Tart is never older than grove's pinned Tart": {
+      "waived": "a version compare over installed bundles, with no state to model; the tests drive the step and the doctor through the fake runner"
     },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
@@ -584,6 +592,9 @@
     },
     "release/R5 New formal tools reach the fleet only through a commit": {
       "waived": "scripts that rewrite a pin, and a rendered startup script; the tests run them"
+    },
+    "release/R6 A macOS image is built with its pinned Go and scanned whole": {
+      "waived": "host scripts around go and hdiutil; the tests run the first and read the mount options of the others"
     },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
@@ -1044,7 +1055,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+        "spec/quint/fleet.qnt d8ba71b2e6444c0428a35381de175db3619d938f01aefd69e5364fa021805e9f"
       ]
     },
     "fleet/L6 Reconcile converges": {
@@ -1072,7 +1083,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+        "spec/quint/fleet.qnt d8ba71b2e6444c0428a35381de175db3619d938f01aefd69e5364fa021805e9f"
       ]
     },
     "install/I1 Downloads are pinned and verified": {
@@ -1122,6 +1133,25 @@
       "bindings": [
         "Implementation internal/install/diskguard.go",
         "Test-source internal/install/diskguard_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I4 A worker's Tart is never older than grove's pinned Tart": {
+      "intent": "2385b4ba1132f5c6",
+      "tests": [
+        "TestCheckTart_FlagsAnOldTart",
+        "TestInstalledTartSource_PicksTheNewestTart",
+        "TestTartStep_LeavesACurrentTartAlone",
+        "TestTartStep_UpdatesAnOldTartWhenHomebrewIsForeign",
+        "TestTartStep_UpgradesTheUsersOwnHomebrewTart",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/tartinstall.go",
+        "Test-source internal/install/tartupdate_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1417,6 +1447,22 @@
         "Test-source internal/dispatch/runnerimage_test.go",
         "Test-source internal/fleet/formaltools_test.go",
         "Test-source scripts/pin_runner_image_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R6 A macOS image is built with its pinned Go and scanned whole": {
+      "intent": "0f31c4ee50c859ff",
+      "tests": [
+        "TestBuildWorkerNomad_UsesItsPinnedGo",
+        "TestTartVMScan_ReadsRootOnlyFiles",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/scan/scan-tart-vm.sh",
+        "Implementation images/scan/scrub-tart-vm.sh",
+        "Implementation scripts/build-worker-nomad.sh",
+        "Test-source scripts/worker_image_build_test.go"
       ],
       "bounds": [],
       "models": []

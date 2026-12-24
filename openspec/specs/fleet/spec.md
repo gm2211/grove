@@ -49,6 +49,7 @@ A failed or boot-looping VM, or a not-joined VM its worker asked to rebuild, SHA
 and only while idle.
 
 - Formal: quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal main=fleetTTL
+- Formal: quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal main=fleetNoRebuild expect=fails
 - Verify: test TestPlan_BootLoopingVM_Rebuilt
 - Verify: test TestPlan_FailedVM_RebuiltAfterRetryWait
 - Verify: test TestPlan_RebuildsANotJoinedVMItsWorkerAskedAboutOnce
