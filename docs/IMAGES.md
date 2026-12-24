@@ -389,13 +389,13 @@ in the image and letting the startup script drop in the dynamic half means: (a) 
 has to know the control-plane's address at build time, and (b) a VM recreated on a different host,
 or with a fleet.yaml pointing at a new control-plane address, picks up the right config on its
 very next boot with zero image changes — see ARCHITECTURE.md's "Recycling / hygiene" section for
-why VMs get recreated in the first place (TTL expiry → `ShutdownScript` drains Nomad → Orchard
-deletes → reconciler recreates from the image).
+why VMs get recreated in the first place (node drained → Orchard deletes → reconciler recreates
+from the image).
 
 The **shutdown script** (also fleet-owned, runs inside the guest before Orchard deletes the VM)
-is what actually calls `nomad node drain -self -enable -deadline 2h` — the image itself doesn't
-need to do anything special to support draining; it only needs a Nomad client that's already
-correctly configured, which is exactly what these two files guarantee.
+does not wait for jobs. With Nomad ACLs on, the control plane drains the node and does any
+waiting; without them the script calls `nomad node drain -self -enable -deadline 2h`. The image
+itself needs nothing special for either, only a correctly configured Nomad client.
 
 ## Tailscale
 

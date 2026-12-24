@@ -12,6 +12,12 @@ All notable changes to grove are documented here.
 - **A new job's pass is no longer refused.** A job that used its placeholder within two seconds of
   its broker's last sync got a 403. The broker now waits out the rest and syncs again.
 
+- **Changing a pool's image no longer cuts off running jobs.** A VM that no longer matches
+  `fleet.yaml` while it runs a job now has its node drained and is replaced once idle, after 2 hours
+  at the latest; idle VMs are replaced at once. The VM's shutdown script was meant to wait and never
+  did. `grove fleet plan` shows such a VM as `~ wait`. Removing a VM for another reason (a paused or
+  snoozed Mac, a smaller pool) still does not wait, and the docs now say so.
+
 - **Specify and its tools come with grove's images.** Every Linux job and, once its image is rebuilt,
   every macOS VM has `specify`, Quint with Apalache and TLC, Lean, AEL, LemmaScript, Dafny, Verus and
   OpenSpec on `PATH`. `images/formal-tools/update.py` moves them to the latest Specify release, and a

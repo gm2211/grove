@@ -6,7 +6,7 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5_broker_only_entries",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -15,7 +15,7 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5b_cutoff_only_cutoff",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -24,26 +24,31 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S6_snooze_scope_only_its_worker",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
     "api-scopes/S7 Scope boundaries hold": {
       "links": [
         {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.route_private",
+          "expect": "holds",
+          "definition": "6723da038e22442e"
+        },
+        {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_dispatch_cannot_shell",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         },
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_operator_routes_need_operator",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         },
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_read_cannot_dispatch",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -125,7 +130,12 @@
         {
           "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchRunForever",
+          "expect": "fails",
+          "definition": "file:397f78dd78da42cf"
         }
       ]
     },
@@ -134,51 +144,56 @@
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchFixed",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchOperator",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         }
       ]
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
       "links": [
         {
+          "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsNoBudget",
+          "expect": "fails",
+          "definition": "file:1518a5f523d5eefd"
+        },
+        {
           "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsNoRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         },
         {
           "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         }
       ]
     },
@@ -190,12 +205,12 @@
         {
           "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsNoRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         },
         {
           "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         }
       ]
     },
@@ -357,6 +372,9 @@
     },
     "fleet/F5 The owner signs an unusual rollback": {
       "waived": "a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests"
+    },
+    "fleet/F6 A changed spec waits for the job": {
+      "waived": "one decision per tick over what Orchard and Nomad report, the drain mark kept in Nomad; pinned by the replace tests"
     },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
@@ -566,6 +584,9 @@
     "private-jobs/F6 An offline pool reaches no address": {
       "waived": "a fixed block list and pf rule, checked by the fleet tests; that Softnet enforces them is assumption P3 in docs/PRIVATE-JOBS.md"
     },
+    "private-jobs/F7 A private pool shares only its models, read-only": {
+      "waived": "a fixed host path and validation, checked by the fleet and serve tests"
+    },
     "private-jobs/S26 A private job leaves no trace and sends nothing out": {
       "links": [
         {
@@ -650,7 +671,7 @@
       "models": []
     },
     "api-scopes/S7 Scope boundaries hold": {
-      "intent": "baaa40959e0eb095",
+      "intent": "bde7acbc0eba1e6c",
       "tests": [
         "TestSpec_NoSpellingOfAnOperatorRouteGetsPastAuth",
         "TestSpec_RequiredScopeMatchesLean",
@@ -795,13 +816,19 @@
     },
     "dispatch/L3 Every job finishes": {
       "intent": "1bdcdada62d0c393",
-      "tests": [],
+      "tests": [
+        "TestCancel_MarksCanceledAndStopsQuerying",
+        "TestGet_ReconcilesFromAllocations",
+        "TestGet_StuckPendingPastTimeoutMarksLost",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
-        "Implementation internal/dispatch/service.go"
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/dispatch/service_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
+        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
       ]
     },
     "dispatch/L4 A snooze never fails a job": {
@@ -817,19 +844,25 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
+        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
       ]
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
       "intent": "0551da7adc859598",
-      "tests": [],
+      "tests": [
+        "TestRunMacOS_Timeout",
+        "TestRun_QuarantinesAJobLostOnTwoMachines",
+        "TestRun_RerunsALostJobOnAnotherMachine",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
         "Implementation internal/sandbox/attempts.go",
-        "Implementation internal/sandbox/runner.go"
+        "Implementation internal/sandbox/runner.go",
+        "Test-source internal/sandbox/retry_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
+        "spec/quint/attempts.qnt 1518a5f523d5eefdd14af9f5ccfa0b6b20a34506fa1fc6189b1b0807c08c5b36"
       ]
     },
     "dispatch/S11 A job's image is allow-listed and pinned": {
@@ -869,7 +902,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
+        "spec/quint/attempts.qnt 1518a5f523d5eefdd14af9f5ccfa0b6b20a34506fa1fc6189b1b0807c08c5b36"
       ]
     },
     "dispatch/S22 Only _grovetool writes the toolchain cache": {
@@ -1059,6 +1092,30 @@
         "Test-source internal/cli/owner_test.go",
         "Test-source internal/ownerkey/ownerkey_test.go",
         "Test-source internal/server/handlers_owner_order_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F6 A changed spec waits for the job": {
+      "intent": "d8bd40b9e4c1a660",
+      "tests": [
+        "TestDrainNodeToReplace_MarksTheDrain",
+        "TestFleetReconcileStatus_ListsWaitingVMs",
+        "TestPrintPlan_ShowsVMsWaitingForTheirJobs",
+        "TestReplace_ABusyVMWaitsForItsJob",
+        "TestReplace_RevertedSpecMakesTheNodeEligibleAgain",
+        "TestReplace_WaitIsBounded",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/fleet.go",
+        "Implementation internal/fleet/replace.go",
+        "Implementation internal/nomad/nodes.go",
+        "Implementation internal/server/handlers_fleet_reconcile.go",
+        "Test-source internal/cli/fleet_wait_test.go",
+        "Test-source internal/fleet/replace_test.go",
+        "Test-source internal/nomad/client_test.go",
+        "Test-source internal/server/fleet_wait_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1356,23 +1413,68 @@
       "bounds": [],
       "models": []
     },
-    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
-      "intent": "1b02e65cb3413d40",
+    "private-jobs/F7 A private pool shares only its models, read-only": {
+      "intent": "7f576fb521f56074",
       "tests": [
-        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
-        "TestDropForgetsWithoutHandingOver",
-        "TestKeysExpireWhatNobodyTook",
-        "TestKeysGiveEachKeyOutOnceAndForgetIt",
-        "TestKeysRefuseBadInputAndBoundMemory",
-        "TestS26_AdmitIsTheLeanAdmit",
+        "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
+        "TestPoolConfigs_PrivateModels",
+        "TestSpecValidate_PrivateModels",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/fleet/load.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/types.go",
+        "Test-source internal/fleet/privatemodels_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
+      "intent": "753f83fd6efff753",
+      "tests": [
+        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
+        "TestCancelPrivate_ForgetsTheKey",
+        "TestDropForgetsWithoutHandingOver",
+        "TestGuestFailsQuietly",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
+        "TestGuestRefusesARunDirOffTheRAMDisk",
+        "TestKeysExpireWhatNobodyTook",
+        "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "TestKeysRefuseBadInputAndBoundMemory",
+        "TestPrivateTake_OffWithoutAStore",
+        "TestPrivateTake_OnceToTheOperatorOnly",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "TestS26_AdmitIsTheLeanAdmit",
+        "TestSandboxProfileDeniesNetworkAndWrites",
+        "TestSubmitPrivate_DispatchFailureForgetsTheKey",
+        "TestSubmitPrivate_KeepsOnlyBookkeeping",
+        "TestSubmitPrivate_RefusesWhatAdmitRefuses",
+        "TestValidatePrivate_RefusesAnythingButAPrivateJob",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/private_guest.go",
+        "Implementation internal/cli/sandbox.go",
+        "Implementation internal/cli/sandbox_private.go",
+        "Implementation internal/dispatch/dispatch.go",
+        "Implementation internal/dispatch/private.go",
         "Implementation internal/privatejob/admit.go",
+        "Implementation internal/privatejob/guest.go",
         "Implementation internal/privatejob/keys.go",
         "Implementation internal/privatejob/privatejob.go",
+        "Implementation internal/sandbox/bundle.go",
+        "Implementation internal/sandbox/macos.go",
+        "Implementation internal/sandbox/private.go",
+        "Implementation internal/sandbox/sandbox.go",
+        "Implementation internal/server/handlers_private.go",
+        "Implementation nomad/jobs/sandbox.nomad.hcl",
         "Test-source internal/conformance/privatejob_test.go",
-        "Test-source internal/privatejob/privatejob_test.go"
+        "Test-source internal/dispatch/private_test.go",
+        "Test-source internal/privatejob/guest_test.go",
+        "Test-source internal/privatejob/privatejob_test.go",
+        "Test-source internal/sandbox/private_test.go",
+        "Test-source internal/server/handlers_private_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1381,14 +1483,17 @@
       "intent": "73b59dccb5bf4b30",
       "tests": [
         "TestFrameHidesTheWordsAndTheirExactSize",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
         "TestKeepOutputDropsWhatAModelServerPrints",
         "TestOpenRefusesAnyOtherJobDirectionPositionOrKey",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
         "TestS27_KeepOutputIsTheLeanKeepLine",
         "TestSealOpenRoundTrip",
         "report: reports/junit.xml"
       ],
       "bindings": [
         "Implementation internal/privatejob/privatejob.go",
+        "Implementation internal/sandbox/private.go",
         "Test-source internal/conformance/privatejob_test.go",
         "Test-source internal/privatejob/privatejob_test.go"
       ],

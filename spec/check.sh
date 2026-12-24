@@ -46,6 +46,7 @@ check S1  snooze.qnt   snoozeMBT                invariant snoozedMeansPaused    
 check L2  snooze.qnt   snoozeMBT                temporal  eventuallyConsistent         holds
 check L2  snooze.qnt   snoozeMBTFresh           temporal  eventuallyConsistent         holds
 check L3  dispatch.qnt dispatchFixed            temporal  terminates                   holds
+check L3  dispatch.qnt dispatchRunForever       temporal  terminates                   fails
 check L4  dispatch.qnt dispatchFixed            invariant neverFailedForSnooze         holds
 check L4  dispatch.qnt dispatchFixed            invariant neverLost                    holds
 check L4  dispatch.qnt dispatchFixed            temporal  runsAfterSnooze              holds
@@ -56,6 +57,7 @@ check S2  attempts.qnt attemptsRetry            invariant accounting            
 check S2  attempts.qnt attemptsNoRetry          invariant accounting                   holds
 check L5  attempts.qnt attemptsRetry            temporal  terminates                   holds
 check L5  attempts.qnt attemptsNoRetry          temporal  terminates                   holds
+check L5  attempts.qnt attemptsNoBudget         temporal  terminates                   fails
 check S23 reschedule.qnt rescheduleRetry        invariant accounting                   holds
 check S23 reschedule.qnt rescheduleNoRetry      invariant accounting                   holds
 check S23 reschedule.qnt reschedulePoisoned     invariant accounting                   holds
@@ -135,7 +137,7 @@ row S1 mutants "old bugs caught by conformance" "$total/$total" "$killed/$total"
 mkdir -p "$spec/../reports"
 (cd "$spec/.." && GROVE_SNOOZE_TRACES="$traces" go test -count=1 -json \
 	./internal/conformance ./internal/dispatch ./internal/sandbox ./internal/fleet ./internal/server \
-	./internal/broker ./internal/privatejob ./internal/nomadprobe ./internal/rollout ./internal/install ./internal/artifacts ./internal/orchard ./internal/ownerkey ./nomad/jobs ./scripts ./images/formal-tools |
+	./internal/broker ./internal/cli ./internal/nomad ./internal/privatejob ./internal/nomadprobe ./internal/rollout ./internal/install ./internal/artifacts ./internal/orchard ./internal/ownerkey ./nomad/jobs ./scripts ./images/formal-tools |
 	python3 -B "$spec/gotest-junit.py" >reports/junit.xml) && linked=passed || linked=FAILED
 row Go tests "linked packages, reports/junit.xml" passed "$linked"
 [ "$linked" = passed ] || fail=1

@@ -627,6 +627,17 @@ lives only in memory. Keep it that way:
   job prints, not even "to help debugging"; say only that output was dropped.
 - `network: offline` blocks `out @host` and `out 0.0.0.0/0` in Softnet and keeps the job user on
   `lo0` in pf. Never add an exception to either.
+- The key and the sealed input wait in `Keys` (`dispatch.submitPrivate`; the record keeps only
+  model and ticket, Nomad gets `PrivatePayload` and bookkeeping meta) and leave it once, through the
+  operator-only `POST /private/take`, to `grove sandbox run` (`internal/cli/sandbox_private.go`).
+  Never give `/private/` another scope (`route_private` in `Auth.lean`).
+- The runner (`internal/sandbox/private.go`) puts the run and control directories on a RAM disk it
+  mounts for the job, pushes key, input and its own darwin/arm64 grove only inside the bundle on
+  stdin, zeroes the key after the push, and passes on only `KeepOutput` lines of stdout (stderr is
+  dropped, counted). The guest helper (`privatejob.Guest`, `grove private-guest`) sends the model
+  server's output to /dev/null under a Seatbelt profile (writes only to the run dir, loopback only)
+  and prints only frames; a failure prints nothing. The only host directory a private guest sees is
+  `fleet.PrivateModelsPath`, read-only.
 - Each rule is a switch in `spec/lean/Grove/PrivateJob.lean` with a negative control; a new rule
   gets a switch and a control, and the assumptions list in docs/PRIVATE-JOBS.md stays true.
 

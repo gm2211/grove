@@ -8,10 +8,10 @@ hygiene" section for the full mechanism; the short version:
 1. Every worker VM has an Orchard **TTL** (fork feature, e.g. `ttl: 12h` in `fleet.yaml`).
 2. A couple of minutes before it expires, grove's reconciler drains the VM's Nomad node (2h
    deadline), so no new job lands on it. At expiry Orchard deletes the VM, running its
-   **ShutdownScript** (fork feature) inside the guest first, which waits for zero allocations
-   before letting the delete proceed. With Nomad ACLs on, the VM's own token is read-only, so it
-   can't drain itself (or any other node); without ACLs the script still runs
-   `nomad node drain -self` itself. Orchard never learns Nomad exists.
+   **ShutdownScript** (fork feature) inside the guest first. The script does not wait for jobs: one
+   still running at the TTL is cut off (and run again if it may be). With Nomad ACLs on, the VM's
+   own token is read-only, so it can't drain itself (or any other node); without ACLs the script
+   runs `nomad node drain -self` itself. Orchard never learns Nomad exists.
 3. grove's fleet reconciler notices the VM is gone (or spec drifted) and recreates it from the
    pool's `image`.
 
@@ -46,8 +46,7 @@ With `nomad.token` set, the fleet reconciler also gives each VM it creates:
 
 - **its own node token** (Nomad policy `grove-node-read`: `node` and `agent` read, nothing
   writable, no namespace access, named `grove-vm/<vm>`). It sits only in the VM's shutdown script
-  environment, never on the VM's disk, so the script can watch its allocations finish and jobs
-  never see it. Draining is the control plane's job: grove drains a VM's node before it deletes
+  environment, never on the VM's disk, so jobs never see it. Draining is the control plane's job: grove drains a VM's node before it deletes
   the VM and before its TTL, so a VM can't drain, mark ineligible or purge any node, its own
   included. Tokens minted under the old `grove-node` policy (node write) keep working until their
   VMs are recycled; the upgrade recreates them all. The reconciler revokes a VM's token once
@@ -139,8 +138,8 @@ left alone):
 A drained node stays ineligible for good, across restarts and re-registrations: Nomad never
 places another job there. A purge would not do: a live node comes straight back, within seconds,
 on the identity it holds (`internal/install/nomadtls_integration_test.go` shows both). Its running
-jobs keep the usual 2-hour drain deadline, so a VM deleted with `orchard delete` doesn't lose
-them. Each one is logged as `roll call took a Nomad node out of service`, with the reason. Once
+jobs keep the usual 2-hour drain deadline, but those of a VM deleted with `orchard delete` are
+lost with it. Each one is logged as `roll call took a Nomad node out of service`, with the reason. Once
 the node goes down, the down-node sweeper purges it.
 
 Upgrading an existing control plane is re-running the installer. Nomad restarts onto TLS, the
@@ -386,8 +385,16 @@ After pushing a new tag:
 
 1. Update the pool's `image:` in `~/.config/grove/fleet.yaml` on the control plane.
 2. Either wait for TTL-driven recycling to pick it up naturally, or recycle pool VMs immediately
-   (`POST /api/v1/vms/{name}/recycle` per VM, or delete them directly — the reconciler notices spec
-   drift and recreates against the new image either way).
+   (`POST /api/v1/vms/{name}/recycle` per VM, or delete them directly, which cuts off their jobs).
+   You need do neither: the reconciler notices spec drift, replaces each idle VM at once and each
+   busy one when its job is done (below).
+
+**Changing a pool's VMs does not cut jobs off.** A VM that no longer matches `fleet.yaml` while it
+runs a job has its Nomad node drained and is replaced once idle; Nomad stops what is still running
+2 hours after the drain. `grove fleet plan` shows it as `~ wait`, `grove serve` logs it once, and
+`GET /api/v1/fleet/reconcile` lists it under `lastPlan.waiting`. Changing the spec back makes the
+node take jobs again. To replace it now, delete the VM. A `grove fleet apply` that can't read
+Nomad says so and replaces at once. Without Nomad mutual TLS and a token nothing waits.
 
 **An image that can't be pulled does not take the pool down.** If the image a pool names can't be
 pulled (never pushed, deleted, a registry login that doesn't cover it), `grove serve` puts the pool
@@ -442,8 +449,8 @@ grove worker resume <name>     # POST /api/v1/workers/{name}/resume
 
 A paused worker is not a quiet worker that keeps its VMs. The fleet reconciler no longer plans
 VMs for a paused worker, so on its next tick (30 seconds) it drains each of that Mac's Nomad
-nodes and then deletes the VMs (the same drain-then-delete as a recycle, with a 2 hour
-deadline). Jobs running there get that long to finish. Resume it and the reconciler builds the
+nodes and then deletes the VMs at once. Unlike a recycle, nothing waits: jobs running there are
+cut off (and run again if they may be). Resume it and the reconciler builds the
 VMs again.
 
 Why a pool of one worker fails fast: if every worker matching a pool is paused by an operator or
@@ -488,7 +495,8 @@ Jobs do not fail because of a snooze, and the queue belongs to the pool, never t
   `pool X: all machines snoozed until HH:MM; waiting`, and its no-VM timeout starts when the
   snooze ends.
 
-By default running jobs finish first (the nodes drain). With `--now`: build and shell jobs on the
+The Mac's nodes are drained, so no new job lands there, but its VMs are removed on the next tick
+and jobs still running in them are cut off (and run again if they may be). With `--now`: build and shell jobs on the
 worker (the ones `retryLost` allows, true by default for them) are redispatched to the same pool,
 with nothing pinning them to the old worker, and the old copy is stopped and purged (the job
 shows `evictions`); a sealed pool's job is stopped and rerun in another machine's VM, recorded
