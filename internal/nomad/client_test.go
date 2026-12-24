@@ -2,9 +2,14 @@ package nomad
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -397,5 +402,51 @@ func TestAllocFromStub_NamesAFailedSiblingTask(t *testing.T) {
 	stub.TaskStates["main"].Events = []*nomadapi.TaskEvent{{Type: "Terminated", ExitCode: 1}}
 	if out := allocFromStub(stub); out.FailureReason != "" || out.ExitCode == nil || *out.ExitCode != 1 {
 		t.Errorf("a main task that exited must keep its own outcome, got %+v", out)
+	}
+}
+
+func TestDrainNodeToReplace_MarksTheDrain(t *testing.T) {
+	var body struct {
+		DrainSpec    *struct{ Deadline time.Duration }
+		MarkEligible bool
+		Meta         map[string]string
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			fmt.Fprint(w, `[{"ID":"n1","Name":"linux-mac1-0","Status":"ready","SchedulingEligibility":"ineligible",
+				"LastDrain":{"Status":"complete","StartedAt":"2026-12-24T14:42:55Z","Meta":{"grove.drain":"replace-vm"}}}]`)
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		fmt.Fprint(w, `{}`)
+	}))
+	defer srv.Close()
+	// A CA file of its own keeps the client off the machine's root store.
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewTLS(srv.URL, "token", TLS{CACert: ca})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := c.(interface {
+		DrainNodeToReplace(context.Context, string, time.Duration) error
+		ListNodeSummaries(context.Context) ([]NodeSummary, error)
+	})
+	if err := marked.DrainNodeToReplace(context.Background(), "n1", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if body.DrainSpec == nil || body.DrainSpec.Deadline != time.Hour || body.MarkEligible || body.Meta["grove.drain"] != ReplaceDrain {
+		t.Fatalf("request %+v", body)
+	}
+	nodes, err := marked.ListNodeSummaries(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != 1 || nodes[0].Eligible || nodes[0].DrainReason != ReplaceDrain || nodes[0].DrainStatus != "complete" || nodes[0].DrainStartedAt.IsZero() {
+		t.Fatalf("nodes %+v", nodes)
 	}
 }

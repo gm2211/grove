@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	nomadapi "github.com/hashicorp/nomad/api"
 )
@@ -19,6 +20,28 @@ type NodeSummary struct {
 	NodePool string
 	// Eligible is false for a node the scheduler places nothing on (drained, or marked so).
 	Eligible bool
+	// DrainReason, DrainStatus and DrainStartedAt describe the node's latest drain, when it has
+	// had one: DrainReason is ReplaceDrain for one DrainNodeToReplace started, else "". DrainStatus
+	// is "draining", "complete" or "canceled".
+	DrainReason    string
+	DrainStatus    string
+	DrainStartedAt time.Time
+}
+
+// ReplaceDrain marks a drain grove started to replace the node's VM once its job is done. Nomad
+// keeps it in the node's LastDrain until a new drain starts, which replaces it.
+const ReplaceDrain = "replace-vm"
+
+// drainReasonKey is the drain metadata key holding ReplaceDrain.
+const drainReasonKey = "grove.drain"
+
+// DrainNodeToReplace is DrainNode, marked as ReplaceDrain.
+func (c *client) DrainNodeToReplace(ctx context.Context, nodeID string, deadline time.Duration) error {
+	_, err := c.raw.Nodes().UpdateDrainOpts(nodeID, &nomadapi.DrainOptions{
+		DrainSpec: &nomadapi.DrainSpec{Deadline: deadline},
+		Meta:      map[string]string{drainReasonKey: ReplaceDrain},
+	}, wOpts(ctx))
+	return err
 }
 
 // NodePurger finds and removes Nomad client nodes. Every recycled or restarted VM boots a fresh
@@ -49,8 +72,12 @@ func (c *client) ListNodeSummaries(ctx context.Context) ([]NodeSummary, error) {
 		if s == nil {
 			continue
 		}
-		out = append(out, NodeSummary{ID: s.ID, Name: s.Name, Status: s.Status, NodePool: s.NodePool,
-			Eligible: s.SchedulingEligibility == nomadapi.NodeSchedulingEligible})
+		n := NodeSummary{ID: s.ID, Name: s.Name, Status: s.Status, NodePool: s.NodePool,
+			Eligible: s.SchedulingEligibility == nomadapi.NodeSchedulingEligible}
+		if d := s.LastDrain; d != nil {
+			n.DrainReason, n.DrainStatus, n.DrainStartedAt = d.Meta[drainReasonKey], string(d.Status), d.StartedAt
+		}
+		out = append(out, n)
 	}
 	return out, nil
 }
