@@ -1349,7 +1349,7 @@
       "models": []
     },
     "release/R6 A macOS image is built with its pinned Go and scanned whole": {
-      "intent": "708402a003b00beb",
+      "intent": "0f31c4ee50c859ff",
       "tests": [
         "TestBuildWorkerNomad_UsesItsPinnedGo",
         "TestTartVMScan_ReadsRootOnlyFiles",
