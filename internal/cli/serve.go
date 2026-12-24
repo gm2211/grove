@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -31,6 +32,7 @@ import (
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/orchard"
+	"github.com/gm2211/grove/internal/privatejob"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/rollout"
 	"github.com/gm2211/grove/internal/sandbox"
@@ -161,7 +163,10 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 		return spec.ComputeOffers(workers, gpuNodes()), nil
 	}
-	ds, err := dispatch.New(nc, dispatch.Options{PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
+	// One key store for private jobs, held in memory only: dispatch puts each job's key and input
+	// in it, and POST /private/take hands them to the job's runner once.
+	privateKeys := privatejob.NewKeys()
+	ds, err := dispatch.New(nc, dispatch.Options{PrivateKeys: privateKeys, PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
 		ImageResolver: &registryauth.Resolver{Store: registryStore}})
 	if err != nil {
 		return fmt.Errorf("dispatch service: %w", err)
@@ -236,7 +241,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts := server.Options{
 		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate, TailscaleUpdate: tailscaleSelf,
 		ControllerURL: cfg.Orchard.URL, ServerURL: cfg.Server.URL,
-		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore,
+		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore, PrivateKeys: privateKeys,
 		Cutoff: cutoffStore, Compute: computeOffers,
 	}
 	// One record of each worker broker's CA, written by its syncs and read by the reconciler.
@@ -879,6 +884,11 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 			pc.AllowedImages = p.Environments.Allow
 		}
 		pc.Toolchains = p.Toolchains != nil && p.Toolchains.Enabled
+		pc.Offline = p.Offline()
+		if p.PrivateModels != nil && p.Offline() && p.MacOS() {
+			pc.PrivateModels = slices.Clone(p.PrivateModels.Models)
+			pc.PrivateServer = p.PrivateModels.Server
+		}
 		pc.Xcode = p.HostXcode != nil && p.MacOS() && !p.Isolated()
 		if p.GPU != nil && !p.Isolated() {
 			pc.GPU = p.GPU.Backend

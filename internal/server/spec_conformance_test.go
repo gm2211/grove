@@ -58,7 +58,7 @@ func specPaths(rng *rand.Rand) []string {
 		"/workers/%s/resume", "/workers/%s/snooze", "/workers/%s/wake", "/jobs", "/jobs/%s",
 		"/jobs/%s/cancel", "/jobs/%s/credentials", "/jobs/%s/logs", "/jobs/%s/artifacts/%s", "/healthz",
 		"/join/requests", "/join/requests/%s", "/join/pending", "/join/approve/%s", "/join/deny/%s", "/access/devices",
-		"/access/devices/%s", "/whoami", "/secrets", "/secrets/%s", "/github/sourcing", "/registry/pull", "/broker/entries",
+		"/access/devices/%s", "/whoami", "/secrets", "/secrets/%s", "/github/sourcing", "/registry/pull", "/private/take", "/private", "/broker/entries",
 		"/access", "/workers/%s", "/workers/%s/snooze/%s", "%s/broker/entries", "/emergency/cutoff", "/emergency/%s", "%s/emergency/cutoff",
 		"/fleet/update", "/fleet/tailscale/update", "/fleet/%s/update", "/workers/%s/update", "/workers/%s/tailscale/update"}
 	var paths []string

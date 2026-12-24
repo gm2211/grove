@@ -257,6 +257,11 @@ func (s *Spec) Validate() error {
 		default:
 			return fmt.Errorf("pool %q: network must be %q, %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, NetworkOffline, p.Network)
 		}
+		if p.PrivateModels != nil {
+			if err := validatePrivateModels(p); err != nil {
+				return fmt.Errorf("pool %q: %w", p.Name, err)
+			}
+		}
 	}
 
 	for _, p := range s.Pools {
@@ -273,6 +278,31 @@ func (s *Spec) Validate() error {
 		}
 	}
 
+	return nil
+}
+
+var (
+	privateModelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	privateServerRE    = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$`)
+)
+
+// validatePrivateModels: private models only in an offline macOS pool, plain model names, and a
+// server path inside the share.
+func validatePrivateModels(p Pool) error {
+	if !p.Offline() || !p.MacOS() {
+		return fmt.Errorf("privateModels needs a network: %s macOS pool", NetworkOffline)
+	}
+	if len(p.PrivateModels.Models) == 0 {
+		return fmt.Errorf("privateModels.models names no model")
+	}
+	for _, m := range p.PrivateModels.Models {
+		if !privateModelNameRE.MatchString(m) || m == "." || m == ".." {
+			return fmt.Errorf("privateModels.models: %q is not a plain directory name", m)
+		}
+	}
+	if !privateServerRE.MatchString(p.PrivateModels.Server) {
+		return fmt.Errorf("privateModels.server must be a plain path inside %s", PrivateModelsPath)
+	}
 	return nil
 }
 
