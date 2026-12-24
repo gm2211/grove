@@ -127,7 +127,12 @@
         {
           "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchRunForever",
+          "expect": "fails",
+          "definition": "file:397f78dd78da42cf"
         }
       ]
     },
@@ -136,51 +141,56 @@
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchFixed",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchOperator",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:397f78dd78da42cf"
         }
       ]
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
       "links": [
         {
+          "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsNoBudget",
+          "expect": "fails",
+          "definition": "file:1518a5f523d5eefd"
+        },
+        {
           "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsNoRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         },
         {
           "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         }
       ]
     },
@@ -192,12 +202,12 @@
         {
           "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsNoRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         },
         {
           "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         }
       ]
     },
@@ -779,13 +789,19 @@
     },
     "dispatch/L3 Every job finishes": {
       "intent": "1bdcdada62d0c393",
-      "tests": [],
+      "tests": [
+        "TestCancel_MarksCanceledAndStopsQuerying",
+        "TestGet_ReconcilesFromAllocations",
+        "TestGet_StuckPendingPastTimeoutMarksLost",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
-        "Implementation internal/dispatch/service.go"
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/dispatch/service_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
+        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
       ]
     },
     "dispatch/L4 A snooze never fails a job": {
@@ -801,19 +817,25 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
+        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
       ]
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
       "intent": "0551da7adc859598",
-      "tests": [],
+      "tests": [
+        "TestRunMacOS_Timeout",
+        "TestRun_QuarantinesAJobLostOnTwoMachines",
+        "TestRun_RerunsALostJobOnAnotherMachine",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
         "Implementation internal/sandbox/attempts.go",
-        "Implementation internal/sandbox/runner.go"
+        "Implementation internal/sandbox/runner.go",
+        "Test-source internal/sandbox/retry_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
+        "spec/quint/attempts.qnt 1518a5f523d5eefdd14af9f5ccfa0b6b20a34506fa1fc6189b1b0807c08c5b36"
       ]
     },
     "dispatch/S11 A job's image is allow-listed and pinned": {
@@ -853,7 +875,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
+        "spec/quint/attempts.qnt 1518a5f523d5eefdd14af9f5ccfa0b6b20a34506fa1fc6189b1b0807c08c5b36"
       ]
     },
     "dispatch/S22 Only _grovetool writes the toolchain cache": {
