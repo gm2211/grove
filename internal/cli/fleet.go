@@ -118,6 +118,9 @@ var fleetWatchCmd = &cobra.Command{
 			return err
 		}
 
+		r.Options.HoldWhenLoadUnknown = true
+		r.Options.Replacements = &fleet.Replacements{}
+
 		return r.Run(cmd.Context(), interval)
 	},
 }
@@ -210,6 +213,9 @@ func printReconcileStatus(cmd *cobra.Command, cfg *config.Config) {
 	} else if len(status.LastPlan.Creates) > 0 || len(status.LastPlan.Deletes) > 0 {
 		line += fmt.Sprintf(", last plan: +%d/-%d", len(status.LastPlan.Creates), len(status.LastPlan.Deletes))
 	}
+	if n := len(status.LastPlan.Waiting); n > 0 {
+		line += fmt.Sprintf(", %d VM(s) waiting for their job before replacement", n)
+	}
 	fmt.Fprintln(cmd.OutOrStdout(), line)
 }
 
@@ -230,6 +236,11 @@ func newReconciler(cfg *config.Config) (*fleet.Reconciler, error) {
 	options, err := fleetOptions(cfg)
 	if err != nil {
 		return nil, err
+	}
+
+	// The drainer is the Nomad client, which can also say which VMs are busy.
+	if loads, ok := options.NodeDrainer.(nomad.NodeLoads); ok {
+		options.VMBusy = loads.VMLoads
 	}
 
 	return &fleet.Reconciler{
@@ -331,8 +342,20 @@ func printPlan(w io.Writer, plan fleet.Plan) {
 			m.Pool, m.Worker, m.Image, m.Reason, m.RetryAt.Local().Format("15:04"))
 	}
 
+	if plan.Unchecked != "" {
+		fmt.Fprintf(w, "! %s\n", plan.Unchecked)
+	}
+
+	for _, v := range plan.Waiting {
+		fmt.Fprintf(w, "~ wait   %-30s pool=%s worker=%s (running a job; replaced after it: %s)\n", v.Name, v.Pool, v.Worker, v.Reason)
+	}
+
+	for _, n := range plan.Resume {
+		fmt.Fprintf(w, "~ resume %-30s (matches fleet.yaml again; takes jobs again)\n", n.Name)
+	}
+
 	if plan.Empty() {
-		if len(plan.Blocked) == 0 {
+		if len(plan.Blocked) == 0 && len(plan.Waiting) == 0 {
 			fmt.Fprintln(w, "up to date")
 		}
 		return

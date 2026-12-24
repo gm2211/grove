@@ -103,11 +103,10 @@ artifacts, `agent` stays long-running with a 10m `kill_timeout`, `shell` skips t
 
 ```mermaid
 flowchart LR
+    T["grove drains the node\njust before the TTL"] --> A
     A["VM's Orchard TTL\nexpires (e.g. 12h)"] --> B["Orchard deletes the VM\nvia the normal path"]
     B --> C["ShutdownScript runs\ninside the guest first"]
-    C --> D["nomad node drain -self\n-enable -deadline 2h"]
-    D --> E["guest waits for\nzero allocations"]
-    E --> F["Orchard proceeds\nwith delete"]
+    C --> F["Orchard proceeds\nwith delete"]
     F --> G["grove fleet reconciler\nnotices VM is gone"]
     G --> H["recreates VM from\npool's image"]
     H -.->|"new TTL clock starts"| A
@@ -116,10 +115,12 @@ flowchart LR
     style H fill:transparent,stroke:#2f6f4f
 ```
 
-The guest drains itself — Orchard never learns Nomad exists, and Nomad never learns about VM
-lifecycle (ARCHITECTURE.md's "Recycling / hygiene"). No VM is on the tailnet: each reaches the
+The control plane drains the node (a guest drains itself only when Nomad runs without ACLs), and
+nothing in the guest waits for jobs — Orchard never learns Nomad exists, and Nomad never learns
+about VM lifecycle (ARCHITECTURE.md's "Recycling / hygiene"). No VM is on the tailnet: each reaches the
 control plane's Nomad through its host Mac's NAT.
 
 Same mechanism drives a forced recycle (`POST /api/v1/vms/{name}/recycle`, or the MCP
-`grove_recycle_vm` tool) — it's the TTL-expiry path run on demand instead of waiting for the
-clock, then the reconciler takes over exactly as above.
+`grove_recycle_vm` tool), except that there the control plane drains first and waits for the
+node's jobs (up to 2 hours) before deleting the VM. A VM that no longer matches `fleet.yaml` is
+waited for the same way. Then the reconciler takes over exactly as above.

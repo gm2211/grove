@@ -374,8 +374,8 @@ fi
 `
 
 // BuildShutdownScript renders the default guest ShutdownScript (for a Nomad without ACLs): drain
-// the local Nomad client, then wait (bounded by the returned timeout, defaulting to defaultShutdownTimeout) for zero
-// non-terminal allocations before Orchard deletes the VM. pool.ShutdownScript, if set, is
+// the local Nomad client (`nomad node drain -self` itself waits for the drain), then run
+// pollAllocsScript, which waits for nothing. pool.ShutdownScript, if set, is
 // appended verbatim after the generated part.
 func BuildShutdownScript(pool Pool) (script string, timeout time.Duration) {
 	return buildShutdownScript(pool, false)
@@ -384,7 +384,7 @@ func BuildShutdownScript(pool Pool) (script string, timeout time.Duration) {
 // buildShutdownScript is BuildShutdownScript, or, with Nomad ACLs on (nodeToken), the node-token
 // block whose placeholders Reconciler.Apply fills in with a freshly minted per-VM Nomad token, and
 // no drain: the token is read-only (nomad.NodeTokenPolicy), and the control plane drains the node
-// before the VM is deleted, so the script only waits for its allocations.
+// before the VM is deleted, and does the waiting for its jobs (replace.go).
 func buildShutdownScript(pool Pool, nodeToken bool) (script string, timeout time.Duration) {
 	timeout = pool.ShutdownTimeout.Std()
 	if timeout <= 0 {
@@ -805,6 +805,12 @@ fi
 // still pending/running, or until grove_deadline (set by the caller) passes. It prefers jq for
 // robust JSON parsing but falls back to a grep-based count so it still degrades gracefully on
 // images that don't ship jq.
+//
+// It never counts a job: `node status -self -json` prints the node (api.Node), which has no
+// Allocations field, so the loop exits at once. Making it wait would be wrong: Orchard's worker
+// runs the script inside its sync loop, and a worker silent for 3 minutes is marked offline. The
+// control plane waits instead (replace.go). The text is left as it is: a change to it would drift,
+// and so rebuild, every VM.
 const pollAllocsScript = `while :; do
   grove_status_json=$(nomad node status -self -json 2>/dev/null || echo '{}')
   if command -v jq >/dev/null 2>&1; then

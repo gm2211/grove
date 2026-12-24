@@ -79,11 +79,19 @@ Nothing long-lived is cleaned, only replaced:
 
 1. Every worker VM has an Orchard **TTL** (fork feature) — e.g. 12h.
 2. Just before it expires, grove drains the VM's Nomad node from the control plane (the VM's own
-   Nomad token is read-only). Orchard then deletes it via the normal path, which runs the VM's
-   **ShutdownScript** (fork feature) *inside the guest*: wait for zero allocations. Orchard never
-   learns Nomad exists. Every reconciler tick also takes a roll call of Nomad's nodes against
+   Nomad token is read-only), so no new job lands on it. Orchard then deletes it via the normal
+   path, which runs the VM's **ShutdownScript** (fork feature) *inside the guest*. The script does
+   not wait for jobs (and must not: Orchard's worker runs it inside its sync loop), so one still
+   running at the TTL is cut off. Orchard never learns Nomad exists. Every reconciler tick also takes a roll call of Nomad's nodes against
    Orchard's VMs and drains any node no VM accounts for (docs/OPERATIONS.md).
 3. grove's fleet reconciler notices the VM is gone and recreates it from the (freshly pulled) image.
+
+**A VM that no longer matches `fleet.yaml` (a new image, a changed size) is not replaced under a
+job.** An idle one is replaced on the next tick. A busy one is drained, so nothing new lands on
+it, and replaced on the first tick that sees it idle; Nomad stops what is still running 2 hours
+after the drain. The control plane does this waiting (`internal/fleet/replace.go`). A failed or
+boot-looping VM does not wait, a disconnected one waits 2 minutes, and changing the spec back
+makes the drained node take jobs again. It needs Nomad over mutual TLS with a token.
 
 **No VM joins the tailnet.** A shared VM's Nomad client dials the control plane's RPC address
 (resolved to an IP by the control plane, since guests use public DNS) through its host Mac's NAT;

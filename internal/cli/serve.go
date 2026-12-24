@@ -559,6 +559,9 @@ type fleetReconcileLoop struct {
 	// skips that.
 	nomadNodes nomad.Client
 
+	// replacements remembers the VMs waiting for their jobs before they are replaced.
+	replacements fleet.Replacements
+
 	// jobs, vmLoads and tracker feed elastic pools' autoscaling (see fleet.JobLoad); nil leaves
 	// elastic pools at their current size.
 	jobs    dispatch.Service
@@ -674,6 +677,8 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 	}
 
 	options.Load = l.jobLoad(ctx, time.Now())
+	options.HoldWhenLoadUnknown = true
+	options.Replacements = &l.replacements
 	options.BrokerCAs = l.brokerCAs
 	options.VMFirewalls = l.vmFirewalls
 	options.Rejoins = l.rejoins
@@ -748,6 +753,10 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 		l.warnedRollCall.clear()
 	}
 
+	for _, w := range l.replacements.Announce(plan.Waiting) {
+		slog.Info("serve: fleet reconciler: VM is waiting for its job before it is replaced", "vm", w.Name, "reason", w.Reason)
+	}
+
 	if !plan.Empty() {
 		slog.Info("fleet: " + planSummary(plan))
 		if err := r.Apply(ctx, plan); err != nil {
@@ -818,6 +827,14 @@ func refusedSummary(refused map[string]string) string {
 // reconciler's per-tick Info log — only called when the plan actually does something.
 func planSummary(plan fleet.Plan) string {
 	parts := make([]string, 0, len(plan.Creates)+len(plan.Deletes))
+	for _, w := range plan.Waiting {
+		if len(w.Drain) > 0 {
+			parts = append(parts, "~drain "+w.Name+" ("+w.Reason+")")
+		}
+	}
+	for _, n := range plan.Resume {
+		parts = append(parts, "~resume "+n.Name)
+	}
 	for _, c := range plan.Creates {
 		part := "+create " + c.Spec.Name
 		if c.Reason != "" {

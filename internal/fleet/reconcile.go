@@ -70,6 +70,14 @@ type Options struct {
 	// Load sizes elastic pools (see Pool.MaxPerWorker and autoscale.go). Nil keeps each elastic
 	// pool at its current size, clamped to its bounds.
 	Load *JobLoad
+	// VMBusy says which VMs run a job when Load is nil (`grove fleet`, which has no job queue to
+	// build a JobLoad from). Read at most once per Plan.
+	VMBusy func(context.Context) (map[string]bool, error)
+	// HoldWhenLoadUnknown makes a VM that no longer matches its spec wait on a tick that couldn't
+	// tell which VMs are busy, as a loop must. False replaces it at once, for a one-off run.
+	HoldWhenLoadUnknown bool
+	// Replacements remembers the VMs waiting for their jobs across ticks. Nil remembers nothing.
+	Replacements *Replacements
 	// BrokerCAs, when set, rebuilds an idle shared VM that booted before its worker's credential
 	// broker made the CA it serves now (see BrokerCAs). Nil never does.
 	BrokerCAs *BrokerCAs
@@ -140,6 +148,12 @@ type PlannedBlock struct {
 type Plan struct {
 	Creates []PlannedCreate
 	Deletes []PlannedDelete
+	// Waiting lists the VMs that are to be replaced once the job they run is done. Additive.
+	Waiting []PlannedWait
+	// Resume lists nodes drained for a replacement that is no longer wanted.
+	Resume []PlannedResume
+	// Unchecked, when set, says why VMs are replaced without knowing whether they run a job.
+	Unchecked string
 	// Blocked lists pools whose VMs can't be built with the current configuration (see
 	// isolationProblem). A blocked pool gets no new VMs; its already-isolated VMs keep
 	// running, and any other VM of it is deleted, so a pool asked to be isolated never keeps an
@@ -175,7 +189,12 @@ type PlannedPause struct {
 
 // Empty reports whether applying this Plan would be a no-op.
 func (p Plan) Empty() bool {
-	return len(p.Creates) == 0 && len(p.Deletes) == 0
+	for _, w := range p.Waiting {
+		if len(w.Drain) > 0 {
+			return false
+		}
+	}
+	return len(p.Creates) == 0 && len(p.Deletes) == 0 && len(p.Resume) == 0
 }
 
 // BlockedError summarises Blocked as one error, or returns nil when no pool is blocked, so
@@ -213,6 +232,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 	noImage := make(map[string]bool)       // "pool/worker" that can't get the pool's image for now
 	noFirewall := make(map[string]string)  // "pool/worker" → vmFirewallBlock
 	scaled := r.scale(workers, vms)
+	replace := &replacing{r: r}
 
 	for _, pool := range r.Spec.Pools {
 		if pool.Machines() {
@@ -309,9 +329,14 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 						why, due = r.rejoinRebuild(pool, worker.Name, existing), true
 					}
 					if why == "" || !due {
+						if !pool.Isolated() {
+							replace.resume(ctx, &plan, existing)
+						}
 						continue // already up to date, or unhealthy too recently to rebuild yet
 					}
 					reason = why
+				} else if ok && !pool.Isolated() && replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, reason, existing) {
+					continue
 				}
 
 				if ok {
@@ -385,6 +410,8 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 
 	sort.Slice(plan.Creates, func(i, j int) bool { return plan.Creates[i].Spec.Name < plan.Creates[j].Spec.Name })
 	sort.Slice(plan.Deletes, func(i, j int) bool { return plan.Deletes[i].Name < plan.Deletes[j].Name })
+	sort.Slice(plan.Waiting, func(i, j int) bool { return plan.Waiting[i].Name < plan.Waiting[j].Name })
+	sort.Slice(plan.Resume, func(i, j int) bool { return plan.Resume[i].Name < plan.Resume[j].Name })
 
 	return plan, nil
 }
@@ -441,9 +468,10 @@ func (r *Reconciler) unhealthyVMDue(vm orchard.VM) (why string, due bool) {
 	return why, vm.CreatedAt.IsZero() || r.Options.now().Sub(vm.CreatedAt) >= FailedVMRetry
 }
 
-// Apply executes a Plan: deletes first (so a spec-changed VM's old copy is gone before its
+// Apply executes a Plan: node drains and resumes (see Plan.Waiting), then deletes (so a spec-changed VM's old copy is gone before its
 // replacement is created), then creates.
 func (r *Reconciler) Apply(ctx context.Context, plan Plan) error {
+	r.drainAndResume(ctx, plan)
 	r.drainBeforeDelete(ctx, plan.Deletes)
 	for _, d := range plan.Deletes {
 		if err := r.Client.DeleteVM(ctx, d.Name); err != nil {
@@ -568,6 +596,10 @@ func (r *Reconciler) Run(ctx context.Context, interval time.Duration) error {
 			}
 		}
 		lastBlocked = blocked
+
+		for _, w := range r.Options.Replacements.Announce(plan.Waiting) {
+			logger.Printf("fleet: %s is waiting for its job before it is replaced (%s)", w.Name, w.Reason)
+		}
 
 		if err := r.Apply(ctx, plan); err != nil {
 			logger.Printf("fleet: apply failed: %v", err)
