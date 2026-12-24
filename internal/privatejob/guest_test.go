@@ -34,8 +34,8 @@ func fakeModelServer(port string) {
 		fmt.Println("server got:", string(body))
 		fmt.Fprintln(os.Stderr, "server got:", string(body))
 		var req struct {
-			Model    string `json:"model"`
-			Stream   bool   `json:"stream"`
+			Model    string                     `json:"model"`
+			Stream   bool                       `json:"stream"`
 			Messages []struct{ Content string } `json:"messages"`
 		}
 		_ = json.Unmarshal(body, &req)

@@ -92,6 +92,7 @@ func (k *Keys) TakeWithInput(ticket string) ([]byte, string, bool) {
 	}
 	out := append([]byte(nil), h.key...)
 	clear(h.key)
+	// The ticket stays, keyless and inputless, until its expiry, so Put can't reuse it.
 	k.keys[ticket] = heldKey{expires: h.expires}
 	return out, h.input, true
 }
@@ -99,18 +100,8 @@ func (k *Keys) TakeWithInput(ticket string) ([]byte, string, bool) {
 // Take hands over the key held under ticket and forgets it: a second Take of the same ticket gets
 // nothing. The caller must clear the returned slice once it has passed the key on.
 func (k *Keys) Take(ticket string) ([]byte, bool) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.expireLocked()
-	h, ok := k.keys[ticket]
-	if !ok || h.key == nil {
-		return nil, false
-	}
-	out := append([]byte(nil), h.key...)
-	clear(h.key)
-	// The ticket stays, keyless, until its expiry, so Put can't reuse it.
-	k.keys[ticket] = heldKey{expires: h.expires}
-	return out, true
+	key, _, ok := k.TakeWithInput(ticket)
+	return key, ok
 }
 
 // Drop forgets the key under ticket without handing it over (the job was canceled or refused).

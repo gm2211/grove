@@ -1,0 +1,11 @@
+# Private jobs, wired
+
+The private-jobs change built the parts; this one runs them. `JobRequest.Private` is admitted and
+dispatched with its key and sealed input held only in grove serve's memory; the operator-only
+`POST /private/take` hands them to the job's runner once (S7 gains `/private/`); `grove sandbox
+run` makes a RAM disk in the offline macOS VM, pushes the key, the input and grove's own binary on
+the exec channel's stdin, and keeps only frame lines of the output; `grove private-guest` runs the
+model server on loopback under a Seatbelt profile and prints only sealed frames; and
+`privateModels` in fleet.yaml shares `/Users/Shared/grove-models` read-only (F7).
+
+S26 and S27 keep their statements and gain the tests and files that now hold them.
