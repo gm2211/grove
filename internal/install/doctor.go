@@ -142,6 +142,9 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 			results = append(results, checkWorkerDaemon(ctx, r, opts), checkLoginSession(ctx, r, opts))
 		}
 		results = append(results, checkWorkerShape(ctx, opts, cfg))
+		if c := checkTartVersion(ctx, r, opts); c != nil {
+			results = append(results, *c)
+		}
 		results = append(results, checkHeadlessTart(ctx, r, opts))
 		results = append(results, checkBroker(ctx, r, opts))
 		if cfg == nil || cfg.Server.Listen == "" { // the control plane's own vms-joined covers its Mac

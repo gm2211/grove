@@ -152,6 +152,7 @@ func TestWorkerPlan_BrewTrustDoesNotBlockWhenTartIsNotHomebrews(t *testing.T) {
 	scriptTapInfo(r, "openai/tools", false, false)
 	r.Script("brew --prefix", FakeResult{Stdout: "/fake-brew\n"})
 	r.Script("stat -f %Su /fake-brew", FakeResult{Stdout: "someone-else-zzz\n"})
+	scriptTartBundle(r, app, TartVersion)
 	steps, err := BuildPlan(r, opts, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -249,6 +250,7 @@ func TestTartStep_InstallsThePinnedTarballWhenHomebrewIsForeign(t *testing.T) {
 		t.Error("extraction directory left behind")
 	}
 	// Idempotent: a second run is satisfied, and re-running Apply replaces its own link.
+	scriptTartBundle(fr, resolvedPath(dest), TartVersion)
 	if ok, _ := step.Check(context.Background()); !ok {
 		t.Error("Tart not reported installed afterwards")
 	}
@@ -347,5 +349,158 @@ func TestWorkerPlan_BrewTrustIsSatisfiedWhenTartWillComeFromTheTarball(t *testin
 	}
 	if ok, _ := stepNamed(t, steps, "tart").Check(context.Background()); ok {
 		t.Error("tart step satisfied with no Tart")
+	}
+}
+
+func TestTartStep_UpgradesOnlyAnOlderManagedTart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		version   string
+		satisfied bool
+	}{
+		"older":                  {"2.37.0", false},
+		"older by number":        {"2.9", false},
+		"equal":                  {TartVersion, true},
+		"newer":                  {"2.100.0", true},
+		"newer major":            {"3.0", true},
+		"unreadable (empty)":     {"", false},
+		"unreadable (not a num)": {"${VERSION}", false},
+	} {
+		for brew, script := range map[string]func(*FakeRunner){"foreign brew": scriptForeignBrew, "own brew": func(*FakeRunner) {}} {
+			t.Run(name+", "+brew, func(t *testing.T) {
+				opts := testWorkerOptions(t.TempDir())
+				managed := makeTartBundle(t, groveManagedTartApp(opts))
+				fr := NewFakeRunner()
+				script(fr)
+				scriptTartBundle(fr, managed, tc.version)
+				scriptTartTarball(fr, opts)
+				scriptTartBundle(fr, groveManagedTartApp(opts)+".extract/tart.app", TartVersion)
+				step := tartStep(tarFakeRunner{fr, t}, opts, io.Discard)
+				ok, err := step.Check(context.Background())
+				if err != nil || ok != tc.satisfied {
+					t.Fatalf("Check = %v, %v; want %v", ok, err, tc.satisfied)
+				}
+				if ok {
+					return
+				}
+				if err := step.Apply(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				if !fr.CalledWith("/usr/bin/tar -xzf " + filepath.Join(downloadDir(opts), "tart-"+TartVersion+".tar.gz") + " -C " + groveManagedTartApp(opts) + ".extract tart.app") {
+					t.Errorf("did not reinstall from the release; calls: %v", fr.Calls)
+				}
+				for _, c := range fr.Calls {
+					if c.Name == "brew" && len(c.Args) > 0 && (c.Args[0] == "install" || c.Args[0] == "upgrade") {
+						t.Errorf("ran %s", c)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestTartStep_LeavesAnOldHomebrewTartAlone(t *testing.T) {
+	for name, script := range map[string]func(*FakeRunner){"foreign brew": scriptForeignBrew, "own brew": func(*FakeRunner) {}} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			brewApp := makeTartBundle(t, filepath.Join(home, "brew", "opt", "tart", "libexec", "tart.app"))
+			// An old copy of grove's own lying around is not the one in effect.
+			managed := makeTartBundle(t, groveManagedTartApp(testWorkerOptions(home)))
+			opts := tartOnPath(testWorkerOptions(home), filepath.Join(brewApp, "Contents", "MacOS", "tart"))
+			r := NewFakeRunner()
+			script(r)
+			r.Script("brew --prefix tart", FakeResult{Stdout: filepath.Join(home, "brew", "opt", "tart") + "\n"})
+			scriptTartBundle(r, brewApp, "2.37.0")
+			scriptTartBundle(r, managed, "2.37.0")
+			if ok, err := tartStep(r, opts, io.Discard).Check(context.Background()); err != nil || !ok {
+				t.Fatalf("Check = %v, %v; want satisfied", ok, err)
+			}
+		})
+	}
+}
+
+// upgradingTarRunner reports the pinned version at the managed bundle once the new one is extracted.
+type upgradingTarRunner struct {
+	tarFakeRunner
+	dest string
+}
+
+func (u upgradingTarRunner) Run(ctx context.Context, name string, args ...string) (string, string, error) {
+	if name == "/usr/bin/tar" {
+		scriptTartBundle(u.FakeRunner, u.dest, TartVersion)
+	}
+	return u.tarFakeRunner.Run(ctx, name, args...)
+}
+
+func TestTartUpgrade_RemakesTheCopyAndRestartsTheWorker(t *testing.T) {
+	ctx := context.Background()
+	opts := testWorkerOptions(t.TempDir())
+	managed := makeTartBundle(t, groveManagedTartApp(opts))
+	fr := NewFakeRunner()
+	scriptForeignBrew(fr)
+	laysDownCopy(t, fr, opts, "2.37.0") // the copy's files; its source is rewritten below
+	fr.Script("brew --prefix tart", FakeResult{Err: errors.New("no formula")})
+	scriptTartBundle(fr, managed, "2.37.0")
+	old := tartSource{App: managed, Version: "2.37.0", CDHash: "fedc1ee5"}
+	if err := os.WriteFile(groveTartProvenancePath(opts), []byte(old.provenance()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scriptTartTarball(fr, opts)
+	scriptTartBundle(fr, groveManagedTartApp(opts)+".extract/tart.app", TartVersion)
+	fr.Script("launchctl print system/"+orchardWorkerLabel, FakeResult{Stdout: "\tpid = 4242\n"})
+	r := upgradingTarRunner{tarFakeRunner{fr, t}, managed}
+
+	results, err := RunPlan(ctx, []Step{tartStep(r, opts, io.Discard), tartHeadlessStep(r, opts)}, PlanOptions{Out: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 || !results[0].Applied || !results[1].Applied {
+		t.Fatalf("results = %+v; want both applied", results)
+	}
+	if prov, _ := os.ReadFile(groveTartProvenancePath(opts)); !strings.Contains(string(prov), "version="+TartVersion+"\n") {
+		t.Errorf("the copy was not re-made: %q", prov)
+	}
+	if !fr.CalledWith("kill -TERM 4242") {
+		t.Errorf("the worker was not restarted; calls: %v", fr.Calls)
+	}
+}
+
+func TestDoctorTartVersion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		source, version string
+		ok, person      bool
+		remedy          string
+	}{
+		"managed older":      {"managed", "2.37.0", false, false, "grove install --role worker"},
+		"managed equal":      {"managed", TartVersion, true, false, ""},
+		"managed newer":      {"managed", "3.0.0", true, false, ""},
+		"managed unreadable": {"managed", "", false, false, "grove install --role worker"},
+		"homebrew older":     {"brew", "2.9.0", false, true, "brew upgrade tart"},
+		"homebrew equal":     {"brew", TartVersion, true, false, ""},
+		"other older":        {"path", "2.37.0", false, true, "the way it was installed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			opts := testWorkerOptions(home)
+			r := NewFakeRunner()
+			var app string
+			switch tc.source {
+			case "managed":
+				app = makeTartBundle(t, groveManagedTartApp(opts))
+			case "brew":
+				app = makeTartBundle(t, filepath.Join(home, "brew", "opt", "tart", "libexec", "tart.app"))
+				r.Script("brew --prefix tart", FakeResult{Stdout: filepath.Join(home, "brew", "opt", "tart") + "\n"})
+			case "path":
+				app = makeTartBundle(t, filepath.Join(home, "vendor", "tart.app"))
+				opts = tartOnPath(opts, filepath.Join(app, "Contents", "MacOS", "tart"))
+			}
+			scriptTartBundle(r, app, tc.version)
+			c := checkTartVersion(context.Background(), r, opts)
+			if c == nil || c.OK != tc.ok || c.Person != tc.person || !strings.Contains(c.Remediation, tc.remedy) {
+				t.Fatalf("got %+v", c)
+			}
+		})
+	}
+	if c := checkTartVersion(context.Background(), NewFakeRunner(), testWorkerOptions(t.TempDir())); c != nil {
+		t.Errorf("no tart: %+v", c)
 	}
 }

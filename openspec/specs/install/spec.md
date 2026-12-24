@@ -26,6 +26,34 @@ and nothing installed from it. A platform with no pin SHALL be refused.
 - **WHEN** the downloaded Nomad archive's SHA-256 differs from the pin
 - **THEN** the file is deleted and no install, chmod or unzip runs
 
+### Requirement: I4 grove's own Tart keeps up with the pinned release
+
+When the Tart in effect on a worker is the copy grove installed from the release tarball and it is
+older than the pinned release, or its version cannot be read, the worker install SHALL reinstall it
+from that release, re-make the background-only copy and restart the worker. grove SHALL NOT downgrade
+a newer one, and SHALL NOT upgrade a Tart that Homebrew or anyone else installed. The doctor SHALL
+fail for a Tart older than the pinned release, whatever installed it.
+
+- Formal: none (one version compare deciding one install step, with no state to model; the tests drive the step, the plan and the doctor through the fake runner)
+- Verify: test TestTartStep_UpgradesOnlyAnOlderManagedTart
+- Verify: test TestTartStep_LeavesAnOldHomebrewTartAlone
+- Verify: test TestTartUpgrade_RemakesTheCopyAndRestartsTheWorker
+- Verify: test TestDoctorTartVersion
+- Implementation: internal/install/tartinstall.go
+- Implementation: internal/install/doctor.go
+- Implementation: internal/install/tartheadless.go
+- Test-source: internal/install/tartinstall_test.go
+
+#### Scenario: The pinned release moves
+
+- **WHEN** grove's own Tart is 2.37.0, the pin is newer and the worker install runs again
+- **THEN** the pinned release replaces it, the copy is re-made from it and the worker restarts
+
+#### Scenario: Homebrew's Tart is old
+
+- **WHEN** the Tart in effect is Homebrew's and older than the pin
+- **THEN** the install leaves it, and the doctor fails with `brew upgrade tart` as the remedy
+
 ### Requirement: I2 A worker's login keychain is reported and unlocked, never stored
 
 A worker Mac's wrapper SHALL say whether the worker user's login keychain is unlocked in the worker

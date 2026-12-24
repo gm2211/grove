@@ -354,6 +354,40 @@ func buildGroveTart(ctx context.Context, r Runner, opts Options, src tartSource)
 	return nil
 }
 
+// checkTartVersion fails when the tart in effect, wherever it came from, is older than TartVersion:
+// the Orchard worker passes `tart run` flags an older one refuses, and every VM fails. It returns nil
+// when there is no tart.app to read (checkTart reports a missing tart).
+func checkTartVersion(ctx context.Context, r Runner, opts Options) *CheckResult {
+	const name = "tart-version"
+	const reinstall = "`grove install --role worker`"
+	src, err := installedTartSource(ctx, r, opts, false)
+	managed := isDir(groveManagedTartApp(opts)) && src.App == resolvedPath(groveManagedTartApp(opts))
+	older, ok := tartOlderThanPinned(src.Version)
+	if err != nil || !ok {
+		if !managed {
+			return nil
+		}
+		return &CheckResult{Name: name, OK: false, Detail: "cannot read the version of the Tart at " + src.App, Remediation: "run " + reinstall}
+	}
+	if !older {
+		return &CheckResult{Name: name, OK: true, Detail: "Tart " + src.Version}
+	}
+	res := &CheckResult{Name: name, OK: false,
+		Detail: fmt.Sprintf("Tart %s at %s is older than %s; VMs can fail to start", src.Version, src.App, TartVersion)}
+	if managed {
+		res.Remediation = "run " + reinstall
+		return res
+	}
+	// Re-running the install upgrades only grove's own copy.
+	res.Person = true
+	if brewApp, found := brewTartApp(ctx, r); found && src.App == brewApp {
+		res.Remediation = "run `brew upgrade tart` (as Homebrew's owner), then " + reinstall
+	} else {
+		res.Remediation = "upgrade that Tart the way it was installed, then run " + reinstall
+	}
+	return res
+}
+
 // checkHeadlessTart is the doctor's view of the same copy.
 func checkHeadlessTart(ctx context.Context, r Runner, opts Options) CheckResult {
 	const name = "headless-tart"

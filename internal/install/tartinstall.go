@@ -1,11 +1,14 @@
 package install
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 // Tart normally comes from Homebrew. A worker that runs as its own user on a Mac whose Homebrew
@@ -26,9 +29,49 @@ func groveManagedTartExecutable(opts Options) string {
 // groveManagedTartLink is the `tart` on the user's PATH that points into the managed bundle.
 func groveManagedTartLink(opts Options) string { return filepath.Join(orchardBinDir(opts), "tart") }
 
-// tartUsable is the tart step's check: a `tart` on PATH, or grove's own install.
+// tartUsable reports whether there is a tart at all: one on PATH, or grove's own install.
 func tartUsable(opts Options) bool {
 	return onPath(opts.lookPath(), "tart") || isRegularFile(groveManagedTartExecutable(opts))
+}
+
+// outdatedManagedTart reports whether the tart in effect (installedTartSource) is grove's own bundle
+// and it is older than TartVersion, or its version can't be read. Homebrew's tart, and any other,
+// is not grove's to upgrade. A newer one is never downgraded.
+func outdatedManagedTart(ctx context.Context, r Runner, opts Options) bool {
+	managed := groveManagedTartApp(opts)
+	if !isDir(managed) {
+		return false
+	}
+	src, err := installedTartSource(ctx, r, opts, false)
+	if src.App != resolvedPath(managed) {
+		return false
+	}
+	older, ok := tartOlderThanPinned(src.Version)
+	return err != nil || !ok || older
+}
+
+// tartOlderThanPinned compares a Tart version with TartVersion, number by number (2.9 is older than
+// 2.41). ok is false when version isn't dot-separated numbers.
+func tartOlderThanPinned(version string) (older, ok bool) {
+	have := strings.Split(version, ".")
+	want := strings.Split(TartVersion, ".")
+	diff := 0
+	for i := 0; i < max(len(have), len(want)); i++ {
+		var h, w int
+		var err error
+		if i < len(have) {
+			if h, err = strconv.Atoi(have[i]); err != nil {
+				return false, false
+			}
+		}
+		if i < len(want) {
+			w, _ = strconv.Atoi(want[i])
+		}
+		if diff == 0 {
+			diff = cmp.Compare(h, w)
+		}
+	}
+	return diff < 0, true
 }
 
 // tartCommand is the `tart` grove runs for its own registry login: the one on PATH, else grove's
@@ -60,12 +103,15 @@ func tartBrewInstallPending(ctx context.Context, r Runner, opts Options) bool {
 func tartStep(r Runner, opts Options, out io.Writer) Step {
 	return Step{
 		Name: "tart",
-		Description: fmt.Sprintf("Install Tart (`brew install openai/tools/tart`, falling back to `brew install cirruslabs/cli/tart` if that tap doesn't have it). If Homebrew belongs to another user, install Tart %s from its release tarball instead (pinned SHA-256; bundle id, signature and team checked) into %s, linked at %s.",
+		Description: fmt.Sprintf("Install Tart (`brew install openai/tools/tart`, falling back to `brew install cirruslabs/cli/tart` if that tap doesn't have it). If Homebrew belongs to another user, install Tart %s from its release tarball instead (pinned SHA-256; bundle id, signature and team checked) into %s, linked at %s. That copy of grove's is reinstalled when it is older than the pinned release; Homebrew's Tart is left to `brew upgrade`.",
 			TartVersion, groveManagedTartApp(opts), groveManagedTartLink(opts)),
 		Check: func(ctx context.Context) (bool, error) {
-			return tartUsable(opts), nil
+			return tartUsable(opts) && !outdatedManagedTart(ctx, r, opts), nil
 		},
 		Apply: func(ctx context.Context) error {
+			if tartUsable(opts) && outdatedManagedTart(ctx, r, opts) {
+				return installTartFromRelease(ctx, r, opts, out)
+			}
 			if _, _, _, foreign := brewForeignOwner(ctx, r); foreign {
 				return installTartFromRelease(ctx, r, opts, out)
 			}
@@ -93,7 +139,7 @@ func installTartFromRelease(ctx context.Context, r Runner, opts Options, out io.
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "        Homebrew is not this user's; installing Tart %s from its release tarball instead.\n", TartVersion)
+	fmt.Fprintf(out, "        Installing Tart %s from its release tarball.\n", TartVersion)
 	staged, err := fetchVerified(ctx, r, opts, d)
 	if err != nil {
 		return err

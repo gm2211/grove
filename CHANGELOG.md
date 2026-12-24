@@ -4,6 +4,11 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **grove's own Tart is upgraded when the pinned release moves.** A worker whose Homebrew belongs to
+  another user kept the Tart grove had first installed, and its VMs failed once Orchard passed
+  `tart run` a flag that Tart did not know. Re-running the worker install now replaces it, and
+  `grove doctor` fails for any Tart older than the pinned release.
+
 - **Specify and its tools come with grove's images.** Every Linux job and, once its image is rebuilt,
   every macOS VM has `specify`, Quint with Apalache and TLC, Lean, AEL, LemmaScript, Dafny, Verus and
   OpenSpec on `PATH`. `images/formal-tools/update.py` moves them to the latest Specify release, and a

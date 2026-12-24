@@ -1537,6 +1537,11 @@ how much room a worker Mac has left.
   (`~/Applications/Grove Tart.app`), made from the Homebrew version at install time. After the
   upgrade, re-run `grove install --role worker` to re-make the copy (and restart the worker);
   `grove doctor`'s `headless-tart` check fails until you do.
+- **grove's own Tart** (`~/.local/lib/grove/tart.app`, on a worker that can't use Homebrew):
+  `grove install --role worker` reinstalls it when it is older than the release grove pins, re-makes
+  the copy and restarts the worker; a newer one is kept. `grove doctor`'s `tart-version` check fails
+  for any older Tart. grove never upgrades Homebrew's: run `brew upgrade tart` as Homebrew's owner,
+  then the install.
 - **A Homebrew upgrade adds the third-party-tap trust gate**: `brew update && brew upgrade` on a Mac
   that already has `tart`/`nomad` installed can pick up a Homebrew version that now refuses
   to load formulae from an untrusted tap (`Error: Refusing to load formula … from untrusted tap …`)

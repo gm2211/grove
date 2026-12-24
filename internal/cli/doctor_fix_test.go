@@ -9,6 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/gm2211/grove/internal/install"
 )
 
 // runRoot runs the real command tree, the way a person typing grove does, so a flag that isn't
@@ -84,5 +86,18 @@ func TestDoctorHelpShowsFixAndUpdateIsACommand(t *testing.T) {
 		if err != nil || !strings.Contains(out, "--check") {
 			t.Fatalf("grove %s --help: err %v\n%s", name, err, out)
 		}
+	}
+}
+
+// `grove doctor --fix` repairs an outdated grove-managed Tart by re-running the worker install,
+// whose tart step reinstalls it.
+func TestDoctorFixRerunsTheWorkerInstall(t *testing.T) {
+	r := install.NewFakeRunner()
+	var out strings.Builder
+	if err := fixWorkerInstall(context.Background(), strings.NewReader(""), &out, r, "/x/grove", true); err != nil {
+		t.Fatal(err)
+	}
+	if !r.CalledWith("/x/grove install --role worker") {
+		t.Errorf("calls: %v", r.Calls)
 	}
 }
