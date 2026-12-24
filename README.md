@@ -186,7 +186,7 @@ English, each in the tool that fits it:
 | **Lean 4** proofs | a decision, for every possible input | route scopes, artifact paths, the broker's header swap |
 | **CodeQL** taint queries | every path a secret can take through the Go code | job secrets, the private-repo token, broker credentials, node keys |
 | **[Specify](https://github.com/gm2211/specify)** gate | the properties as OpenSpec requirements with stable IDs, each linked to its model checks, theorems and Go tests; forbidden imports between components | `openspec/specs`, `.ael`, checked with `formal/specify gate` |
-| **Go** conformance tests | that each model matches the real package | Go vs Lean on 24,860 route and method pairs; 500 random fleets; the snooze races replayed |
+| **Go** conformance tests | that each model matches the real package | Go vs Lean on 28,940 route and method pairs; 500 random fleets; the snooze races replayed |
 
 What holds:
 

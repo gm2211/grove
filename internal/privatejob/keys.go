@@ -14,9 +14,11 @@ const DefaultKeyTTL = 30 * time.Minute
 // can't fill grove serve's memory.
 const MaxKeys = 256
 
-// Keys holds private jobs' keys in memory only, each until it is taken once or expires. It is the
-// only place in grove a private job's key is kept, and it never writes anything: no file, no log,
-// no API answer. A key is zeroed as it leaves.
+// Keys holds private jobs' keys, and their sealed input, in memory only, each until it is taken
+// once or expires. It is the only place in grove a private job's key is kept, and it never writes
+// anything: no file, no log, no API answer. A key is zeroed as it leaves. The input is ciphertext,
+// held here rather than in the dispatch payload so that Nomad's state on disk holds not even that,
+// and so that an input is not bound by Nomad's 16 KiB payload limit.
 type Keys struct {
 	mu   sync.Mutex
 	now  func() time.Time
@@ -26,8 +28,12 @@ type Keys struct {
 
 type heldKey struct {
 	key     []byte
+	input   string
 	expires time.Time
 }
+
+// MaxHeldInput bounds the sealed input held at once, across every waiting job.
+const MaxHeldInput = 64 << 20
 
 // NewKeys returns an empty store with DefaultKeyTTL.
 func NewKeys() *Keys { return &Keys{now: time.Now, ttl: DefaultKeyTTL, keys: map[string]heldKey{}} }
@@ -42,7 +48,13 @@ var (
 
 // Put holds a copy of key under ticket. A ticket names one key once: putting it again, even after
 // the first key was taken, is refused, so no one can swap the key of a job that is waiting.
-func (k *Keys) Put(ticket string, key []byte) error {
+func (k *Keys) Put(ticket string, key []byte) error { return k.PutWithInput(ticket, key, "") }
+
+// ErrInputFull: the waiting jobs' inputs would take more than MaxHeldInput.
+var ErrInputFull = errors.New("privatejob: too much private input waiting for its VM")
+
+// PutWithInput holds key and the job's sealed input (one frame line) under ticket, as Put does.
+func (k *Keys) PutWithInput(ticket string, key []byte, input string) error {
 	if !TicketRE.MatchString(ticket) {
 		return ErrBadTicket
 	}
@@ -58,8 +70,30 @@ func (k *Keys) Put(ticket string, key []byte) error {
 	if len(k.keys) >= MaxKeys {
 		return ErrFull
 	}
-	k.keys[ticket] = heldKey{key: append([]byte(nil), key...), expires: k.now().Add(k.ttl)}
+	held := len(input)
+	for _, h := range k.keys {
+		held += len(h.input)
+	}
+	if held > MaxHeldInput {
+		return ErrInputFull
+	}
+	k.keys[ticket] = heldKey{key: append([]byte(nil), key...), input: input, expires: k.now().Add(k.ttl)}
 	return nil
+}
+
+// TakeWithInput is Take, and also hands over the job's sealed input.
+func (k *Keys) TakeWithInput(ticket string) ([]byte, string, bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.expireLocked()
+	h, ok := k.keys[ticket]
+	if !ok || h.key == nil {
+		return nil, "", false
+	}
+	out := append([]byte(nil), h.key...)
+	clear(h.key)
+	k.keys[ticket] = heldKey{expires: h.expires}
+	return out, h.input, true
 }
 
 // Take hands over the key held under ticket and forgets it: a second Take of the same ticket gets

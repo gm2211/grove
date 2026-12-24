@@ -21,11 +21,39 @@ memory while it runs, and once it is over no place SHALL hold its plaintext or i
 - Verify: test TestKeysExpireWhatNobodyTook
 - Verify: test TestKeysRefuseBadInputAndBoundMemory
 - Verify: test TestDropForgetsWithoutHandingOver
+- Verify: test TestSubmitPrivate_KeepsOnlyBookkeeping
+- Verify: test TestSubmitPrivate_RefusesWhatAdmitRefuses
+- Verify: test TestSubmitPrivate_DispatchFailureForgetsTheKey
+- Verify: test TestCancelPrivate_ForgetsTheKey
+- Verify: test TestPrivateTake_OnceToTheOperatorOnly
+- Verify: test TestPrivateTake_OffWithoutAStore
+- Verify: test TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk
+- Verify: test TestValidatePrivate_RefusesAnythingButAPrivateJob
+- Verify: test TestGuestPrintsOnlyFramesAndDeletesItsInputs
+- Verify: test TestGuestFailsQuietly
+- Verify: test TestGuestRefusesARunDirOffTheRAMDisk
+- Verify: test TestSandboxProfileDeniesNetworkAndWrites
 - Implementation: internal/privatejob/privatejob.go
 - Implementation: internal/privatejob/admit.go
 - Implementation: internal/privatejob/keys.go
+- Implementation: internal/privatejob/guest.go
+- Implementation: internal/dispatch/private.go
+- Implementation: internal/server/handlers_private.go
+- Implementation: internal/sandbox/private.go
+- Implementation: internal/cli/sandbox_private.go
+- Implementation: internal/cli/private_guest.go
+- Implementation: internal/cli/sandbox.go
+- Implementation: internal/sandbox/sandbox.go
+- Implementation: internal/sandbox/macos.go
+- Implementation: internal/sandbox/bundle.go
+- Implementation: internal/dispatch/dispatch.go
+- Implementation: nomad/jobs/sandbox.nomad.hcl
 - Test-source: internal/conformance/privatejob_test.go
 - Test-source: internal/privatejob/privatejob_test.go
+- Test-source: internal/privatejob/guest_test.go
+- Test-source: internal/dispatch/private_test.go
+- Test-source: internal/server/handlers_private_test.go
+- Test-source: internal/sandbox/private_test.go
 
 #### Scenario: A private job asks for env
 
@@ -36,6 +64,11 @@ memory while it runs, and once it is over no place SHALL hold its plaintext or i
 
 - **WHEN** the runner takes a private job's key and anything asks for it again
 - **THEN** the second ask gets nothing, and the key is no longer in memory
+
+#### Scenario: Argos's own credential asks for a key
+
+- **WHEN** a dispatch-scoped credential calls POST /private/take
+- **THEN** it is refused, and only the operator token (the control plane's runner) gets the key, once
 
 ### Requirement: S27 Only sealed frames leave a private job's VM
 
@@ -48,7 +81,10 @@ the program prints by itself never reaches Nomad's logs.
 - Verify: test TestSealOpenRoundTrip
 - Verify: test TestFrameHidesTheWordsAndTheirExactSize
 - Verify: test TestOpenRefusesAnyOtherJobDirectionPositionOrKey
+- Verify: test TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk
+- Verify: test TestGuestPrintsOnlyFramesAndDeletesItsInputs
 - Implementation: internal/privatejob/privatejob.go
+- Implementation: internal/sandbox/private.go
 - Test-source: internal/conformance/privatejob_test.go
 - Test-source: internal/privatejob/privatejob_test.go
 
@@ -75,3 +111,23 @@ loopback; a VM of an isolated pool SHALL count as drift in an offline pool.
 
 - **WHEN** a program in an offline VM opens a connection to any address but the guest's loopback
 - **THEN** Softnet refuses it outside the guest, and pf refuses it inside
+
+### Requirement: F7 A private pool shares only its models, read-only
+
+A pool's privateModels SHALL be accepted only on a network: offline macOS pool, with plain model
+names and a server path inside the share, and its VMs SHALL share exactly /Users/Shared/grove-models,
+read-only, so no home directory or other host file reaches a private job's guest.
+
+- Formal: none (a fixed host path and validation, checked by the fleet and serve tests)
+- Verify: test TestSpecValidate_PrivateModels
+- Verify: test TestPlan_PrivateModelsShareIsReadOnlyAndFixed
+- Verify: test TestPoolConfigs_PrivateModels
+- Implementation: internal/fleet/types.go
+- Implementation: internal/fleet/load.go
+- Implementation: internal/fleet/reconcile.go
+- Test-source: internal/fleet/privatemodels_test.go
+
+#### Scenario: privateModels on a shared pool
+
+- **WHEN** fleet.yaml gives a shared or isolated pool privateModels
+- **THEN** fleet.yaml does not load

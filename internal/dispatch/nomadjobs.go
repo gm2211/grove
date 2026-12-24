@@ -31,6 +31,15 @@ type PoolConfig struct {
 	// every kind is registered from nomad/jobs/sandbox.nomad.hcl instead, which runs on the
 	// control plane and drives the job in a sealed VM from outside (see internal/sandbox).
 	Isolated bool
+	// Offline marks a sealed pool whose VMs reach no address at all (fleet.yaml `network:
+	// offline`), the only kind a private job (JobRequest.Private) runs in.
+	Offline bool
+	// PrivateModels is fleet.yaml `privateModels.models` for an offline macOS pool: the models a
+	// private job may name.
+	PrivateModels []string
+	// PrivateServer is fleet.yaml `privateModels.server`: the model server program, inside the
+	// model share. Submit passes it to the runner as the private_server meta.
+	PrivateServer string
 	// Slots is how many jobs one of a sealed pool's VMs runs at once (see sandbox.Slots), since
 	// no Nomad client in the VM counts them. Values below 1 mean 1.
 	Slots int

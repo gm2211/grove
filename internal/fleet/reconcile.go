@@ -641,6 +641,9 @@ func (r *Reconciler) vmSpec(pool Pool, w orchard.Worker, name string) orchard.VM
 		spec.Softnet = true
 		spec.SoftnetBlock = softnetBlock(pool)
 	}
+	if pool.PrivateModels != nil && pool.Offline() && pool.MacOS() {
+		spec.HostDirs = append(spec.HostDirs, orchard.HostDir{Name: PrivateModelsShare, Path: PrivateModelsPath, ReadOnly: true})
+	}
 
 	return spec
 }
