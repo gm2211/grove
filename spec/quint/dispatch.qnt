@@ -14,6 +14,8 @@ module dispatch {
   const fixed: bool
   const operatorPause: bool   // the worker is paused by an operator instead of snoozed
   const timeout: int          // pending timeout, in rounds (30m / 30s = 60; any value > settle time)
+  const runEnds: bool         // the job's run ends (its own exit, or the timeout grove and the
+                              // runner enforce); false only in L3's negative control
 
   var sn: str           // snooze entry: "active" | "lapsed" (Until passed, still recorded) | "none"
   var bit: bool         // Orchard SchedulingPaused
@@ -93,7 +95,7 @@ module dispatch {
 
   // --- the job's own run ---
   action finish = all {
-    job == "running", job' = "success",
+    runEnds, job == "running", job' = "success",
     sn' = sn, bit' = bit, vm' = vm, obsPaused' = obsPaused, endedAfterObs' = endedAfterObs,
     endedAfterListing' = endedAfterListing, fb' = fb, fpc' = fpc, xpc' = xpc, age' = age, ran' = ran,
   }
@@ -153,6 +155,8 @@ module dispatch {
   temporal operatorPauseFailsFast = fairness implies eventually(job == "failed")
 }
 
-module dispatchFixed { import dispatch(fixed = true, operatorPause = false, timeout = 6).* }
-module dispatchBuggy { import dispatch(fixed = false, operatorPause = false, timeout = 6).* }
-module dispatchOperator { import dispatch(fixed = true, operatorPause = true, timeout = 6).* }
+module dispatchFixed { import dispatch(fixed = true, operatorPause = false, timeout = 6, runEnds = true).* }
+module dispatchBuggy { import dispatch(fixed = false, operatorPause = false, timeout = 6, runEnds = true).* }
+module dispatchOperator { import dispatch(fixed = true, operatorPause = true, timeout = 6, runEnds = true).* }
+// L3's negative control: a run with no time limit that never exits keeps its job running forever.
+module dispatchRunForever { import dispatch(fixed = true, operatorPause = false, timeout = 6, runEnds = false).* }

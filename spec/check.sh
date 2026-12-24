@@ -46,6 +46,7 @@ check S1  snooze.qnt   snoozeMBT                invariant snoozedMeansPaused    
 check L2  snooze.qnt   snoozeMBT                temporal  eventuallyConsistent         holds
 check L2  snooze.qnt   snoozeMBTFresh           temporal  eventuallyConsistent         holds
 check L3  dispatch.qnt dispatchFixed            temporal  terminates                   holds
+check L3  dispatch.qnt dispatchRunForever       temporal  terminates                   fails
 check L4  dispatch.qnt dispatchFixed            invariant neverFailedForSnooze         holds
 check L4  dispatch.qnt dispatchFixed            invariant neverLost                    holds
 check L4  dispatch.qnt dispatchFixed            temporal  runsAfterSnooze              holds
@@ -56,6 +57,7 @@ check S2  attempts.qnt attemptsRetry            invariant accounting            
 check S2  attempts.qnt attemptsNoRetry          invariant accounting                   holds
 check L5  attempts.qnt attemptsRetry            temporal  terminates                   holds
 check L5  attempts.qnt attemptsNoRetry          temporal  terminates                   holds
+check L5  attempts.qnt attemptsNoBudget         temporal  terminates                   fails
 check S23 reschedule.qnt rescheduleRetry        invariant accounting                   holds
 check S23 reschedule.qnt rescheduleNoRetry      invariant accounting                   holds
 check S23 reschedule.qnt reschedulePoisoned     invariant accounting                   holds

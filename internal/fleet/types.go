@@ -72,6 +72,10 @@ type Pool struct {
 	// Orchard worker label WorkerLabelXcode; one without Xcode still runs the pool's VMs, just
 	// without it. BuildVersion, when set, narrows sharing to Macs whose Xcode is that build.
 	HostXcode *HostXcodeConfig `yaml:"hostXcode,omitempty" json:"hostXcode,omitempty"`
+	// PrivateModels lets this pool run private jobs (docs/PRIVATE-JOBS.md) on these local models.
+	// Only for a `network: offline` macOS pool. Each worker Mac shares PrivateModelsPath read-only
+	// with the pool's guests.
+	PrivateModels *PrivateModelsConfig `yaml:"privateModels,omitempty" json:"privateModels,omitempty"`
 	// JobCPU/JobMemory are this pool's per-JOB Nomad resource defaults (MHz / MiB) — they size the
 	// `resources` block of every build/agent/shell job dispatched against this pool (see
 	// dispatch.PoolConfig, threaded through by internal/cli/serve.go's poolConfigs). These are
@@ -253,6 +257,25 @@ type HostXcodeConfig struct {
 	// proxy. Best effort: a failed download is logged and the VM still takes jobs.
 	Components []string `yaml:"components,omitempty" json:"components,omitempty"`
 }
+
+// PrivateModelsConfig names the models a pool's private jobs may use and the server that runs
+// them, all inside PrivateModelsPath on each worker Mac.
+type PrivateModelsConfig struct {
+	// Models are directory names under PrivateModelsPath, one per model.
+	Models []string `yaml:"models" json:"models"`
+	// Server is the OpenAI-compatible model server program, relative to PrivateModelsPath (a
+	// self-contained environment there, e.g. "mlx/bin/mlx_lm.server"). It takes --host, --port,
+	// --model and --log-level.
+	Server string `yaml:"server" json:"server"`
+}
+
+// PrivateModelsPath is the one host directory a worker Mac shares with private jobs' guests,
+// read-only, as "grove-models": a fixed place outside every home directory, so a model share can
+// never carry a host secret.
+const PrivateModelsPath = "/Users/Shared/grove-models"
+
+// PrivateModelsShare is the share's name: the guest sees it at /Volumes/My Shared Files/grove-models.
+const PrivateModelsShare = "grove-models"
 
 // DefaultHostXcodePath is the Xcode a worker Mac shares with its VMs, and the one its
 // WorkerLabelXcode label reports.

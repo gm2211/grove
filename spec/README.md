@@ -24,9 +24,9 @@ malicious or compromised job (**J**), a compromised worker Mac (**W**), a leaked
 |---|---|---|---|
 | L1 | A worker an operator resumed works again once any snooze on it lapses, unless someone pauses it again. | Quint `snooze.qnt` | **Failed before this change** (a resume racing a snooze left the Mac paused with no reason, forever). Holds now. |
 | L2 | Once requests stop, Orchard's pause bit matches the recorded reasons: paused iff a reason exists. Holds even when Orchard refuses one resume. | Quint `snooze.qnt` | **Failed before**, three ways: concurrent pause and resume, a phantom "external" pause, and a failed resume after a snooze (the snooze was cleared first). Holds now. |
-| L3 | Every job reaches a terminal state. | Quint `dispatch.qnt` | Holds. |
+| L3 | Every job reaches a terminal state. | Quint `dispatch.qnt` | Holds; fails in `dispatchRunForever` (a run that never ends). |
 | L4 | A job queued only because its pool's workers are snoozed is never failed for it, and runs once the snooze ends. | Quint `dispatch.qnt` + Go `TestL4_…` | **Failed before**: in the up to 60 s between a snooze's end and the next fleet tick, the reconcile failed the job as "every worker is paused". Holds now. |
-| L5 | A sealed-pool job terminates, given that owners snooze its Macs and VMs drain only finitely often. | Quint `attempts.qnt` | Holds. |
+| L5 | A sealed-pool job terminates, given that owners snooze its Macs and VMs drain only finitely often. | Quint `attempts.qnt` | Holds; fails in `attemptsNoBudget` (a fresh attempt record on every rerun). |
 | L6 | From any fleet, one Plan + Apply converges: the next Plan is empty, and stays empty. Every VM left runs on an online, unpaused worker its pool's selector matches and that can get the pool's image. | Go property test, 500 random fleets | Holds. |
 | L7 | A VM reaching its TTL is drained before Orchard recycles it (no job lands on a dying VM), and the pool gets a replacement. | Quint `fleet.qnt` | Holds while DrainNode fails on fewer than 4 ticks in a row; the 4-failure instance shows the bound is tight. |
 | L8 | A running VM's Nomad certificate is renewed before it expires. | Quint `enrol.qnt` | Holds through any outage under 11 h; the 11 h instance shows the bound is tight. |
@@ -170,9 +170,9 @@ Specify's reusable workflow and posts its table on the pull request.
 
 The policy is `incremental` (`../formal/specify.json`). `../formal/specify.baseline.json` records
 what was not covered when the requirements moved here, so it stays visible and can only shrink:
-eight properties with no model that makes them fail (L3, L5, L11, S2, S4, L10 and half of L4 and
-L7), three liveness properties with no Go test (L3, L5, L11), and the production files no
-requirement names yet. S10's CodeQL queries and the mutants stay with the rows above; the gate
+properties with no model that makes them fail (L11, S2, S4 and half of L4 and L7; L3, L5 and L10
+have gained one since), a liveness property with no Go test (L11; L3 and L5 have gained theirs),
+and the production files no requirement names yet. S10's CodeQL queries and the mutants stay with the rows above; the gate
 does not run them.
 
 To check one model by hand:
