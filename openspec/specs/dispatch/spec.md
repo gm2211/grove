@@ -12,7 +12,12 @@ run it. Evicted attempts are free. A job is one record naming one Nomad copy.
 Every job SHALL reach a terminal state.
 
 - Formal: quint spec/quint/dispatch.qnt terminates temporal main=dispatchFixed
+- Formal: quint spec/quint/dispatch.qnt terminates temporal main=dispatchRunForever expect=fails
+- Verify: test TestGet_ReconcilesFromAllocations
+- Verify: test TestGet_StuckPendingPastTimeoutMarksLost
+- Verify: test TestCancel_MarksCanceledAndStopsQuerying
 - Implementation: internal/dispatch/service.go
+- Test-source: internal/dispatch/service_test.go
 
 #### Scenario: A queued job
 
@@ -48,8 +53,13 @@ often.
 
 - Formal: quint spec/quint/attempts.qnt terminates temporal main=attemptsRetry
 - Formal: quint spec/quint/attempts.qnt terminates temporal main=attemptsNoRetry
+- Formal: quint spec/quint/attempts.qnt terminates temporal main=attemptsNoBudget expect=fails
+- Verify: test TestRun_RerunsALostJobOnAnotherMachine
+- Verify: test TestRun_QuarantinesAJobLostOnTwoMachines
+- Verify: test TestRunMacOS_Timeout
 - Implementation: internal/sandbox/runner.go
 - Implementation: internal/sandbox/attempts.go
+- Test-source: internal/sandbox/retry_test.go
 
 #### Scenario: A sealed job is evicted and lost
 

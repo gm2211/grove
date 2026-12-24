@@ -81,11 +81,13 @@ func requiredScope(r *http.Request) string {
 	}
 	// /github/ is operator-only for reads too: its status names the repositories and the window
 	// the control plane is currently willing to clone privately. /registry/ likewise: it names
-	// the registry login and the repositories it covers.
+	// the registry login and the repositories it covers. /private/ hands out private jobs' keys
+	// (POST /private/take), to the control plane's own runner.
 	if path == "/access" || strings.HasPrefix(path, "/access/") || path == "/secrets" || strings.HasPrefix(path, "/secrets/") || strings.HasPrefix(path, "/join/approve/") || strings.HasPrefix(path, "/join/deny/") ||
 		path == "/join/pending" || path == "/fleet/update" || path == "/fleet/tailscale/update" ||
 		strings.HasPrefix(path, "/vms/") || strings.HasPrefix(path, "/workers/") ||
-		strings.HasPrefix(path, "/github/") || strings.HasPrefix(path, "/registry/") {
+		strings.HasPrefix(path, "/github/") || strings.HasPrefix(path, "/registry/") ||
+		strings.HasPrefix(path, "/private/") {
 		return ScopeOperator
 	}
 	if path == "/broker/entries" {
