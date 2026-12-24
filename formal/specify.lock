@@ -564,6 +564,9 @@
     "release/R5 New formal tools reach the fleet only through a commit": {
       "waived": "scripts that rewrite a pin, and a rendered startup script; the tests run them"
     },
+    "release/R6 A macOS image is built with its pinned Go and scanned whole": {
+      "waived": "host scripts around go and hdiutil; the tests run the first and read the mount options of the others"
+    },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
     }
@@ -1341,6 +1344,22 @@
         "Test-source internal/dispatch/runnerimage_test.go",
         "Test-source internal/fleet/formaltools_test.go",
         "Test-source scripts/pin_runner_image_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R6 A macOS image is built with its pinned Go and scanned whole": {
+      "intent": "708402a003b00beb",
+      "tests": [
+        "TestBuildWorkerNomad_UsesItsPinnedGo",
+        "TestTartVMScan_ReadsRootOnlyFiles",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/scan/scan-tart-vm.sh",
+        "Implementation images/scan/scrub-tart-vm.sh",
+        "Implementation scripts/build-worker-nomad.sh",
+        "Test-source scripts/worker_image_build_test.go"
       ],
       "bounds": [],
       "models": []
