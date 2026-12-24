@@ -9,3 +9,8 @@ model server on loopback under a Seatbelt profile and prints only sealed frames;
 `privateModels` in fleet.yaml shares `/Users/Shared/grove-models` read-only (F7).
 
 S26 and S27 keep their statements and gain the tests and files that now hold them.
+
+L3 and L5 keep their statements and gain tests and a negative control each: `dispatchRunForever`
+(a run that never ends keeps its job running) and `attemptsNoBudget` (a runner that starts a fresh
+attempt record on every rerun reruns a job forever). Every other instance sets the new constant to
+its old behaviour, so their results are unchanged.

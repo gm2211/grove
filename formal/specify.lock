@@ -6,7 +6,7 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5_broker_only_entries",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -15,7 +15,7 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5b_cutoff_only_cutoff",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -24,26 +24,31 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S6_snooze_scope_only_its_worker",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
     "api-scopes/S7 Scope boundaries hold": {
       "links": [
         {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.route_private",
+          "expect": "holds",
+          "definition": "6723da038e22442e"
+        },
+        {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_dispatch_cannot_shell",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         },
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_operator_routes_need_operator",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         },
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_read_cannot_dispatch",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -560,6 +565,9 @@
     "private-jobs/F6 An offline pool reaches no address": {
       "waived": "a fixed block list and pf rule, checked by the fleet tests; that Softnet enforces them is assumption P3 in docs/PRIVATE-JOBS.md"
     },
+    "private-jobs/F7 A private pool shares only its models, read-only": {
+      "waived": "a fixed host path and validation, checked by the fleet and serve tests"
+    },
     "private-jobs/S26 A private job leaves no trace and sends nothing out": {
       "links": [
         {
@@ -644,7 +652,7 @@
       "models": []
     },
     "api-scopes/S7 Scope boundaries hold": {
-      "intent": "baaa40959e0eb095",
+      "intent": "bde7acbc0eba1e6c",
       "tests": [
         "TestSpec_NoSpellingOfAnOperatorRouteGetsPastAuth",
         "TestSpec_RequiredScopeMatchesLean",
@@ -1316,23 +1324,68 @@
       "bounds": [],
       "models": []
     },
-    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
-      "intent": "1b02e65cb3413d40",
+    "private-jobs/F7 A private pool shares only its models, read-only": {
+      "intent": "7f576fb521f56074",
       "tests": [
-        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
-        "TestDropForgetsWithoutHandingOver",
-        "TestKeysExpireWhatNobodyTook",
-        "TestKeysGiveEachKeyOutOnceAndForgetIt",
-        "TestKeysRefuseBadInputAndBoundMemory",
-        "TestS26_AdmitIsTheLeanAdmit",
+        "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
+        "TestPoolConfigs_PrivateModels",
+        "TestSpecValidate_PrivateModels",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/fleet/load.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/types.go",
+        "Test-source internal/fleet/privatemodels_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
+      "intent": "753f83fd6efff753",
+      "tests": [
+        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
+        "TestCancelPrivate_ForgetsTheKey",
+        "TestDropForgetsWithoutHandingOver",
+        "TestGuestFailsQuietly",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
+        "TestGuestRefusesARunDirOffTheRAMDisk",
+        "TestKeysExpireWhatNobodyTook",
+        "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "TestKeysRefuseBadInputAndBoundMemory",
+        "TestPrivateTake_OffWithoutAStore",
+        "TestPrivateTake_OnceToTheOperatorOnly",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "TestS26_AdmitIsTheLeanAdmit",
+        "TestSandboxProfileDeniesNetworkAndWrites",
+        "TestSubmitPrivate_DispatchFailureForgetsTheKey",
+        "TestSubmitPrivate_KeepsOnlyBookkeeping",
+        "TestSubmitPrivate_RefusesWhatAdmitRefuses",
+        "TestValidatePrivate_RefusesAnythingButAPrivateJob",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/private_guest.go",
+        "Implementation internal/cli/sandbox.go",
+        "Implementation internal/cli/sandbox_private.go",
+        "Implementation internal/dispatch/dispatch.go",
+        "Implementation internal/dispatch/private.go",
         "Implementation internal/privatejob/admit.go",
+        "Implementation internal/privatejob/guest.go",
         "Implementation internal/privatejob/keys.go",
         "Implementation internal/privatejob/privatejob.go",
+        "Implementation internal/sandbox/bundle.go",
+        "Implementation internal/sandbox/macos.go",
+        "Implementation internal/sandbox/private.go",
+        "Implementation internal/sandbox/sandbox.go",
+        "Implementation internal/server/handlers_private.go",
+        "Implementation nomad/jobs/sandbox.nomad.hcl",
         "Test-source internal/conformance/privatejob_test.go",
-        "Test-source internal/privatejob/privatejob_test.go"
+        "Test-source internal/dispatch/private_test.go",
+        "Test-source internal/privatejob/guest_test.go",
+        "Test-source internal/privatejob/privatejob_test.go",
+        "Test-source internal/sandbox/private_test.go",
+        "Test-source internal/server/handlers_private_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1341,14 +1394,17 @@
       "intent": "73b59dccb5bf4b30",
       "tests": [
         "TestFrameHidesTheWordsAndTheirExactSize",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
         "TestKeepOutputDropsWhatAModelServerPrints",
         "TestOpenRefusesAnyOtherJobDirectionPositionOrKey",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
         "TestS27_KeepOutputIsTheLeanKeepLine",
         "TestSealOpenRoundTrip",
         "report: reports/junit.xml"
       ],
       "bindings": [
         "Implementation internal/privatejob/privatejob.go",
+        "Implementation internal/sandbox/private.go",
         "Test-source internal/conformance/privatejob_test.go",
         "Test-source internal/privatejob/privatejob_test.go"
       ],
