@@ -10,7 +10,8 @@ import (
 )
 
 // build-worker-nomad.sh builds with the Go it pins whatever Go the Mac has: it asks that Go for the
-// pinned toolchain, and stops before downloading anything when it gets another.
+// pinned toolchain, checked against sum.golang.org whatever the Mac's own Go settings say, and stops
+// before downloading anything when it gets another.
 func TestBuildWorkerNomad_UsesItsPinnedGo(t *testing.T) {
 	for _, tool := range []string{"bash", "shasum"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -37,7 +38,7 @@ func TestBuildWorkerNomad_UsesItsPinnedGo(t *testing.T) {
 			patch:                           string(patchText),
 			"fake/uname":                    "#!/bin/sh\n[ \"$1\" = -s ] && echo Darwin || echo arm64\n",
 			"fake/go":                       "#!/bin/sh\ncase \"$2\" in\nGOVERSION) echo \"" + version + "\" ;;\nGOOS) echo darwin ;;\nGOARCH) echo arm64 ;;\nesac\n",
-			"fake/curl":                     "#!/bin/sh\necho \"downloads with $GOTOOLCHAIN\" >&2\nexit 22\n",
+			"fake/curl":                     "#!/bin/sh\necho \"downloads with $GOTOOLCHAIN from $GOPROXY checked by $GOSUMDB, GOENV=$GOENV, skipping [$GONOSUMDB$GOPRIVATE$GOINSECURE$GOFLAGS]\" >&2\nexit 22\n",
 		} {
 			path = filepath.Join(dir, path)
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -48,13 +49,18 @@ func TestBuildWorkerNomad_UsesItsPinnedGo(t *testing.T) {
 			}
 		}
 		cmd := exec.Command("bash", filepath.Join(dir, "scripts/build-worker-nomad.sh"))
-		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "fake")+":"+os.Getenv("PATH"), "TMPDIR="+dir)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "fake")+":"+os.Getenv("PATH"), "TMPDIR="+dir,
+			"GOPROXY=direct", "GOSUMDB=off", "GONOSUMDB=*", "GOPRIVATE=*", "GOINSECURE=*", "GOFLAGS=-insecure")
 		out, err := cmd.CombinedOutput()
 		if err == nil {
 			t.Fatalf("the fake download can't have built anything:\n%s", out)
 		}
 		if got := strings.Contains(string(out), "downloads with go1."); got != fetches {
 			t.Errorf("Go fetches the pinned toolchain = %v, but reached the download = %v:\n%s", fetches, got, out)
+		}
+		const checked = "from https://proxy.golang.org checked by sum.golang.org, GOENV=off, skipping []"
+		if fetches && !strings.Contains(string(out), checked) {
+			t.Errorf("this Mac's Go settings reach the toolchain's download:\n%s", out)
 		}
 		if !fetches && !strings.Contains(string(out), "found go1.99.0") {
 			t.Errorf("the refusal doesn't name the Go it found:\n%s", out)

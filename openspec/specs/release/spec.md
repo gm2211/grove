@@ -127,7 +127,8 @@ fails.
 ### Requirement: R6 A macOS image is built with its pinned Go and scanned whole
 
 The macOS worker image's Nomad SHALL be built with exactly the Go toolchain its build script pins,
-whatever Go the build Mac has. The scan of the stopped image SHALL read the guest's files without
+whatever Go the build Mac has, and that toolchain SHALL be checked against Go's public checksum
+database whatever the Mac's own Go settings say. The scan of the stopped image SHALL read the guest's files without
 regard to which guest user owns them.
 
 - Formal: none (host scripts around go and hdiutil; the tests run the first and read the mount options of the others)
