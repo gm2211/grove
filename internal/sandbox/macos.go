@@ -75,8 +75,19 @@ func (macBackend) paths() jobPaths { return macPaths }
 func (macBackend) place() string { return "its run directory" }
 
 // runDir and controlDir are the job's directories; AllocID is validated, so they need no quoting.
-func runDir(j *job) string     { return macRunsDir + "/" + j.req.AllocID }
-func controlDir(j *job) string { return macControlDir + "/" + j.req.AllocID }
+// A private job's are on its RAM disk (privateRoot), so nothing it holds ever reaches the VM's disk.
+func runDir(j *job) string {
+	if j.req.Private != nil {
+		return privateRoot + "/runs/" + j.req.AllocID
+	}
+	return macRunsDir + "/" + j.req.AllocID
+}
+func controlDir(j *job) string {
+	if j.req.Private != nil {
+		return privateRoot + "/control/" + j.req.AllocID
+	}
+	return macControlDir + "/" + j.req.AllocID
+}
 
 // asRoot and asJobUser wrap a bash script into the command line that runs it in the VM.
 func asRoot(script string) string { return "sudo -n /bin/bash -c " + shQuote(script) }
@@ -90,6 +101,9 @@ func asJobUser(script string) string {
 // draining and deleted here instead.
 func (macBackend) create(ctx context.Context, j *job) int {
 	c, r := controlDir(j), runDir(j)
+	if j.req.Private != nil {
+		return createPrivate(ctx, j)
+	}
 	cmd := fmt.Sprintf("if [ -e %s ]; then exit %d; fi; %s && %s",
 		fleet.SealedDrainingMarkerMacOS, drainingExit,
 		asRoot(fmt.Sprintf(`set -e
@@ -147,6 +161,9 @@ echo "$grove_code" > %[1]s/exit.new && mv %[1]s/exit.new %[1]s/exit
 }
 
 func (macBackend) newLogs(j *job) jobLogs {
+	if j.req.Private != nil {
+		return privateLogs(j)
+	}
 	return &macLogs{dir: controlDir(j), stdout: &offsetStream{out: j.r.Stdout}, stderr: &offsetStream{out: j.r.stderr()}}
 }
 
@@ -211,6 +228,11 @@ func (macBackend) noArtifacts(stderr string) bool { return strings.Contains(stde
 // left of the job, deletes its directories, and then deletes the VM itself through Orchard: a
 // sealed macOS VM runs one job, and the fleet reconciler recreates it fresh from the image.
 func (macBackend) remove(j *job) {
+	if j.req.Private != nil {
+		removePrivate(j)
+		deleteVM(j)
+		return
+	}
 	cmd := asRoot(fmt.Sprintf("touch %s; pkill -9 -U %s 2>/dev/null; rm -rf %s %s; exit 0",
 		fleet.SealedDrainingMarkerMacOS, macJobUser, runDir(j), controlDir(j)))
 	if _, err := j.exec(context.Background(), commandTimeout, cmd, nil, nil, nil); err != nil {
