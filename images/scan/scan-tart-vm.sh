@@ -32,7 +32,9 @@ for d in $(printf '%s\n' "$attached" | /usr/bin/awk '{print $1}' | /usr/bin/grep
   [ -z "$data" ] || break
 done
 [ -n "$data" ] || { echo "scan-tart-vm: no Data volume found in $disk" >&2; exit 2; }
-/sbin/mount_apfs -o rdonly,nobrowse "/dev/$data" "$mnt"
+# noowners, as in scrub-tart-vm.sh: without it the files only the guest's root may read are skipped
+# and the scan still says clean.
+/sbin/mount_apfs -o rdonly,nobrowse,noowners "/dev/$data" "$mnt"
 
 # What identifies this Mac and its operator, on top of what scan-root.sh always looks for.
 ids=${GROVE_SCAN_IDENTIFIERS:-}
