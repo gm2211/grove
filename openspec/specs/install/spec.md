@@ -102,3 +102,23 @@ reinstalled for that.
 
 - **WHEN** a worker's grove-installed Tart is 2.37.0, its Homebrew is an admin's, and grove pins 2.41.1
 - **THEN** the tart step fails its check, installs the pinned 2.41.1 tarball over it, and the Grove Tart copy is re-made from 2.41.1
+
+### Requirement: I5 A worker asks again for its image login
+
+A worker's Grove Tart shim SHALL ask the control plane for the registry login before a pull, or a
+clone from a registry, and SHALL hand it to that one tart in its environment only, never in an
+argument, a file or a log. With no answer tart SHALL get the environment the shim was given. No
+other tart command SHALL ask.
+
+- Formal: none (a branch in a shell script; the test runs it with a fake tart and a fake grove)
+- Verify: test TestGroveTartShim_FetchesTheImageLoginForAPull
+- Verify: test TestGroveTartShim_KeepsTheLoginOffDisk
+- Implementation: internal/install/tartheadless.go
+- Implementation: internal/install/worker.go
+- Implementation: internal/install/doctor.go
+- Test-source: internal/install/tartshim_test.go
+
+#### Scenario: The request at start failed
+
+- **WHEN** a worker whose wrapper got no login clones an image from the registry
+- **THEN** the shim asks again and that clone has the login

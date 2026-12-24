@@ -61,6 +61,15 @@ func groveTartEntitlementsPath(opts Options) string {
 // that very name: Orchard's names carry the VM's UID and restart count, so one already on disk is
 // what a worker that stopped mid-create left behind, and `tart clone` would refuse it ("already
 // exists"), which fails the VM for good. Any other name is never touched.
+//
+// Before a pull, or a clone from a registry (an argument with a "/"), it also asks the control plane
+// for the image login again: the wrapper asks only when the worker starts, and one failed answer
+// would leave every later pull refused until a restart. The login is read in the shell (no pipe,
+// here-document or argument carries it, since /bin/sh backs a here-document with a file) and
+// exported to that one tart; with no answer, tart gets whatever TART_REGISTRY_* the shim was given.
+// `grove broker pull-login` bounds itself to ten seconds. grove is looked up at run time, this
+// user's own copy first as groveExecutable has it, so the shim's text, which decides whether the
+// copy is stale and the worker restarts, doesn't depend on which grove rendered it.
 func groveTartShim(opts Options) string {
 	return fmt.Sprintf(`#!/bin/sh
 tart=%q
@@ -75,8 +84,37 @@ if [ "$#" -eq 3 ] && [ "$1" = clone ]; then
       ;;
   esac
 fi
+grove_pull=""
+case "${1:-}" in
+  pull) grove_pull=1 ;;
+  clone)
+    for grove_arg in "$@"; do
+      case "$grove_arg" in */*) grove_pull=1 ;; esac
+    done
+    ;;
+esac
+if [ -n "$grove_pull" ]; then
+  grove_bin="$HOME/.local/bin/grove"
+  [ -x "$grove_bin" ] || grove_bin=$(command -v grove) || grove_bin=""
+  grove_login=""
+  if [ -n "$grove_bin" ]; then
+    grove_login=$("$grove_bin" broker pull-login 2>/dev/null) || grove_login=""
+  fi
+  grove_nl='
+'
+  case "$grove_login" in
+    ?*"$grove_nl"?*)
+      TART_REGISTRY_USERNAME=${grove_login%%%%"$grove_nl"*}
+      TART_REGISTRY_PASSWORD=${grove_login#*"$grove_nl"}
+      TART_REGISTRY_PASSWORD=${TART_REGISTRY_PASSWORD%%%%"$grove_nl"*}
+      export TART_REGISTRY_USERNAME TART_REGISTRY_PASSWORD
+      printf '%%s\n' control-plane 2>/dev/null >%s || true
+      ;;
+  esac
+  unset grove_login
+fi
 exec "$tart" "$@"
-`, groveTartExecutable(opts))
+`, groveTartExecutable(opts), shQuote(registrySourcePath(opts)))
 }
 
 func groveTartEntitlements() string {

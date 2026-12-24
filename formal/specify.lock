@@ -62,6 +62,9 @@
     "broker/B1 The sites jobs reach are recorded for operators only": {
       "waived": "a bounded set of names and one scope check, with no state worth a model; pinned by the broker's and the server's tests"
     },
+    "broker/B2 A job's new placeholder is not refused for want of a sync": {
+      "waived": "one pending fetch behind a lock and a minimum gap; the tests drive it with a fake clock"
+    },
     "broker/S8 The broker swaps safely": {
       "links": [
         {
@@ -413,6 +416,9 @@
     "install/I4 A worker's Tart is never older than grove's pinned Tart": {
       "waived": "a version compare over installed bundles, with no state to model; the tests drive the step and the doctor through the fake runner"
     },
+    "install/I5 A worker asks again for its image login": {
+      "waived": "a branch in a shell script; the test runs it with a fake tart and a fake grove"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -702,6 +708,24 @@
         "Implementation internal/server/handlers_update.go",
         "Test-source internal/broker/sites_test.go",
         "Test-source internal/server/handlers_update_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "broker/B2 A job's new placeholder is not refused for want of a sync": {
+      "intent": "800c770e4403ae22",
+      "tests": [
+        "TestProxyServesAnEntryThatAppearedJustAfterASync",
+        "TestResync_ArrivingDuringAFetchGetsALaterOne",
+        "TestResync_ManyUnknownPlaceholdersShareOneFetch",
+        "TestResync_ReturnsWhenItsContextIsCancelled",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/proxy.go",
+        "Implementation internal/broker/sync.go",
+        "Implementation internal/cli/broker.go",
+        "Test-source internal/broker/resync_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1152,6 +1176,22 @@
         "Implementation internal/install/tartheadless.go",
         "Implementation internal/install/tartinstall.go",
         "Test-source internal/install/tartupdate_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I5 A worker asks again for its image login": {
+      "intent": "37f939d3f65a39b8",
+      "tests": [
+        "TestGroveTartShim_FetchesTheImageLoginForAPull",
+        "TestGroveTartShim_KeepsTheLoginOffDisk",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/worker.go",
+        "Test-source internal/install/tartshim_test.go"
       ],
       "bounds": [],
       "models": []

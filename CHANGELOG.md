@@ -4,6 +4,14 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Workers ask again for the image login.** A worker whose one request for it failed at start had
+  every later image pull refused until a restart. Its Tart now asks before each pull or clone from a
+  registry. Updating a worker rebuilds its Grove Tart copy and restarts its Orchard worker, so a
+  keychain unlocked from the Map has to be unlocked again.
+
+- **A new job's pass is no longer refused.** A job that used its placeholder within two seconds of
+  its broker's last sync got a 403. The broker now waits out the rest and syncs again.
+
 - **Specify and its tools come with grove's images.** Every Linux job and, once its image is rebuilt,
   every macOS VM has `specify`, Quint with Apalache and TLC, Lean, AEL, LemmaScript, Dafny, Verus and
   OpenSpec on `PATH`. `images/formal-tools/update.py` moves them to the latest Specify release, and a
