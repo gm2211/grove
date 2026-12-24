@@ -35,6 +35,7 @@ internal/gitauth/             operator-armed private-repo credential (see below)
 internal/grant/               allow-list syntax (principal id, tag:<name>) shared by gitauth and secrets
 internal/registryauth/        operator-armed registry pull login for Linux pools' images (see below)
 internal/broker/              per-worker credential broker: placeholders in, real tokens out (see below)
+internal/privatejob/          private jobs: sealed frames, take-once keys in memory, admission (see below)
 internal/cutoff/              emergency kill switch: the cutoff record and the reconciler's gate (see below)
 internal/compute/             GPU shape: what a worker advertises (labels), what a job asks (JobRequest.GPU), ranking offers (docs/GPU.md)
 internal/cloudnode/           cloud nodes (docs/CLOUD.md): the control plane's outbound SSH tunnels, the node store (see below)
@@ -51,7 +52,7 @@ images/                         Packer templates; images/formal-tools: Specify a
 nomad/jobs/                     parameterized Nomad job HCL
 scripts/install.sh              curl | sh → brew tap + grove install
 docs/                            INSTALL.md, OPERATIONS.md
-spec/                            27 properties: Quint models, Lean proofs, CodeQL queries; spec/check.sh (see spec/README.md)
+spec/                            29 properties: Quint models, Lean proofs, CodeQL queries; spec/check.sh (see spec/README.md)
 openspec/specs/                  the properties as OpenSpec requirements, linked to their models, theorems, Go tests and files
 .ael/                            components and forbidden imports (AEL), with a negative control
 formal/                          Specify: pinned launcher, policy, drift lock, baseline (see the last section)
@@ -607,6 +608,25 @@ followers (spec S24/L12, `spec/quint/lifecycle.qnt`).
   `dispatchCommitWindow` passes. Never return a refusal while a copy may be left running.
 - `internal/conformance/lifecycle_test.go` replays each counterexample against the real service and
   `spec/mutants.py` puts each bug back; keep both passing, and change the model with the code.
+
+## `internal/privatejob` — private jobs leave nothing readable
+
+A private job (docs/PRIVATE-JOBS.md) runs a local model on words only its caller may read, in an
+offline VM of its own. Everything grove keeps or sends about it is ciphertext under a key that
+lives only in memory. Keep it that way:
+
+- The key is never in the payload, dispatch meta, `env_json`, the job record, a log, an API answer
+  or a file: only the submit body, `privatejob.Keys` (memory, taken once, expires), the runner's
+  memory and the exec channel's stdin. `Keys.Take` zeroes and forgets it.
+- `privatejob.Admit` refuses every field grove keeps in the clear and any rerun; it runs only in a
+  `network: offline` macOS pool (one job per VM). The Lean `admit` is its transcription: change
+  both together (`TestS26_AdmitIsTheLeanAdmit`).
+- The runner keeps only lines `privatejob.KeepOutput` accepts. Never relay anything else a private
+  job prints, not even "to help debugging"; say only that output was dropped.
+- `network: offline` blocks `out @host` and `out 0.0.0.0/0` in Softnet and keeps the job user on
+  `lo0` in pf. Never add an exception to either.
+- Each rule is a switch in `spec/lean/Grove/PrivateJob.lean` with a negative control; a new rule
+  gets a switch and a control, and the assumptions list in docs/PRIVATE-JOBS.md stays true.
 
 ## `internal/cutoff` — the emergency kill switch
 

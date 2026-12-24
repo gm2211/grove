@@ -253,9 +253,9 @@ func (s *Spec) Validate() error {
 			return fmt.Errorf("pool %q: allowDockerSocket is no longer supported (it gave jobs root on the VM, past the network fence); remove it from fleet.yaml", p.Name)
 		}
 		switch p.Network {
-		case "", NetworkShared, NetworkIsolated:
+		case "", NetworkShared, NetworkIsolated, NetworkOffline:
 		default:
-			return fmt.Errorf("pool %q: network must be %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, p.Network)
+			return fmt.Errorf("pool %q: network must be %q, %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, NetworkOffline, p.Network)
 		}
 	}
 

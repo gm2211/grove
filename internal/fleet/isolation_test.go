@@ -40,9 +40,10 @@ func TestSpecValidate_Network(t *testing.T) {
 		{
 			name:    "unknown mode",
 			pool:    Pool{Name: "linux", Image: "image", PerWorker: 1, Network: "softnet"},
-			wantErr: `network must be "shared" or "isolated"`,
+			wantErr: `network must be "shared", "isolated" or "offline"`,
 		},
 		{name: "isolated macos pool", pool: Pool{Name: "macos", Image: "image", PerWorker: 1, Network: "isolated"}},
+		{name: "offline macos pool", pool: Pool{Name: "macos", Image: "image", PerWorker: 1, Network: "offline"}},
 		{
 			name:    "shared with docker socket",
 			pool:    Pool{Name: "linux", Image: "image", PerWorker: 1, AllowDockerSocket: true},
@@ -682,5 +683,76 @@ func TestBuildShutdownScript_SealedMacOSWaitsForJobs(t *testing.T) {
 	}
 	if strings.Contains(script, "nomad") || strings.Contains(script, nodeTokenSecretPlaceholder) {
 		t.Errorf("sealed macOS shutdown script mentions Nomad:\n%s", script)
+	}
+}
+
+// TestPlan_OfflinePool_BlocksEveryAddress: an offline pool (docs/PRIVATE-JOBS.md) is a sealed pool
+// whose VMs reach no address at all: Softnet blocks the host and every IPv4 address for
+// connections the guest opens, and the guest's own pf keeps the job user on its loopback.
+func TestPlan_OfflinePool_BlocksEveryAddress(t *testing.T) {
+	pool := isolatedMacOSPool()
+	pool.Network = NetworkOffline
+	if !pool.Isolated() || !pool.Offline() {
+		t.Fatal("an offline pool is a sealed pool that is offline")
+	}
+	client := &fakeOrchardClient{workers: []orchard.Worker{onlineWorker("mac1")}}
+	r := &Reconciler{Client: client, Spec: &Spec{Pools: []Pool{pool}}, Options: isolatedOptions()}
+	plan, err := r.Plan(context.Background())
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if len(plan.Blocked) != 0 || len(plan.Creates) != 1 {
+		t.Fatalf("want one offline VM, got %+v", plan)
+	}
+	spec := plan.Creates[0].Spec
+	if !spec.Softnet || !slices.Equal(spec.SoftnetBlock, []string{"out @host", "out 0.0.0.0/0"}) {
+		t.Fatalf("offline VM must block the host and every IPv4 address, got Softnet=%v SoftnetBlock=%q", spec.Softnet, spec.SoftnetBlock)
+	}
+	if !strings.Contains(spec.StartupScript, "block return out quick on ! lo0 all user { "+MacOSJobUser+" }") {
+		t.Fatalf("offline macOS VM is missing the loopback-only fence:\n%s", spec.StartupScript)
+	}
+	vm := orchard.VM{Softnet: true, SoftnetBlock: spec.SoftnetBlock}
+	if !IsolatedVM(vm) || !OfflineVM(vm) {
+		t.Fatal("an offline VM counts as isolated and offline")
+	}
+	if OfflineVM(orchard.VM{Softnet: true, SoftnetBlock: []string{"out @host"}}) {
+		t.Fatal("an isolated VM is not offline")
+	}
+
+	// An isolated pool's VMs keep their spec: offline changes nothing for them.
+	isolated := isolatedMacOSPool()
+	if got := softnetBlock(isolated); !slices.Equal(got, []string{"out @host"}) {
+		t.Fatalf("isolated pool's block list changed: %q", got)
+	}
+	if strings.Contains(sealedMacOSStartupScript(false), "on ! lo0") {
+		t.Fatal("an isolated macOS VM got the offline fence")
+	}
+}
+
+// TestSpecDrifted_IsolatedVMInAnOfflinePool: an isolated VM is not offline, so a pool switched to
+// offline replaces its VMs instead of keeping ones that reach the internet.
+func TestSpecDrifted_IsolatedVMInAnOfflinePool(t *testing.T) {
+	pool := isolatedMacOSPool()
+	pool.Network = NetworkOffline
+	desired := (&Reconciler{Options: isolatedOptions()}).vmSpec(pool, testWorker("mac1"), "macos-mac1-0")
+	observed := orchard.VM{
+		Status:          "running",
+		Image:           desired.Image,
+		CPU:             desired.CPU,
+		Memory:          desired.Memory,
+		RestartPolicy:   desired.RestartPolicy,
+		StartupScript:   desired.StartupScript,
+		ShutdownScript:  desired.ShutdownScript,
+		ShutdownTimeout: desired.ShutdownTimeout,
+		Softnet:         true,
+		SoftnetBlock:    []string{"out @host", "out 0.0.0.0/0"},
+	}
+	if specDrifted(desired, observed) {
+		t.Fatal("a VM matching the offline spec should not drift")
+	}
+	isolatedOnly := observed
+	isolatedOnly.SoftnetBlock = []string{"out @host"}
+	if !specDrifted(desired, isolatedOnly) {
+		t.Fatal("an isolated VM in an offline pool must count as drift")
 	}
 }

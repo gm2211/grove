@@ -97,14 +97,14 @@ check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires          
 check L9  enrol.qnt    joinFixed                temporal  joins                        holds
 check L9  enrol.qnt    joinBefore               temporal  joins                        fails
 
-# S5-S9 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof
+# S5-S9, S26-S27 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof
 # (a `sorry` would be an error here). Specify's gate audits the linked theorems' transitive axioms.
 if grep -rn 'sorry' "$spec/lean/Grove" >/dev/null; then
 	echo "spec/lean contains sorry" >&2
 	fail=1
 fi
 (cd "$spec/.." && lake build) || fail=1
-row S5-9 lean "Grove.Auth/ArtifactPath/Broker" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
+row S5-9,S26-27 lean "Grove.Auth/ArtifactPath/Broker/PrivateJob" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
 
 # The Lean decisions run as this binary; the Go tests below compare the real packages with it.
 export GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"

@@ -16,6 +16,28 @@ import tempfile
 
 MUTANTS = [
     {
+        "name": "a private job may carry meta, which grove keeps in the clear",
+        "file": "internal/privatejob/admit.go",
+        "old": "\tcase r.Meta:\n\t\treturn HasMeta\n",
+        "new": "",
+        "test": "TestS26_AdmitIsTheLeanAdmit",
+    },
+    {
+        "name": "the runner keeps a private job's output lines with a '+' (any base64, any text)",
+        "file": "internal/privatejob/privatejob.go",
+        "old": "c >= '0' && c <= '9', c == '-', c == '_':",
+        "new": "c >= '0' && c <= '9', c == '-', c == '_', c == '+':",
+        "test": "TestS27_KeepOutputIsTheLeanKeepLine",
+    },
+    {
+        "name": "Keys hands a key over and keeps it",
+        "file": "internal/privatejob/keys.go",
+        "old": "\tk.keys[ticket] = heldKey{expires: h.expires}\n\treturn out, true",
+        "new": "\treturn out, true",
+        "test": "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "pkg": "./internal/privatejob",
+    },
+    {
         "name": "Engage records a lapsed snooze's pause as external",
         "file": "internal/snooze/snooze.go",
         "old": "len(st.Reasons(worker, now)) == 0 && st.Get(worker).Snooze == nil {",

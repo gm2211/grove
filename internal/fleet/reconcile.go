@@ -639,7 +639,7 @@ func (r *Reconciler) vmSpec(pool Pool, w orchard.Worker, name string) orchard.VM
 
 	if pool.Isolated() {
 		spec.Softnet = true
-		spec.SoftnetBlock = []string{softnetBlockHost}
+		spec.SoftnetBlock = softnetBlock(pool)
 	}
 
 	return spec

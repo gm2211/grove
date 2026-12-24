@@ -549,6 +549,27 @@
         }
       ]
     },
+    "private-jobs/F6 An offline pool reaches no address": {
+      "waived": "a fixed block list and pf rule, checked by the fleet tests; that Softnet enforces them is assumption P3 in docs/PRIVATE-JOBS.md"
+    },
+    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.main_safe",
+          "expect": "holds",
+          "definition": "44972fe14e171bde"
+        }
+      ]
+    },
+    "private-jobs/S27 Only sealed frames leave a private job's VM": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.kept_is_frame",
+          "expect": "holds",
+          "definition": "44972fe14e171bde"
+        }
+      ]
+    },
     "release/R1 The Homebrew formula installs only this repository's releases": {
       "waived": "the formula is generated text with no state to model; the test reads the committed file"
     },
@@ -1248,6 +1269,61 @@
       "models": [
         "spec/quint/snooze.qnt 9852129e4d854aeb69018e97ca8c1bfef331718d36fc3a19f071c24b1f9377f6"
       ]
+    },
+    "private-jobs/F6 An offline pool reaches no address": {
+      "intent": "cd56859076245700",
+      "tests": [
+        "TestPlan_OfflinePool_BlocksEveryAddress",
+        "TestSpecDrifted_IsolatedVMInAnOfflinePool",
+        "TestSpecValidate_Network",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/isolation.go",
+        "Implementation internal/fleet/load.go",
+        "Test-source internal/fleet/isolation_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
+      "intent": "1b02e65cb3413d40",
+      "tests": [
+        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
+        "TestDropForgetsWithoutHandingOver",
+        "TestKeysExpireWhatNobodyTook",
+        "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "TestKeysRefuseBadInputAndBoundMemory",
+        "TestS26_AdmitIsTheLeanAdmit",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/privatejob/admit.go",
+        "Implementation internal/privatejob/keys.go",
+        "Implementation internal/privatejob/privatejob.go",
+        "Test-source internal/conformance/privatejob_test.go",
+        "Test-source internal/privatejob/privatejob_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/S27 Only sealed frames leave a private job's VM": {
+      "intent": "73b59dccb5bf4b30",
+      "tests": [
+        "TestFrameHidesTheWordsAndTheirExactSize",
+        "TestKeepOutputDropsWhatAModelServerPrints",
+        "TestOpenRefusesAnyOtherJobDirectionPositionOrKey",
+        "TestS27_KeepOutputIsTheLeanKeepLine",
+        "TestSealOpenRoundTrip",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/privatejob/privatejob.go",
+        "Test-source internal/conformance/privatejob_test.go",
+        "Test-source internal/privatejob/privatejob_test.go"
+      ],
+      "bounds": [],
+      "models": []
     },
     "release/R1 The Homebrew formula installs only this repository's releases": {
       "intent": "7356ebe6f7a793e7",
