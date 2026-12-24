@@ -101,6 +101,11 @@ type JobRequest struct {
 	// may fall back to a macOS pool that has toolchains enabled. See docs/JOBS.md "Job
 	// environments".
 	Environment *Environment `json:"environment,omitempty"`
+	// Private makes this a private job (docs/PRIVATE-JOBS.md): the pool's model answers
+	// Private.Input, a sealed frame only the caller and the job's offline VM can open. Submit
+	// refuses every other field grove would keep in the clear, and the record keeps only the
+	// model and ticket.
+	Private *Private `json:"private,omitempty"`
 }
 
 // Environment is JobRequest.Environment.

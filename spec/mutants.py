@@ -32,10 +32,26 @@ MUTANTS = [
     {
         "name": "Keys hands a key over and keeps it",
         "file": "internal/privatejob/keys.go",
-        "old": "\tk.keys[ticket] = heldKey{expires: h.expires}\n\treturn out, true",
-        "new": "\treturn out, true",
+        "old": "\tk.keys[ticket] = heldKey{expires: h.expires}\n\treturn out, h.input, true",
+        "new": "\treturn out, h.input, true",
         "test": "TestKeysGiveEachKeyOutOnceAndForgetIt",
         "pkg": "./internal/privatejob",
+    },
+    {
+        "name": "the key route is open to any credential, not only the operator",
+        "file": "internal/server/auth.go",
+        "old": " ||\n\t\tstrings.HasPrefix(path, \"/private/\") {",
+        "new": " {",
+        "test": "TestPrivateTake_OnceToTheOperatorOnly",
+        "pkg": "./internal/server",
+    },
+    {
+        "name": "the runner relays every line a private job prints",
+        "file": "internal/sandbox/private.go",
+        "old": "\t\tif privatejob.KeepOutput(line) {",
+        "new": "\t\tif true {",
+        "test": "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "pkg": "./internal/sandbox",
     },
     {
         "name": "Engage records a lapsed snooze's pause as external",

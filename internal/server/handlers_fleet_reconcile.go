@@ -129,6 +129,8 @@ func (s *FleetReconcileStatus) imageMissing() []fleet.ImageMissing {
 type FleetReconcilePlanNames struct {
 	Creates []string `json:"creates"`
 	Deletes []string `json:"deletes"`
+	// Waiting are the VMs to be replaced once the job they run is done.
+	Waiting []string `json:"waiting,omitempty"`
 }
 
 // FleetReconcileResponse is the body of GET /fleet/reconcile.
@@ -163,7 +165,11 @@ func planNames(p fleet.Plan) FleetReconcilePlanNames {
 	for _, d := range p.Deletes {
 		deletes = append(deletes, d.Name)
 	}
-	return FleetReconcilePlanNames{Creates: creates, Deletes: deletes}
+	var waiting []string
+	for _, w := range p.Waiting {
+		waiting = append(waiting, w.Name)
+	}
+	return FleetReconcilePlanNames{Creates: creates, Deletes: deletes, Waiting: waiting}
 }
 
 func (s *FleetReconcileStatus) response() FleetReconcileResponse {

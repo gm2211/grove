@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -31,6 +32,7 @@ import (
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/orchard"
+	"github.com/gm2211/grove/internal/privatejob"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/rollout"
 	"github.com/gm2211/grove/internal/sandbox"
@@ -161,7 +163,10 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 		return spec.ComputeOffers(workers, gpuNodes()), nil
 	}
-	ds, err := dispatch.New(nc, dispatch.Options{PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
+	// One key store for private jobs, held in memory only: dispatch puts each job's key and input
+	// in it, and POST /private/take hands them to the job's runner once.
+	privateKeys := privatejob.NewKeys()
+	ds, err := dispatch.New(nc, dispatch.Options{PrivateKeys: privateKeys, PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
 		ImageResolver: &registryauth.Resolver{Store: registryStore}})
 	if err != nil {
 		return fmt.Errorf("dispatch service: %w", err)
@@ -236,7 +241,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts := server.Options{
 		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate, TailscaleUpdate: tailscaleSelf,
 		ControllerURL: cfg.Orchard.URL, ServerURL: cfg.Server.URL,
-		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore,
+		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore, PrivateKeys: privateKeys,
 		Cutoff: cutoffStore, Compute: computeOffers,
 	}
 	// One record of each worker broker's CA, written by its syncs and read by the reconciler.
@@ -554,6 +559,9 @@ type fleetReconcileLoop struct {
 	// skips that.
 	nomadNodes nomad.Client
 
+	// replacements remembers the VMs waiting for their jobs before they are replaced.
+	replacements fleet.Replacements
+
 	// jobs, vmLoads and tracker feed elastic pools' autoscaling (see fleet.JobLoad); nil leaves
 	// elastic pools at their current size.
 	jobs    dispatch.Service
@@ -669,6 +677,8 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 	}
 
 	options.Load = l.jobLoad(ctx, time.Now())
+	options.HoldWhenLoadUnknown = true
+	options.Replacements = &l.replacements
 	options.BrokerCAs = l.brokerCAs
 	options.VMFirewalls = l.vmFirewalls
 	options.Rejoins = l.rejoins
@@ -743,6 +753,10 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 		l.warnedRollCall.clear()
 	}
 
+	for _, w := range l.replacements.Announce(plan.Waiting) {
+		slog.Info("serve: fleet reconciler: VM is waiting for its job before it is replaced", "vm", w.Name, "reason", w.Reason)
+	}
+
 	if !plan.Empty() {
 		slog.Info("fleet: " + planSummary(plan))
 		if err := r.Apply(ctx, plan); err != nil {
@@ -813,6 +827,14 @@ func refusedSummary(refused map[string]string) string {
 // reconciler's per-tick Info log — only called when the plan actually does something.
 func planSummary(plan fleet.Plan) string {
 	parts := make([]string, 0, len(plan.Creates)+len(plan.Deletes))
+	for _, w := range plan.Waiting {
+		if len(w.Drain) > 0 {
+			parts = append(parts, "~drain "+w.Name+" ("+w.Reason+")")
+		}
+	}
+	for _, n := range plan.Resume {
+		parts = append(parts, "~resume "+n.Name)
+	}
 	for _, c := range plan.Creates {
 		part := "+create " + c.Spec.Name
 		if c.Reason != "" {
@@ -862,6 +884,11 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 			pc.AllowedImages = p.Environments.Allow
 		}
 		pc.Toolchains = p.Toolchains != nil && p.Toolchains.Enabled
+		pc.Offline = p.Offline()
+		if p.PrivateModels != nil && p.Offline() && p.MacOS() {
+			pc.PrivateModels = slices.Clone(p.PrivateModels.Models)
+			pc.PrivateServer = p.PrivateModels.Server
+		}
 		pc.Xcode = p.HostXcode != nil && p.MacOS() && !p.Isolated()
 		if p.GPU != nil && !p.Isolated() {
 			pc.GPU = p.GPU.Backend

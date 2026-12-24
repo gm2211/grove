@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gm2211/grove/internal/privatejob"
 	"io"
 	"log/slog"
 	"net/url"
@@ -90,6 +91,10 @@ const defaultLogStreamGracePeriod = 2 * time.Second
 
 // Options configures a dispatch Service.
 type Options struct {
+	// PrivateKeys holds private jobs' keys and sealed inputs in memory (internal/privatejob). grove
+	// serve builds one and hands the same pointer to the HTTP server, whose operator-only take
+	// route is how a job's runner gets them, once. Nil: Submit refuses private jobs.
+	PrivateKeys *privatejob.Keys
 	// Deprecated: ArtifactsBase named the S3 bucket artifact paths were relative to, back when
 	// artifacts lived in one. Nothing reads it; the store is the directory Artifacts is rooted at.
 	ArtifactsBase string
@@ -506,6 +511,9 @@ func (s *service) pinEnvironment(ctx context.Context, req JobRequest) (JobReques
 }
 
 func (s *service) Submit(ctx context.Context, req JobRequest) (*Job, bool, error) {
+	if req.Private != nil {
+		return s.submitPrivate(ctx, req)
+	}
 	if err := validate(req); err != nil {
 		return nil, false, err
 	}
@@ -1739,6 +1747,7 @@ func (s *service) Cancel(ctx context.Context, id string) error {
 		return fmt.Errorf("dispatch: stop job %s: %w", id, err)
 	}
 	s.creds.RemoveJob(id)
+	s.dropPrivateKey(rec)
 	now := time.Now().UTC()
 	rec.Status = StatusCanceled
 	rec.FinishedAt = &now

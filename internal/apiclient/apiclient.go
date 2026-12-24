@@ -620,3 +620,13 @@ func (c *Client) Compute(ctx context.Context) (*server.ComputeResponse, error) {
 	}
 	return &out, nil
 }
+
+// TakePrivateKey takes a private job's key and sealed input from grove serve's memory, once
+// (POST /private/take). Only the control plane's own runner calls it, with the operator token.
+func (c *Client) TakePrivateKey(ctx context.Context, ticket string) (*server.PrivateTakeResponse, error) {
+	var out server.PrivateTakeResponse
+	if err := c.doJSON(ctx, http.MethodPost, "/private/take", server.PrivateTakeRequest{Ticket: ticket}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

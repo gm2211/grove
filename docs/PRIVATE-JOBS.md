@@ -5,7 +5,9 @@ statements, exported email), in an offline VM of its own, and leaves nothing rea
 uses it to answer a private chat with a model on one of the operator's Macs without that Mac's own
 user, its disk or any network seeing the words.
 
-Code: `internal/privatejob` (frames, keys, admission), `internal/fleet` (`network: offline`).
+Code: `internal/privatejob` (frames, keys, admission, the guest helper), `internal/fleet`
+(`network: offline`, `privateModels`), `internal/dispatch/private.go` (submit),
+`internal/server/handlers_private.go` (the key route), `internal/sandbox/private.go` (the runner).
 Proof: `spec/lean/Grove/PrivateJob.lean`, S26 and S27 in `spec/README.md`, requirements in
 `openspec/specs/private-jobs/spec.md`.
 
@@ -17,12 +19,12 @@ the job.
 ```
  Argos ──(1) seal words under a fresh key K──► sealed frame
    │                                              │
-   │ (2) submit: model, ticket, frame, K          │ payload: the frame only
+   │ (2) submit: model, ticket, frame, K          │
    ▼                                              ▼
- grove serve ── K into privatejob.Keys ──►   Nomad (control plane's disk): ciphertext + bookkeeping
-  (memory only)        │ taken once
+ grove serve ── K and frame into privatejob.Keys   Nomad (control plane's disk): a fixed payload
+  (memory only)        │ taken once, POST /private/take (operator only)    line, model, ticket
                        ▼
- grove sandbox run ──(3) Orchard exec, K on stdin──► offline macOS VM, this job only
+ grove sandbox run ──(3) Orchard exec, K on stdin──► offline macOS VM, this job only, RAM disk
                                                        guest helper: opens the frame in memory,
                                                        runs the model server in a RAM-only sandbox,
                                                        seals the answer, drops everything else
@@ -33,8 +35,8 @@ the job.
 ```
 
 After step 4 the key exists nowhere: `Keys` handed it over and forgot it, the runner and the VM are
-gone, and Argos dropped it. Every stored copy (the payload in Nomad's state, the logs, the guest's
-disk if a lost VM kept it) is then noise.
+gone, and Argos dropped it. Every stored copy (the logs, a lost VM's RAM, if its Mac swapped it) is
+then noise, and Nomad's state never held even the ciphertext of the words.
 
 ## The rules, one by one
 
@@ -47,14 +49,14 @@ plaintext and the key are only ever in memory, and nothing readable is left at t
 | Rule (Lean `Rules`) | What could go wrong without it | Control | Held in the Go code by |
 |---|---|---|---|
 | `sealedInput` | the words sit in Nomad's state or the job record | `control_sealedInput` | `Admit` refuses script, env, meta, repo and the rest (`admit_ok_iff`, compared with Go on all 131,072 inputs); the caller seals the input |
-| `keyInMemory` | the key sits next to the ciphertext it opens | `control_keyInMemory` | the key is never in the payload, meta, record or an API answer (wiring step, below) |
+| `keyInMemory` | the key sits next to the ciphertext it opens | `control_keyInMemory` | the key is never in the payload, meta, record or an API answer (`TestSubmitPrivate_KeepsOnlyBookkeeping`); it leaves `Keys` once, to the operator (`TestPrivateTake_OnceToTheOperatorOnly`), and the runner zeroes it after the push (`TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk`) |
 | `takeOnce` | `Keys` still holds the key after the job | `control_takeOnce` | `Keys.Take` zeroes and forgets it (`TestKeysGiveEachKeyOutOnceAndForgetIt`) |
 | `keyExpires` | a job that never started leaves its key in memory for good | `control_keyExpires` | `Keys` forgets after `DefaultKeyTTL` (`TestKeysExpireWhatNobodyTook`) |
-| `helperOwnsOutput` | what the program prints lands in the guest's stdout file, on the VM's disk | `control_helperOwnsOutput` | the guest helper pipes the program's stdout and stderr and drops them (wiring step) |
-| `filterOut` | without the helper's pipe too, it lands in Nomad's logs | `control_filterOut`, `filter_alone_keeps_logs_clear` | `KeepOutput` (`kept_is_frame`, compared with Go on generated and hostile lines) |
+| `helperOwnsOutput` | what the program prints lands in the guest's stdout file, on the VM's disk | `control_helperOwnsOutput` | the guest helper (`privatejob.Guest`) sends the server's stdout and stderr to /dev/null and prints only frames (`TestGuestPrintsOnlyFramesAndDeletesItsInputs`) |
+| `filterOut` | without the helper's pipe too, it lands in Nomad's logs | `control_filterOut`, `filter_alone_keeps_logs_clear` | `KeepOutput` (`kept_is_frame`, compared with Go on generated and hostile lines), applied by the runner to both streams (`internal/sandbox/private.go` `frameFilter`) |
 | `offline` | a program that phones home reaches the internet | `control_offline` | `network: offline`: Softnet blocks the host and `0.0.0.0/0`, pf keeps the job user on `lo0` (`TestPlan_OfflinePool_BlocksEveryAddress`) |
 | `freshVM` | a reused VM keeps what the program left for the next job | `control_freshVM` | `Admit` takes only macOS pools, whose sealed VMs run one job and are deleted (`internal/sandbox` macBackend) |
-| `ramOnly` | a program's cache or log stays on a lost VM's disk until its Mac is back | `control_ramOnly` | the guest helper runs the program under a sandbox profile that allows writes only to a RAM disk (wiring step) |
+| `ramOnly` | a program's cache or log stays on a lost VM's disk until its Mac is back | `control_ramOnly` | the runner puts the job's run and control directories on a RAM disk it mounts for the job, HOME and TMPDIR included, and the helper runs the server under a Seatbelt profile that allows writes only there and no network but loopback (`TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk`, `TestSandboxProfileDeniesNetworkAndWrites`) |
 
 `Admit` also refuses a rerun (`retryLost`): a rerun would need the key a second time, and `Keys`
 gives it out once. That is about not failing confusingly, not about privacy, so it is not a switch.
@@ -81,7 +83,14 @@ stops at these, which are stated here so nobody reads more into a green check:
   operator's, pinned, no proxy, no redirect.
 - **P7. Metadata is not secret:** grove sees which model ran, when, for how long, how big each
   message was to 4 KiB, and whether the job succeeded.
-- **P8. The model's weights are not secret:** they come from the VM image or a read-only share.
+- **P8. The model's weights are not secret:** they come from a read-only share of
+  `/Users/Shared/grove-models` on the worker Mac (`privateModels` in fleet.yaml).
+- **P9. Whoever holds the operator token is the operator.** `POST /private/take` answers only the
+  operator token (the control plane's own runner uses it), once per ticket. Someone else holding
+  it could take a waiting job's key before the runner does; the job then fails, visibly, but that
+  key and its input are theirs. Argos's own credential (dispatch scope) can't take a key.
+- **P10. Seatbelt enforces its profile** (`sandbox-exec`, deprecated by Apple but still in macOS).
+  It is a layer under P3 and the RAM disk, not instead of them.
 
 The Lean model is an abstraction of the pipeline: its rules are facts about the Go code that the
 table above says how each is held. `admit` and `keepLine` are transcriptions compared with the Go
@@ -89,18 +98,35 @@ functions on every (respectively generated) input; the rest are Go tests, not pr
 
 ## Status
 
-Built (this change): offline pools, the frame format, `Keys`, `Admit`, `KeepOutput`, the Lean
-model and its differential tests.
+Built: offline pools, the frame format, `Keys` (key and sealed input, in memory), `Admit`,
+`KeepOutput`, the Lean model and its differential tests; and the wiring: `JobRequest.Private`
+(`{model, ticket, input, key}`, kept on the record as model and ticket only), the operator-only
+`POST /private/take`, `grove sandbox run` taking the key and pushing it with the input and grove's
+own binary on the exec channel's stdin, the RAM disk, the guest helper `grove private-guest`, the
+runner's frame filter, and `privateModels` in fleet.yaml with its read-only share.
+
+Setting up a pool:
+
+```yaml
+pools:
+  - name: private
+    os: macos
+    image: ghcr.io/cirruslabs/macos-tahoe-base:latest
+    perWorker: 1
+    network: offline
+    privateModels:
+      models: [Qwen3-14B-4bit]          # directories under /Users/Shared/grove-models
+      server: mlx/bin/mlx_lm.server     # a self-contained server there, relative to it
+```
+
+The control plane that runs `grove sandbox run` must be an Apple-silicon Mac: the guest helper is
+its own grove binary.
 
 Next, in order:
 
-1. **Wiring.** `JobRequest.Private` (`{model, ticket, input, key}`; the key `json:"-"` on the
-   record, put into `Keys` at submit); a fixed script grove writes itself; `grove sandbox run`
-   taking the key from `Keys` and pushing it on the exec channel's stdin; the guest helper (grove's
-   own binary, pushed into the VM) with its RAM disk, sandbox profile and output pipe; the runner's
-   `KeepOutput` filter; `privateModels` in fleet.yaml and its read-only model share.
-2. **Argos.** A private chat's turn goes to a grove private job when the operator picks a Grove
-   model: seal, submit through `private_space::reach`, read the frames, open, forget the key; and
-   `privateSpace.qnt` gains the grove job as a place with its own controls.
-3. **Live check** on a worker Mac: a model answers, `tcpdump` on the host bridge sees nothing from
+1. **Argos.** A private chat's turn goes to a grove private job when the operator picks a Grove
+   model: seal (the plaintext is an OpenAI chat request), submit through `private_space::reach`,
+   read the frames from the job's logs, open them (`privatejob.ReadAnswer` is the reference), forget
+   the key; and `privateSpace.qnt` gains the grove job as a place with its own controls.
+2. **Live check** on a worker Mac: a model answers, `tcpdump` on the host bridge sees nothing from
    the guest, and Nomad's state, the logs and the VM's disk hold no plaintext.

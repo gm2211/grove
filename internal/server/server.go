@@ -20,6 +20,7 @@ import (
 	"github.com/gm2211/grove/internal/gitauth"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
+	"github.com/gm2211/grove/internal/privatejob"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/secrets"
 	"github.com/gm2211/grove/internal/snooze"
@@ -113,7 +114,11 @@ type Options struct {
 	GPUNodes GPUNodeEnroller
 	// CloudNodes is the control plane's tunnels to cloud nodes (internal/cloudnode): the emergency
 	// cutoff closes them all and marks every node severed. Nil: there are none.
-	CloudNodes           CloudNodeSeverer
+	CloudNodes CloudNodeSeverer
+	// PrivateKeys holds private jobs' keys and sealed input until their runner takes them (POST
+	// /private/take). `grove serve` hands the same store to the dispatch service. Nil: no private
+	// jobs.
+	PrivateKeys          *privatejob.Keys
 	ControllerURL        string
 	ServerURL            string
 	IssueWorkerBootstrap func(context.Context, string) (string, error)
@@ -292,6 +297,7 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("POST /fleet/tailscale/update", s.handleFleetTailscaleUpdate)
 	api.HandleFunc("GET /emergency/cutoff", s.handleCutoffStatus)
 	api.HandleFunc("POST /emergency/cutoff", s.handleEngageCutoff)
+	api.HandleFunc("POST /private/take", s.handlePrivateTake)
 
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", http.StripPrefix("/api/v1", s.withMiddleware(api)))
