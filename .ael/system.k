@@ -55,6 +55,16 @@ ael.Decision("setup_is_not_the_cli") {
     governs = [ref.component("machine_setup"), ref.component("server")]
 }
 
+ael.Decision("private_jobs_are_a_leaf") {
+    title = "A private job's rules link nothing else of grove"
+    statement = "The private-job package depends on no other grove component."
+    rationale = "It decides what a private job may carry and keeps its key in memory. Linking a store, the server or dispatch into it would give a refactor a way to write a key or a frame's plaintext somewhere it is kept."
+    rejected_alternatives = {
+        keys_in_a_store = "Keeping private jobs' keys in one of the credential stores would put them on disk, which is the trace the design exists to avoid."
+    }
+    governs = [ref.component("privatejob")]
+}
+
 ael.Component("cli") {
     title = "Command line and API clients"
     statement = "Parses commands, renders output and calls the control plane's API."
@@ -223,6 +233,27 @@ impl.Bind(ref.component("platform")) {
         impl.glob("internal/compute/**"),
         impl.glob("internal/grant/**"),
         impl.glob("internal/ownerkey/**"),
+    ]
+}
+
+ael.Component("privatejob") {
+    title = "Private jobs"
+    statement = "Seals a private job's frames, holds its key in memory until it is taken once, and decides what a private job may carry."
+    forbids = [
+        ael.Forbid(ref.component("cli")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("machine_setup")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("server")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("fleet")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("sandbox")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("dispatch")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("broker")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("stores")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+        ael.Forbid(ref.component("platform")) { per = [ref.decision("private_jobs_are_a_leaf")] },
+    ]
+}
+impl.Bind(ref.component("privatejob")) {
+    owns = [
+        impl.glob("internal/privatejob/**"),
     ]
 }
 

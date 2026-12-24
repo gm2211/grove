@@ -101,8 +101,6 @@
     "internal/fleet/compute.go": "2f59c1945d7b45e166345a182a35db2abfec14763dc23f348b97f49b2fbc9180",
     "internal/fleet/guestpassword.go": "aaa1cc3f19bb6bac9057cd59253127614afd1449574fb9206564288d5dd8e22b",
     "internal/fleet/imagehold.go": "c511ee6e7719a8a8705ecc1ecdc756a1d8180bccf997937e8e2876829e6c4e0b",
-    "internal/fleet/isolation.go": "425c657d22111688ad8b7dc19902bb96fc653b2493b40ad056ccaf9b6a7c6f7c",
-    "internal/fleet/load.go": "bf7a355a896406278e0e434fc30670e34f45cf3bc4671670483ed03ac1813c7b",
     "internal/fleet/lockdown.go": "26887632009e4b7e6ff7533df62e3d6e7fe0475ca145b15c5b8b4471137b726e",
     "internal/fleet/notjoined.go": "c5b5910d760b265b1220e1fdea480c582e0c17be9977a6ac7b144cae4d95a960",
     "internal/fleet/testdata/startup-linux-v0.1.10.sh": "72fba1a4a086c0e5f0118d43ace5eaa74b0b5162eb4bcc636fc353c604fe173c",
@@ -270,7 +268,6 @@
     "[\"dispatch/L11 Shared-pool jobs terminate\",\"no-before\",\"terminates has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "fd60b5d5ca1f7ce96cb96b986a7f64d9f191d63d291b3db1040b487870baf6ad",
     "[\"dispatch/L11 Shared-pool jobs terminate\",\"no-verify\",\"no Verify line ties its checks to a test; add \\\"Verify: test <test name>\\\"\"]": "fd60b5d5ca1f7ce96cb96b986a7f64d9f191d63d291b3db1040b487870baf6ad",
     "[\"fleet/L7 A VM is drained before it is recycled\",\"no-before\",\"alwaysComesBack has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "75f52c794f91c342a45871514c53c7c22f08223fc2fbc6fb40e80334184ec3dc",
-    "[\"fleet/L10 A broken VM is rebuilt\",\"no-before\",\"unhealthyIsRebuilt has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "260d8d27dfc055d3a40273d2b454b9123ecee03d725d5c94b3421c057119c245",
     "[\"node-identity/S4 The roll call leaves only real VMs\",\"no-before\",\"rollCallLeavesOnlyAccounted has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "28e80240a51c6ffa7f385b776541b7bd8ed66b53578e279d7b691d50d007943f"
   },
   "architecture": {}

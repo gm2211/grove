@@ -205,6 +205,9 @@ checkout in, run it in a fresh container, follow its logs, poll it, pull its art
 macOS guest has no container runtime: there the job runs as the unprivileged job user in a fresh
 run directory, and the VM serves that one job only (the runner deletes it afterwards and the
 reconciler recreates it from the image). Setup: docs/OPERATIONS.md "Isolating a pool's network".
+`offline` is a sealed pool that reaches nothing at all, not even the public internet: Softnet also
+blocks `out 0.0.0.0/0`, and a macOS guest's job user reaches only its loopback. It is what private
+jobs run in (docs/PRIVATE-JOBS.md).
 
 **VM labels are a hard scheduler selector, not free-form tags.** Orchard's scheduler only ever
 places a VM on a worker whose own labels are a *superset* of the VM's

@@ -14,6 +14,7 @@ module fleet {
   const lead: int
   const drainFails: int
   const badBoots: int        // how many boots in a row go wrong (failed or boot loop)
+  const rebuild: bool        // Plan rebuilds an unhealthy VM (false: the L10 negative control)
 
   var vm: str        // "none" | "booting" | "running" | "unhealthy" | "recycling"
   var age: int       // units since the VM was created (capped at ttl)
@@ -34,7 +35,7 @@ module fleet {
   // (drainBeforeDelete first, deletes before creates)
   action reconcile = all {
     not(ran.contains("F")), ran' = ran.union(Set("F")),
-    if (vm == "none" or (vm == "unhealthy" and age >= retry))
+    if (vm == "none" or (vm == "unhealthy" and rebuild and age >= retry))
       all { vm' = "booting", age' = 0, node' = "none" }
     else
       all { vm' = vm, age' = age, node' = node },
@@ -108,6 +109,8 @@ module fleet {
   temporal unhealthyIsRebuilt = fairness implies always(vm == "unhealthy" implies eventually(vm == "booting"))
 }
 
-module fleetTTL { import fleet(ttl = 12, retry = 6, lead = 4, drainFails = 3, badBoots = 2).* }
+module fleetTTL { import fleet(ttl = 12, retry = 6, lead = 4, drainFails = 3, badBoots = 2, rebuild = true).* }
 // The TTL drain needs one success in its 4 ticks: 4 failures in a row let a job land (expected to FAIL).
-module fleetTTLDrainDown { import fleet(ttl = 12, retry = 6, lead = 4, drainFails = 4, badBoots = 0).* }
+module fleetTTLDrainDown { import fleet(ttl = 12, retry = 6, lead = 4, drainFails = 4, badBoots = 0, rebuild = true).* }
+// Plan never rebuilds an unhealthy VM: one bad boot leaves the slot unhealthy for good (expected to FAIL).
+module fleetNoRebuild { import fleet(ttl = 12, retry = 6, lead = 4, drainFails = 3, badBoots = 1, rebuild = false).* }
