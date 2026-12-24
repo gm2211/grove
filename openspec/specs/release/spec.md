@@ -73,6 +73,15 @@ version that was there.
 - Implementation: images/formal-tools/install.sh
 - Implementation: images/formal-tools/verify.sh
 - Implementation: images/formal-tools/npm/package.json
+- Implementation: images/formal-tools/pins/ael.env
+- Implementation: images/formal-tools/pins/apalache.env
+- Implementation: images/formal-tools/pins/dafny.env
+- Implementation: images/formal-tools/pins/lean.env
+- Implementation: images/formal-tools/pins/quint-evaluator.env
+- Implementation: images/formal-tools/pins/specify.env
+- Implementation: images/formal-tools/pins/tla.env
+- Implementation: images/formal-tools/pins/verus.env
+- Implementation: images/macos-worker/macos-worker.pkr.hcl
 - Test-source: images/formal-tools/formaltools_test.go
 
 #### Scenario: An archive changes at its source
@@ -91,14 +100,18 @@ fails.
 - Formal: none (scripts that rewrite a pin, and a rendered startup script; the tests run them)
 - Verify: test TestUpdate_RefusesAnArchiveSpecifyDoesNotName
 - Verify: test TestPinRunnerImage_WritesOnlyAPushedDigest
+- Verify: test TestDefaultRunnerImageIsPinnedByDigest
 - Verify: test TestFormalTools_UpdatedBeforeNomadRestarts
 - Verify: test TestFormalTools_ScriptRunsTheEmbeddedInstaller
 - Implementation: images/formal-tools/update.py
 - Implementation: images/formal-tools/embed.go
 - Implementation: internal/fleet/formaltools.go
+- Implementation: internal/fleet/scripts.go
+- Implementation: internal/dispatch/nomadjobs.go
 - Implementation: scripts/pin-runner-image.sh
 - Test-source: images/formal-tools/formaltools_test.go
 - Test-source: internal/fleet/formaltools_test.go
+- Test-source: internal/dispatch/runnerimage_test.go
 - Test-source: scripts/pin_runner_image_test.go
 
 #### Scenario: Specify releases a new version
