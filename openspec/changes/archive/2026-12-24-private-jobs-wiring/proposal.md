@@ -14,3 +14,8 @@ L3 and L5 keep their statements and gain tests and a negative control each: `dis
 (a run that never ends keeps its job running) and `attemptsNoBudget` (a runner that starts a fresh
 attempt record on every rerun reruns a job forever). Every other instance sets the new constant to
 its old behaviour, so their results are unchanged.
+
+S5, S5b and S6 keep their statements: `Auth.lean` gained the `/private/` route, which changes the
+text their theorems are proved over, not what they say. L4 and S2 keep theirs too: `dispatch.qnt`
+and `attempts.qnt` gained the `runEnds` and `budget` switches for the L3 and L5 controls, set to
+the old behaviour in every instance their properties are checked in.
