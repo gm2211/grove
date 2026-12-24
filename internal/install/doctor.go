@@ -809,6 +809,13 @@ func checkTart(ctx context.Context, r Runner, opts Options) []CheckResult {
 		}}
 	}
 	results := []CheckResult{{Name: "tart", OK: true, Detail: "installed"}}
+	if have, old := tartOutdated(ctx, r, opts); old {
+		results[0] = CheckResult{Name: "tart", OK: false,
+			Detail:      fmt.Sprintf("Tart %s is older than %s: grove's Orchard passes options it refuses, so every VM here fails at launch", have, TartVersion),
+			Remediation: "run `grove doctor --fix` (it updates Tart; a grove update does too)"}
+	} else if have != "" {
+		results[0].Detail = "installed, " + have
+	}
 
 	stdout, _, err := r.Run(ctx, tart, "list", "--format", "json")
 	if err != nil {

@@ -405,6 +405,9 @@
     "install/I3 grove's own files never fill a host's disk": {
       "waived": "periodic housekeeping over files with no shared state to model; the tests drive each rule on real files and the fake runner"
     },
+    "install/I4 A worker's Tart is never older than grove's pinned Tart": {
+      "waived": "a version compare over installed bundles, with no state to model; the tests drive the step and the doctor through the fake runner"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -1101,6 +1104,25 @@
       "bindings": [
         "Implementation internal/install/diskguard.go",
         "Test-source internal/install/diskguard_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I4 A worker's Tart is never older than grove's pinned Tart": {
+      "intent": "2385b4ba1132f5c6",
+      "tests": [
+        "TestCheckTart_FlagsAnOldTart",
+        "TestInstalledTartSource_PicksTheNewestTart",
+        "TestTartStep_LeavesACurrentTartAlone",
+        "TestTartStep_UpdatesAnOldTartWhenHomebrewIsForeign",
+        "TestTartStep_UpgradesTheUsersOwnHomebrewTart",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/tartinstall.go",
+        "Test-source internal/install/tartupdate_test.go"
       ],
       "bounds": [],
       "models": []
