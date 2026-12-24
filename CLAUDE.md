@@ -47,7 +47,7 @@ internal/tui/                 terminal look (lipgloss): tables, status colors, m
 internal/conformance/         Go tests that pin the spec/ models to the real packages
 internal/install/             role bootstrap planner + doctor checks (see below)
 ui/                            Vite + React + TS SPA
-images/                         Packer templates
+images/                         Packer templates; images/formal-tools: Specify and its tools, pinned, for both images (docs/IMAGES.md)
 nomad/jobs/                     parameterized Nomad job HCL
 scripts/install.sh              curl | sh → brew tap + grove install
 docs/                            INSTALL.md, OPERATIONS.md

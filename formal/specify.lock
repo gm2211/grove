@@ -558,6 +558,12 @@
     "release/R3 The previous release reads what this one saves": {
       "waived": "a round trip of each file between two source trees; the TestStateCompat tests run it and the script runs them across releases"
     },
+    "release/R4 The images' formal tools are pinned, proven and replaced whole": {
+      "waived": "a shell installer over downloads, with no state to model; the tests run it against a fake download"
+    },
+    "release/R5 New formal tools reach the fleet only through a commit": {
+      "waived": "scripts that rewrite a pin, and a rendered startup script; the tests run them"
+    },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
     }
@@ -878,14 +884,18 @@
         "TestBrokerEntries_ProbeNeverForGPUNodesOrUnboundCredentials",
         "TestProbeJobIsOneFixedCommandOnOneNode",
         "TestRequest_DedupesRateLimitsAndOneRunPerWorker",
+        "TestRunNomadProbe",
+        "TestRun_AnAcceptedJobGetsTimeToPullItsImage",
         "TestRun_NeverTouchesAnotherWorkersVMsOrSealedGPUOrStoppedOnes",
         "TestRun_OneVMPassesAndTheJobIsPurged",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/install/nomadjoin.go",
         "Implementation internal/nomadprobe/prober.go",
         "Implementation internal/server/handlers_broker_probe.go",
         "Implementation nomad/jobs/probe.nomad.hcl",
+        "Test-source internal/install/nomadjoin_test.go",
         "Test-source internal/nomadprobe/prober_test.go",
         "Test-source internal/server/handlers_broker_probe_test.go",
         "Test-source nomad/jobs/probe_test.go"
@@ -1280,6 +1290,57 @@
         "Test-source internal/dispatch/state_compat_test.go",
         "Test-source internal/fleet/state_compat_test.go",
         "Test-source internal/server/state_compat_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R4 The images' formal tools are pinned, proven and replaced whole": {
+      "intent": "0ffaf138df977453",
+      "tests": [
+        "TestFormalTools_EveryDownloadIsPinned",
+        "TestFormalTools_ImagesInstallAndVerifyEveryTool",
+        "TestInstall_OnlyPinnedBytesReplaceATool",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/formal-tools/install.sh",
+        "Implementation images/formal-tools/npm/package.json",
+        "Implementation images/formal-tools/pins/ael.env",
+        "Implementation images/formal-tools/pins/apalache.env",
+        "Implementation images/formal-tools/pins/dafny.env",
+        "Implementation images/formal-tools/pins/lean.env",
+        "Implementation images/formal-tools/pins/quint-evaluator.env",
+        "Implementation images/formal-tools/pins/specify.env",
+        "Implementation images/formal-tools/pins/tla.env",
+        "Implementation images/formal-tools/pins/verus.env",
+        "Implementation images/formal-tools/verify.sh",
+        "Implementation images/macos-worker/macos-worker.pkr.hcl",
+        "Test-source images/formal-tools/formaltools_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R5 New formal tools reach the fleet only through a commit": {
+      "intent": "a7984b5b3517f587",
+      "tests": [
+        "TestDefaultRunnerImageIsPinnedByDigest",
+        "TestFormalTools_ScriptRunsTheEmbeddedInstaller",
+        "TestFormalTools_UpdatedBeforeNomadRestarts",
+        "TestPinRunnerImage_WritesOnlyAPushedDigest",
+        "TestUpdate_RefusesAnArchiveSpecifyDoesNotName",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/formal-tools/embed.go",
+        "Implementation images/formal-tools/update.py",
+        "Implementation internal/dispatch/nomadjobs.go",
+        "Implementation internal/fleet/formaltools.go",
+        "Implementation internal/fleet/scripts.go",
+        "Implementation scripts/pin-runner-image.sh",
+        "Test-source images/formal-tools/formaltools_test.go",
+        "Test-source internal/dispatch/runnerimage_test.go",
+        "Test-source internal/fleet/formaltools_test.go",
+        "Test-source scripts/pin_runner_image_test.go"
       ],
       "bounds": [],
       "models": []

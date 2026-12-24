@@ -4,6 +4,12 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Specify and its tools come with grove's images.** Every Linux job and, once its image is rebuilt,
+  every macOS VM has `specify`, Quint with Apalache and TLC, Lean, AEL, LemmaScript, Dafny, Verus and
+  OpenSpec on `PATH`. `images/formal-tools/update.py` moves them to the latest Specify release, and a
+  macOS VM updates its image's tools at boot (docs/IMAGES.md "Specify and its tools"). The control
+  plane's test job now waits up to eight minutes for a new VM to pull the larger runner image.
+
 - **Going back to the previous release can't fail on files the newer one wrote.** Every check now saves
   each of the control plane's files with the new code and loads it with the previous release's.
 

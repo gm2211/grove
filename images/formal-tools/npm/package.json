@@ -1,0 +1,10 @@
+{
+  "name": "grove-formal-tools",
+  "private": true,
+  "description": "The npm tools Specify runs, installed by images/formal-tools/install.sh with npm ci",
+  "dependencies": {
+    "@fission-ai/openspec": "1.16.0",
+    "@informalsystems/quint": "0.33.1",
+    "lemmascript": "0.6.20"
+  }
+}

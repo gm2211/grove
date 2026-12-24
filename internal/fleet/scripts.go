@@ -107,6 +107,11 @@ func buildStartupScriptFor(pool Pool, worker, vmName string, opts Options, xcode
 	b.WriteString("\n")
 	b.WriteString(brokerScript())
 	b.WriteString("\n")
+	if pool.MacOS() {
+		// Through the broker just found, and before Nomad comes back.
+		b.WriteString(macosFormalToolsScript())
+		b.WriteString("\n")
+	}
 
 	if opts.NodeTLS != nil {
 		b.WriteString(nomadEnrolWaitScript)
