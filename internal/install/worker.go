@@ -490,7 +490,8 @@ func brokerServerArg(opts Options) string {
 }
 
 // registrySourceName is the non-secret file the worker wrapper writes each start, naming where
-// Tart's registry login came from: "control-plane", "legacy-file" or "none". `grove doctor` reads it.
+// Tart's registry login came from: "control-plane", "legacy-file" or "none". The tart shim writes
+// "control-plane" too when it gets a login for a pull (groveTartShim). `grove doctor` reads it.
 const registrySourceName = "registry-source"
 
 func registrySourcePath(opts Options) string {

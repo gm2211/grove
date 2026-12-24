@@ -303,7 +303,7 @@ func TestProxyBindsPlaceholdersToTheirVM(t *testing.T) {
 			Fetch:   func(context.Context) ([]Entry, error) { return []Entry{mine, theirs, booting, noVM}, nil },
 			now:     clock,
 		}
-		h.proxy.Resync = syncer.Sync
+		h.proxy.Resync = syncer.Resync
 	})
 	syncer.Sync(context.Background())
 	if h.store.Len() != 2 {

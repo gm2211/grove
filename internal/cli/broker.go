@@ -171,7 +171,7 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	}
 	go unlocks.run(ctx)
 	relay := &broker.NomadRelay{Target: nomadRelayTarget(nomadURL, serverURL, lookupNomadHost)}
-	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced, NomadRelay: true, Sites: &brokerSites}
+	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Resync, Synced: syncer.Synced, NomadRelay: true, Sites: &brokerSites}
 	go syncer.Run(ctx)
 	// No entries: no job on this Mac is using a credential that a restart would drop.
 	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true, nil)

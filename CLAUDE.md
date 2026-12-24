@@ -229,7 +229,9 @@ variable. Same discipline as `internal/gitauth`:
   local VM name Tart clones without a registry, so it is ignored; any other name without a
   parsable registry host, e.g. "internalreg/foo", withholds the login) and at least one is in scope. The
   worker wrapper runs the hidden `grove broker pull-login`, which prints user and token on stdout
-  into a pipe the wrapper `read`s, and exports `TART_REGISTRY_*` only into the Orchard process:
+  into a pipe the wrapper `read`s, and exports `TART_REGISTRY_*` only into the Orchard process.
+  The tart shim (`groveTartShim`) asks again before a pull or a clone from a registry, reads the
+  two lines from a command substitution (never a here-document) and exports them to that one tart:
   never a file, argv, plist, wrapper text or log (the wrapper writes only the non-secret
   `registry-source` marker `grove doctor` reads). The legacy 0600 `credentials/registry` file is a
   fallback only. `grove registry pull scope --add/--remove` (`PATCH /registry/pull`, operator-only,

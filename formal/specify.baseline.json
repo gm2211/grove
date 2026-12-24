@@ -153,7 +153,6 @@
     "internal/install/taps.go": "07d4c3836fda8bbd7bd66abe0ac516c7e0c40db4778f00da3c23cf1d7ea393f5",
     "internal/install/uninstall.go": "acdc50b0cc59da8229a470192865a49069f79b2821008ea2f44d8a7f12dfeb30",
     "internal/install/wizard.go": "a8e1eff18c48cb655fd6388c951097e9b51f5432e8624cb86c5f0dbe33cc1734",
-    "internal/install/worker.go": "93d6363d6cc0bfdb1fe7a61dbb08b6565ae350048d07e67015717806717c0c93",
     "internal/install/workerdiag.go": "41eb5e6b11b577207f15e79d97d06fa112a4bc1dcb1bf3cf0b341253754b7bcf",
     "internal/install/workerfinish.go": "2a54155dd247f1117a672b507a2bea366309130ba8126f38e37891690041704a",
     "internal/install/workeridentity.go": "210ef1ddf9929b903a3a8b1444c1a84421620c05a1b890ee6a76d09a5139bb4c",

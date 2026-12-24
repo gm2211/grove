@@ -59,3 +59,25 @@ path, a job or a count, and the list SHALL be bounded.
 
 - **WHEN** a credential with only the read scope lists the fleet
 - **THEN** no site a job reached is in the answer
+
+### Requirement: B2 A job's new placeholder is not refused for want of a sync
+
+Before a worker's broker refuses a placeholder it does not know, it SHALL look it up again after a
+fetch from the control plane that started after the request arrived, waiting out what is left of the
+two-second gap between fetches and never skipping it. Requests that arrive before a fetch starts
+SHALL share it.
+
+- Formal: none (one pending fetch behind a lock and a minimum gap; the tests drive it with a fake clock)
+- Verify: test TestProxyServesAnEntryThatAppearedJustAfterASync
+- Verify: test TestResync_ManyUnknownPlaceholdersShareOneFetch
+- Verify: test TestResync_ArrivingDuringAFetchGetsALaterOne
+- Verify: test TestResync_ReturnsWhenItsContextIsCancelled
+- Implementation: internal/broker/sync.go
+- Implementation: internal/broker/proxy.go
+- Implementation: internal/cli/broker.go
+- Test-source: internal/broker/resync_test.go
+
+#### Scenario: A job placed just after a sync
+
+- **WHEN** a job spends its placeholder within two seconds of the broker's last sync
+- **THEN** the broker syncs again when the gap allows and serves the request

@@ -4,6 +4,14 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Workers ask again for the image login.** A worker whose one request for it failed at start had
+  every later image pull refused until a restart. Its Tart now asks before each pull or clone from a
+  registry. Updating a worker rebuilds its Grove Tart copy and restarts its Orchard worker, so a
+  keychain unlocked from the Map has to be unlocked again.
+
+- **A new job's pass is no longer refused.** A job that used its placeholder within two seconds of
+  its broker's last sync got a 403. The broker now waits out the rest and syncs again.
+
 - **Changing a pool's image no longer cuts off running jobs.** A VM that no longer matches
   `fleet.yaml` while it runs a job now has its node drained and is replaced once idle, after 2 hours
   at the latest; idle VMs are replaced at once. The VM's shutdown script was meant to wait and never

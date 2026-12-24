@@ -364,13 +364,14 @@ web UI. A worker that can't authenticate to a private registry fails to pull the
    grove registry pull scope --add gm2211/grove-linux-worker
    ```
 
-   Each worker's Orchard wrapper fetches it from the control plane every time it starts (over its
-   broker credential, into the worker process's environment only) when the VM images of the pools
+   Each worker's Orchard wrapper fetches it from the control plane every time it starts, and its
+   Tart shim again before each image pull (over its broker credential, into that process's
+   environment only), when the VM images of the pools
    that select it are on that registry and inside the scope. Nothing is stored on the Mac, so a
    worker needs no `grove registry login`. A worker not yet listed by Orchard gets a login for
    pools without a `workerSelector` only; restart its worker once it has joined. If the control
-   plane is unreachable at that moment the worker starts anyway (images already pulled keep
-   working) and tries again at its next restart.
+   plane is unreachable at start the worker starts anyway (images already pulled keep
+   working) and asks again at its next pull.
 3. **Log each worker in to the registry.** Make a classic personal access token with only the
    `read:packages` scope, copy it, and on each worker, as the macOS user the worker runs as:
 
