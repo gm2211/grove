@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Specify 0.13.19 in the images.** The pin in `images/formal-tools` moves from 0.13.15; the tools
+  its gate runs stay at the versions they had. macOS VMs take it at boot (shared ones are rebuilt
+  once for the new startup script), Linux jobs once the new runner image is pinned.
+
 - **A worker updates once no job runs on its Mac.** It waited only for jobs that use a credential,
   so a restart could cut off any other. The control plane now tells each worker's broker whether a
   job is running or being set up there. A worker waits at most two hours, and a Tailscale update at
