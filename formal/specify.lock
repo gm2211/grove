@@ -1133,7 +1133,7 @@
       "models": []
     },
     "fleet/F6 A changed spec waits for the job": {
-      "intent": "ab3574b411335881",
+      "intent": "f62ae06aac3113b0",
       "tests": [
         "TestDrainNodeToReplace_MarksTheDrain",
         "TestFleetReconcileStatus_ListsWaitingVMs",
@@ -1146,6 +1146,7 @@
         "TestReplace_RevertedSpecMakesTheNodeEligibleAgain",
         "TestReplace_WaitIsBounded",
         "TestSnooze_DrainIsMarkedSoItCanBeUndone",
+        "TestVMLoads_DownNodeWithLiveAllocIsBusy",
         "report: reports/junit.xml"
       ],
       "bindings": [
@@ -1157,6 +1158,7 @@
         "Test-source internal/cli/fleet_wait_test.go",
         "Test-source internal/fleet/replace_test.go",
         "Test-source internal/nomad/client_test.go",
+        "Test-source internal/nomad/vmloads_test.go",
         "Test-source internal/server/fleet_wait_test.go"
       ],
       "bounds": [],

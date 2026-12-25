@@ -1062,7 +1062,7 @@ func newNomadProber(cfg *config.Config, nc nomad.Client, orch orchard.Client, se
 			return orch.ListVMs(ctx)
 		},
 	}
-	if loads, ok := nomad.AsNodeLoads(nc); ok {
+	if loads, ok := nomad.AsRunningVMs(nc); ok {
 		p.Loads = loads
 	}
 	return p
