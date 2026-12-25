@@ -7,6 +7,11 @@ All notable changes to grove are documented here.
 - **A VM whose job is still starting is no longer taken for idle.** Between Nomad placing a job and
   starting it (an image pull, say) the fleet and the autoscaler could replace or remove the VM.
 
+- **Patched npm packages under Specify's tools.** `cross-spawn` is 7.1.2 and `minimatch` 11.0.10,
+  forced with `overrides` in `images/formal-tools/npm/package.json`. macOS VMs take them at boot (a
+  changed tool pin changes the startup script, so shared macOS VMs are rebuilt once); the Linux
+  runner image takes them when it is next rebuilt and pinned.
+
 - **Removing a VM, or its TTL, no longer cuts off running jobs.** A VM of a paused or snoozed Mac, of
   a smaller pool, of a changed `workerSelector` or of a removed pool now has its node drained and goes
   once idle, after 2 hours at the latest (`grove worker snooze --now` still moves build and shell jobs
