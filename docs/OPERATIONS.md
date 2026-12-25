@@ -324,10 +324,12 @@ the worker wrapper, the Orchard build or the Tart its Grove Tart copy is made fr
 What a worker's broker does on its own (an update, the restart onto a new grove, going back to an
 earlier one) waits until no job runs on that Mac. The control plane says so in the answer to each
 poll, and a job still being set up (pulling its image) counts. Grove can't keep new jobs off a Mac
-meanwhile, so after two hours of waiting it goes ahead. With no word from the control plane (an
-older one, or out of reach) it waits only for jobs that use a credential. A Tailscale update waits
-for no job too, with no bound. A job placed after the wait ends can still be cut off. A command run
-on the Mac (`grove update`, `grove install`) acts at once.
+meanwhile, so after two hours of waiting it goes ahead. A Tailscale update you asked for waits the
+same way, but for up to 24 hours: its restart drops the tailnet under a job's VM for a moment, and a
+Mac that is always busy still gets security fixes. When an answer can't tell, the last one holds for
+two minutes. With no word from the control plane (an older one, or out of reach) the broker waits
+only for jobs that use a credential. A job placed after the wait ends can still be cut off. A command
+run on the Mac (`grove update`, `grove install`) acts at once.
 
 ### Updating Tailscale from the control plane
 

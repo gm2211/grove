@@ -13,6 +13,9 @@ const (
 	// jobsRunningTTL is how long one look at the jobs answers every worker's poll.
 	jobsRunningTTL     = 10 * time.Second
 	jobsRunningTimeout = 5 * time.Second
+	// jobsRunningStale is how old the previous look may be and still answer a poll that arrives
+	// while another request is taking a new one.
+	jobsRunningStale = time.Minute
 )
 
 // jobsRunning is the last look at which Macs run jobs.
@@ -53,25 +56,27 @@ func (s *Server) jobsRunningOn(ctx context.Context, worker string) *bool {
 }
 
 // lookAtJobs returns the current look, taking a new one when it is older than jobsRunningTTL. A
-// poll never waits for another's look: brokers fetch their entries on it.
+// poll never waits for another's look, since brokers fetch their entries on it: meanwhile it gets
+// the previous one, if that is younger than jobsRunningStale.
 func (s *Server) lookAtJobs(ctx context.Context) jobsLook {
 	c := &s.jobsRunning
-	current := func() (jobsLook, bool) {
+	current := func(maxAge time.Duration) (jobsLook, bool) {
 		c.data.Lock()
 		defer c.data.Unlock()
-		if time.Since(c.at) < jobsRunningTTL {
+		if time.Since(c.at) < maxAge {
 			return c.look, true
 		}
 		return jobsLook{}, false
 	}
-	if look, ok := current(); ok {
+	if look, ok := current(jobsRunningTTL); ok {
 		return look
 	}
 	if !c.mu.TryLock() {
-		return jobsLook{}
+		look, _ := current(jobsRunningStale)
+		return look
 	}
 	defer c.mu.Unlock()
-	if look, ok := current(); ok {
+	if look, ok := current(jobsRunningTTL); ok {
 		return look
 	}
 	ctx, cancel := context.WithTimeout(ctx, jobsRunningTimeout)

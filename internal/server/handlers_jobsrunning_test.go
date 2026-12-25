@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gm2211/grove/internal/dispatch"
 )
@@ -55,5 +57,58 @@ func TestBrokerEntries_SayWhetherAJobRunsOnTheWorker(t *testing.T) {
 				t.Errorf("jobsRunning in %s", rec.Body)
 			}
 		})
+	}
+}
+
+// slowList holds one List until released.
+type slowList struct {
+	*fakeDispatch
+	entered, release chan struct{}
+}
+
+func (s *slowList) List(ctx context.Context) ([]*dispatch.Job, error) {
+	if s.entered != nil {
+		close(s.entered)
+		s.entered = nil
+		<-s.release
+	}
+	return s.fakeDispatch.List(ctx)
+}
+
+// Brokers poll at once: one that arrives while another is reading the jobs gets the previous look,
+// unless that one is too old to trust.
+func TestJobsRunningWhileAnotherPollIsReading(t *testing.T) {
+	ds := &slowList{fakeDispatch: &fakeDispatch{jobs: map[string]*dispatch.Job{"j": {ID: "j", Status: dispatch.StatusRunning,
+		AllocID: "a", Placement: &dispatch.Placement{WorkerID: "mac-1"}}}}}
+	srv := newTestServer(nil, nil, ds.fakeDispatch, Options{Token: "operator"})
+	srv.dispatch = ds
+	ctx := context.Background()
+	busy := func(b *bool) bool { return b != nil && *b }
+	if !busy(srv.jobsRunningOn(ctx, "mac-1")) {
+		t.Fatal("first poll: not busy")
+	}
+	age := func(d time.Duration) {
+		srv.jobsRunning.data.Lock()
+		defer srv.jobsRunning.data.Unlock()
+		srv.jobsRunning.at = time.Now().Add(-d)
+	}
+	for _, previous := range []time.Duration{2 * jobsRunningTTL, 2 * jobsRunningStale} {
+		age(previous)
+		entered, release := make(chan struct{}), make(chan struct{})
+		ds.entered, ds.release = entered, release
+		first := make(chan *bool)
+		go func() { first <- srv.jobsRunningOn(ctx, "mac-1") }()
+		<-entered
+		second := srv.jobsRunningOn(ctx, "mac-1")
+		close(release)
+		if !busy(<-first) {
+			t.Errorf("previous look %s old: the reading poll: not busy", previous)
+		}
+		if previous < jobsRunningStale && !busy(second) {
+			t.Errorf("previous look %s old: the other poll: %v, want busy", previous, second)
+		}
+		if previous > jobsRunningStale && second != nil {
+			t.Errorf("previous look %s old: the other poll: %v, want unknown", previous, *second)
+		}
 	}
 }

@@ -65,7 +65,24 @@ func TestIdleGateFallsBackToCredentials(t *testing.T) {
 	}
 }
 
-// An older control plane's answer has no jobsRunning, and an answer clears an earlier one.
+// An answer that can't tell leaves a known busy Mac busy until the last word runs out.
+func TestIdleGateKeepsTheLastWordUntilItRunsOut(t *testing.T) {
+	g, now, _ := testGate(busyRestartWait) // no credentials: unknown means idle
+	ctx, busy := context.Background(), true
+	g.st.heardJobs(&busy)
+	g.st.jobsAt = *now
+	g.st.heardJobs(nil)
+	*now = now.Add(jobsAnswerTTL - time.Second)
+	if g.idle(ctx) {
+		t.Fatal("an answer that couldn't tell made a busy Mac idle")
+	}
+	*now = now.Add(time.Second)
+	if !g.idle(ctx) {
+		t.Fatal("the last word outlived jobsAnswerTTL")
+	}
+}
+
+// An older control plane's answer has no jobsRunning.
 func TestBrokerFetchHearsWhetherJobsRunHere(t *testing.T) {
 	body := `{"entries":[],"jobsRunning":true}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
@@ -82,8 +99,8 @@ func TestBrokerFetchHearsWhetherJobsRunHere(t *testing.T) {
 	if _, err := fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, known := st.jobsHere(time.Now()); known {
-		t.Fatal("an answer without the field left the old one standing")
+	if running, known := st.jobsHere(time.Now()); !known || !running {
+		t.Fatalf("an answer without the field erased the last word: running %v, known %v", running, known)
 	}
 }
 

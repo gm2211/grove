@@ -150,8 +150,9 @@ installed as rendered, loaded and current.
 
 The control plane SHALL tell a bound worker's broker whether a job is running or being set up on its
 Mac, and leave that out when it can't tell. An update the broker makes on its own SHALL wait until
-none does, for at most two hours. With no word, or one older than two minutes, the broker SHALL wait
-only until it holds no credential entry. An unattended re-install SHALL keep the grove program the
+none does, for at most two hours, and a Tailscale update it was asked for for at most 24 hours. An
+answer that leaves it out SHALL NOT replace an earlier word. With no word, or one older than two
+minutes, the broker SHALL wait only until it holds no credential entry. An unattended re-install SHALL keep the grove program the
 broker was installed with, unless the user has their own copy.
 
 - Formal: none (a comparison of one report against a clock; the tests drive the gate with a fake clock and the handler with a fake queue)
@@ -159,6 +160,8 @@ broker was installed with, unless the user has their own copy.
 - Verify: test TestIdleGateWaitsForJobsAtMostTwoHours
 - Verify: test TestIdleGateBelievesTheControlPlaneOverCredentials
 - Verify: test TestIdleGateFallsBackToCredentials
+- Verify: test TestIdleGateKeepsTheLastWordUntilItRunsOut
+- Verify: test TestJobsRunningWhileAnotherPollIsReading
 - Verify: test TestBrokerFetchHearsWhetherJobsRunHere
 - Verify: test TestNothingToDoStartsNoWait
 - Verify: test TestWorkerPlan_UnattendedReinstallKeepsTheInstalledGrove
