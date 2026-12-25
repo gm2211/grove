@@ -272,3 +272,144 @@ func TestReplace_SealedPoolIsUnchanged(t *testing.T) {
 		t.Fatalf("plan %+v", plan)
 	}
 }
+
+// Every way a VM stops being wanted waits for the job it runs: it is not only a changed spec.
+func TestReplace_ARemovedVMWaitsForItsJob(t *testing.T) {
+	for name, unwant := range map[string]func(f *replaceFixture){
+		"paused or snoozed": func(f *replaceFixture) { f.client.workers[0].SchedulingPaused = true },
+		"offline":           func(f *replaceFixture) { f.client.workers[0].Offline = true },
+		"smaller perWorker": func(f *replaceFixture) { f.r.Spec.Pools[0].PerWorker = 0 },
+		"changed selector":  func(f *replaceFixture) { f.r.Spec.Pools[0].WorkerSelector = map[string]string{"disk": "big"} },
+		"removed pool":      func(f *replaceFixture) { f.r.Spec.Pools = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReplaceFixture(t, "mac1")
+			f.busy(mac1VM)
+			unwant(f)
+
+			plan := f.tick()
+			if len(f.client.deleted) != 0 || len(plan.Waiting) != 1 || plan.Waiting[0].Name != mac1VM {
+				t.Fatalf("a busy VM waits: deleted %v, waiting %+v", f.client.deleted, plan.Waiting)
+			}
+			if f.nodes.nodes[0].Eligible || f.nodes.nodes[0].DrainReason != nomad.ReplaceDrain {
+				t.Fatalf("its node is drained: %+v", f.nodes.nodes[0])
+			}
+
+			f.busy()
+			f.tick()
+			if strings.Join(f.client.deleted, ",") != mac1VM || len(f.client.created) != 0 {
+				t.Fatalf("idle, it goes: deleted %v, created %d", f.client.deleted, len(f.client.created))
+			}
+		})
+	}
+}
+
+func TestReplace_ARemovedVMsWaitIsBounded(t *testing.T) {
+	f := newReplaceFixture(t, "mac1")
+	f.busy(mac1VM)
+	f.client.workers[0].SchedulingPaused = true
+	f.tick()
+	f.now = f.now.Add(drainDeadline + drainOverrun)
+	if f.tick(); len(f.client.deleted) != 1 {
+		t.Fatalf("still held after %v", drainDeadline+drainOverrun)
+	}
+}
+
+// A snooze that ends, or is woken, while its VM still waits gives the node back.
+func TestReplace_AResumedWorkersWaitingVMTakesJobsAgain(t *testing.T) {
+	f := newReplaceFixture(t, "mac1")
+	f.busy(mac1VM)
+	f.client.workers[0].SchedulingPaused = true
+	f.tick()
+	f.client.workers[0].SchedulingPaused = false
+	plan := f.tick()
+	if len(plan.Resume) != 1 || !f.nodes.nodes[0].Eligible || len(f.client.deleted) != 0 {
+		t.Fatalf("resume %+v, node %+v, deleted %v", plan.Resume, f.nodes.nodes[0], f.client.deleted)
+	}
+}
+
+// A worker the fleet no longer sees (removed, or cut off by the emergency kill switch) can't be
+// waited on, and neither can a VM deleted for safety.
+func TestReplace_AVMOfAHiddenWorkerOrAnUnsafeOneGoesAtOnce(t *testing.T) {
+	f := newReplaceFixture(t, "mac1")
+	f.busy(mac1VM)
+	f.client.workers = nil
+	if plan := f.tick(); len(f.client.deleted) != 1 || len(plan.Waiting) != 0 {
+		t.Fatalf("hidden worker: deleted %v, waiting %+v", f.client.deleted, plan.Waiting)
+	}
+
+	f = newReplaceFixture(t, "mac1")
+	f.busy(mac1VM)
+	f.r.Spec.Pools[0].OS = OSMacOS
+	f.client.workers[0] = legacyWorker("mac1")
+	if plan := f.tick(); len(f.client.deleted) != 1 || len(plan.Waiting) != 0 {
+		t.Fatalf("unsafe host: deleted %v, waiting %+v", f.client.deleted, plan.Waiting)
+	}
+}
+
+func (f *replaceFixture) ttl(ttl, age time.Duration) {
+	f.r.Spec.Pools[0].TTL = Duration(ttl)
+	for i := range f.client.vms {
+		f.client.vms[i].TTL, f.client.vms[i].CreatedAt = ttl, f.now.Add(-age)
+	}
+}
+
+func TestReplace_AVMNearItsTTLIsReplacedOnceIdle(t *testing.T) {
+	f := newReplaceFixture(t, "mac1", "mac2")
+	f.ttl(12*time.Hour, 10*time.Hour-time.Minute)
+	f.busy(mac1VM)
+	if plan := f.tick(); !plan.Empty() || len(plan.Waiting) != 0 {
+		t.Fatalf("too early: %+v", plan)
+	}
+
+	f.now = f.now.Add(time.Minute)
+	plan := f.tick()
+	if strings.Join(f.client.deleted, ",") != mac2VM || len(f.client.created) != 1 {
+		t.Fatalf("the idle one is replaced: deleted %v, created %d", f.client.deleted, len(f.client.created))
+	}
+	if len(plan.Waiting) != 1 || plan.Waiting[0].Name != mac1VM || !strings.Contains(plan.Waiting[0].Reason, "TTL") || f.nodes.nodes[0].Eligible {
+		t.Fatalf("the busy one is drained: %+v, node %+v", plan.Waiting, f.nodes.nodes[0])
+	}
+	f.client.vms = f.client.vms[:1]
+
+	f.client.workers = f.client.workers[:1]
+	f.busy()
+	f.tick()
+	if strings.Join(f.client.deleted, ",") != mac1VM || len(f.client.created) != 1 {
+		t.Fatalf("idle, it is replaced: deleted %v, created %d", f.client.deleted, len(f.client.created))
+	}
+}
+
+// A TTL shorter than twice the drain deadline is replaced at half its life, not from birth.
+func TestReplace_AShortTTLIsReplacedAtHalfItsLife(t *testing.T) {
+	f := newReplaceFixture(t, "mac1")
+	f.ttl(time.Hour, 30*time.Minute-time.Second)
+	f.busy()
+	if plan := f.tick(); !plan.Empty() {
+		t.Fatalf("too early: %+v", plan)
+	}
+	f.now = f.now.Add(time.Second)
+	if f.tick(); len(f.client.deleted) != 1 || len(f.client.created) != 1 {
+		t.Fatalf("deleted %v, created %d", f.client.deleted, len(f.client.created))
+	}
+}
+
+// Without knowing what runs, or a way to drain, the TTL stays with Orchard.
+func TestReplace_TTLIsLeftToOrchardWhenBusyVMsCantBeTold(t *testing.T) {
+	f := newReplaceFixture(t, "mac1")
+	f.ttl(12*time.Hour, 11*time.Hour)
+	f.r.Options.HoldWhenLoadUnknown = false
+	if plan := f.tick(); !plan.Empty() || len(f.client.deleted) != 0 {
+		t.Fatalf("unknown load: %+v", plan)
+	}
+	f.busy()
+	f.r.Options.NodeDrainer = nil
+	if plan := f.tick(); !plan.Empty() {
+		t.Fatalf("no drainer: %+v", plan)
+	}
+	f.ttl(0, 100*time.Hour)
+	f.r.Options.NodeDrainer = f.drainer
+	if plan := f.tick(); !plan.Empty() {
+		t.Fatalf("no TTL: %+v", plan)
+	}
+}

@@ -73,7 +73,7 @@ type Options struct {
 	// VMBusy says which VMs run a job when Load is nil (`grove fleet`, which has no job queue to
 	// build a JobLoad from). Read at most once per Plan.
 	VMBusy func(context.Context) (map[string]bool, error)
-	// HoldWhenLoadUnknown makes a VM that no longer matches its spec wait on a tick that couldn't
+	// HoldWhenLoadUnknown makes a VM that is to be replaced or removed wait on a tick that couldn't
 	// tell which VMs are busy, as a loop must. False replaces it at once, for a one-off run.
 	HoldWhenLoadUnknown bool
 	// Replacements remembers the VMs waiting for their jobs across ticks. Nil remembers nothing.
@@ -112,7 +112,8 @@ func (o Options) logger() *log.Logger {
 // Reconciler makes Orchard match a fleet Spec: for every online, non-paused worker whose labels
 // satisfy a pool's WorkerSelector and that can get its image (see placement), it ensures pool.PerWorker VMs exist, pinned to that worker;
 // VMs that are no longer desired (worker gone offline/paused, selector no longer matches,
-// perWorker shrank) or whose spec has drifted are deleted.
+// perWorker shrank) or whose spec has drifted are deleted, a busy one once its job is done (see
+// replace.go).
 type Reconciler struct {
 	Client  orchard.Client
 	Spec    *Spec
@@ -148,9 +149,10 @@ type PlannedBlock struct {
 type Plan struct {
 	Creates []PlannedCreate
 	Deletes []PlannedDelete
-	// Waiting lists the VMs that are to be replaced once the job they run is done. Additive.
+	// Waiting lists the VMs that are to be replaced or removed once the job they run is done.
+	// Additive.
 	Waiting []PlannedWait
-	// Resume lists nodes drained for a replacement that is no longer wanted.
+	// Resume lists nodes drained for a replacement or removal that is no longer wanted.
 	Resume []PlannedResume
 	// Unchecked, when set, says why VMs are replaced without knowing whether they run a job.
 	Unchecked string
@@ -233,6 +235,10 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 	noFirewall := make(map[string]string)  // "pool/worker" → vmFirewallBlock
 	scaled := r.scale(workers, vms)
 	replace := &replacing{r: r}
+	listed := make(map[string]bool, len(workers))
+	for _, w := range workers {
+		listed[w.Name] = true
+	}
 
 	for _, pool := range r.Spec.Pools {
 		if pool.Machines() {
@@ -329,10 +335,19 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 						why, due = r.rejoinRebuild(pool, worker.Name, existing), true
 					}
 					if why == "" || !due {
-						if !pool.Isolated() {
-							replace.resume(ctx, &plan, existing)
+						// Already up to date, or unhealthy too recently to rebuild yet, unless its TTL
+						// is near: then it is replaced as soon as it is idle.
+						if pool.Isolated() {
+							continue
 						}
-						continue // already up to date, or unhealthy too recently to rebuild yet
+						if !replace.ttlDue(ctx, existing) {
+							replace.resume(ctx, &plan, existing)
+							continue
+						}
+						why = "nearing its TTL"
+						if replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, why, existing) {
+							continue
+						}
 					}
 					reason = why
 				} else if ok && !pool.Isolated() && replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, reason, existing) {
@@ -397,6 +412,18 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 			reason = why
 		} else if noImage[pool+"/"+worker] {
 			reason = "this worker can't get the pool's image; the pool runs on the others"
+		}
+
+		// A VM that is merely not wanted waits for its job like one being replaced: a paused or
+		// snoozed Mac, a smaller perWorker, a changed workerSelector, a removed pool. One that must
+		// go for safety does not, nor one of a worker the fleet no longer sees (removed, or cut off
+		// by the emergency kill switch), nor a sealed VM, which its runner looks after.
+		_, unsafeHost := unsafeHosts[pool+"/"+worker]
+		_, unfenced := noFirewall[pool+"/"+worker]
+		_, blockedPool := blocked[pool]
+		if !unsafeHost && !unfenced && !blockedPool && listed[worker] && !IsolatedVM(vm) &&
+			replace.waitsForJob(ctx, &plan, pool, hostOf(vm, worker), reason, vm) {
+			continue
 		}
 
 		plan.Deletes = append(plan.Deletes, PlannedDelete{
@@ -598,7 +625,7 @@ func (r *Reconciler) Run(ctx context.Context, interval time.Duration) error {
 		lastBlocked = blocked
 
 		for _, w := range r.Options.Replacements.Announce(plan.Waiting) {
-			logger.Printf("fleet: %s is waiting for its job before it is replaced (%s)", w.Name, w.Reason)
+			logger.Printf("fleet: %s is waiting for its job before it goes (%s)", w.Name, w.Reason)
 		}
 
 		if err := r.Apply(ctx, plan); err != nil {

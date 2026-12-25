@@ -28,7 +28,7 @@ malicious or compromised job (**J**), a compromised worker Mac (**W**), a leaked
 | L4 | A job queued only because its pool's workers are snoozed is never failed for it, and runs once the snooze ends. | Quint `dispatch.qnt` + Go `TestL4_…` | **Failed before**: in the up to 60 s between a snooze's end and the next fleet tick, the reconcile failed the job as "every worker is paused". Holds now. |
 | L5 | A sealed-pool job terminates, given that owners snooze its Macs and VMs drain only finitely often. | Quint `attempts.qnt` | Holds; fails in `attemptsNoBudget` (a fresh attempt record on every rerun). |
 | L6 | From any fleet, one Plan + Apply converges: the next Plan is empty, and stays empty. Every VM left runs on an online, unpaused worker its pool's selector matches and that can get the pool's image. | Go property test, 500 random fleets | Holds. |
-| L7 | A VM reaching its TTL is drained before Orchard recycles it (no job lands on a dying VM), and the pool gets a replacement. | Quint `fleet.qnt` | Holds while DrainNode fails on fewer than 4 ticks in a row; the 4-failure instance shows the bound is tight. |
+| L7 | A VM reaching its TTL is drained before Orchard recycles it (no job lands on a dying VM), is replaced early enough that the TTL cuts off no job, and the pool gets a replacement. | Quint `fleet.qnt` | **Failed before** for jobs longer than the 2-minute drain lead (`fleetTTLOnly`). The drain before the TTL holds while DrainNode fails on fewer than 4 ticks in a row; the 4-failure instance shows the bound is tight. No job is cut off given it is no longer than the replacement lead less the failed tries; the drain's 2 h deadline bounds a job's length. |
 | L8 | A running VM's Nomad certificate is renewed before it expires. | Quint `enrol.qnt` | Holds through any outage under 11 h; the 11 h instance shows the bound is tight. |
 | L9 | A genuine new VM, or a restarted one, eventually joins Nomad, even when a node of its name lingers, eligible but disconnected, or draining. | Quint `enrol.qnt` | **Failed before this change**: such a node counted as the VM being registered, so a restarted VM got no introduction token and was refused by strict introduction until someone deleted it (`joinBefore`). Holds now, given the VM's Nomad client keeps retrying (strong fairness). |
 | L10 | A failed or boot-looping VM, or a not-joined VM its worker asked to rebuild, is rebuilt (once, only while idle). | Quint `fleet.qnt` | Holds. With Plan's rebuild switched off (`fleetNoRebuild`) it fails, so the property is not vacuous. |
@@ -170,7 +170,7 @@ Specify's reusable workflow and posts its table on the pull request.
 
 The policy is `incremental` (`../formal/specify.json`). `../formal/specify.baseline.json` records
 what was not covered when the requirements moved here, so it stays visible and can only shrink:
-properties with no model that makes them fail (L11, S2, S4 and half of L4 and L7; L3, L5 and L10
+properties with no model that makes them fail (L11, S2 and half of L4; L3, L5, L7, L10 and S4
 have gained one since), a liveness property with no Go test (L11; L3 and L5 have gained theirs),
 and the production files no requirement names yet. S10's CodeQL queries and the mutants stay with the rows above; the gate
 does not run them.
