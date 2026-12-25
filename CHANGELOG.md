@@ -9,6 +9,12 @@ All notable changes to grove are documented here.
   registry. Updating a worker rebuilds its Grove Tart copy and restarts its Orchard worker, so a
   keychain unlocked from the Map has to be unlocked again.
 
+- **Updates restart a worker less often.** From now on a new Tart shim is written in place instead of
+  rebuilding the Grove Tart copy and restarting the Orchard worker. The install an update runs keeps
+  the worker's `--server`; without it the wrapper and the broker's job changed, restarting the
+  worker. A root step for a changed or stale broker no longer reloads the Orchard worker with it. A
+  restart drops a keychain unlocked from the Map and can cut off a job.
+
 - **A new job's pass is no longer refused.** A job that used its placeholder within two seconds of
   its broker's last sync got a 403. The broker now waits out the rest and syncs again.
 
