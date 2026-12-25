@@ -1151,6 +1151,7 @@
       ],
       "bindings": [
         "Implementation internal/cli/fleet.go",
+        "Implementation internal/fleet/autoscale.go",
         "Implementation internal/fleet/replace.go",
         "Implementation internal/nomad/nodes.go",
         "Implementation internal/server/handlers_fleet_reconcile.go",
