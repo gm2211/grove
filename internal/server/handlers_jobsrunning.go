@@ -33,12 +33,12 @@ type jobsLook struct {
 	ok       bool
 	unplaced bool
 	workers  map[string]bool // Macs a job of grove's queue is placed on
-	vms      map[string]bool // VMs running any allocation (nomad.NodeLoads, as the fleet uses)
+	vms      map[string]bool // VMs with a job, running or being set up (nomad.NodeLoads)
 }
 
 // jobsRunningOn says whether a job is running, or being set up, on worker: one grove placed there
 // that hasn't ended (an image still being pulled included, and a sealed pool's job in one of its
-// VMs), or any allocation running in one of its VMs. nil means unknown. The worker's broker waits
+// VMs), or any job in one of its VMs (nomad.NodeLoads). nil means unknown. The worker's broker waits
 // for false before restarting anything on its own.
 func (s *Server) jobsRunningOn(ctx context.Context, worker string) *bool {
 	look := s.lookAtJobs(ctx)
