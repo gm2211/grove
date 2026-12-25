@@ -455,6 +455,46 @@ func TestRunSHPortableTimeout(t *testing.T) {
 	})
 }
 
+// TestRunSHWatchdogLetsGoOfTheOutput: killing the portable watchdog leaves its `sleep` running for the
+// job's whole timeout. That sleep must not hold the job's output open, or whoever reads the output to
+// its end waits an hour for a job that took a second. `timeout` is hidden, as on a macOS VM.
+func TestRunSHWatchdogLetsGoOfTheOutput(t *testing.T) {
+	bin := t.TempDir()
+	for _, tool := range []string{"bash", "mktemp", "ps", "rm", "sleep"} {
+		path := "/bin/" + tool // the system's own, whatever this PATH puts first
+		if _, err := os.Stat(path); err != nil {
+			path = "/usr/bin/" + tool
+		}
+		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	for _, kind := range []string{"build", "agent", "shell"} {
+		t.Run(kind, func(t *testing.T) {
+			runSH := renderedRunSH(t, kind+".nomad.hcl", renderData{Kind: kind, Pool: "macos"})
+			from := strings.Index(runSH, "run_with_timeout() {")
+			if from < 0 {
+				t.Fatal("run.sh has no run_with_timeout")
+			}
+			length := strings.Index(runSH[from:], "\n}\n")
+			if length < 0 {
+				t.Fatal("run_with_timeout has no end")
+			}
+			// The command outlasts the watchdog's start, so its sleep is running when it is killed.
+			script := "set -euo pipefail\n" + runSH[from:from+length] + "\n}\nrun_with_timeout 20 bash -c 'sleep 1; echo done'\n"
+			start := time.Now()
+			out, err := exec.Command("/bin/bash", "-c", script).CombinedOutput()
+			if err != nil || strings.TrimSpace(string(out)) != "done" {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if took := time.Since(start); took > 10*time.Second {
+				t.Errorf("the output stayed open for %s after a 1s command", took)
+			}
+		})
+	}
+}
+
 // fakeGit stands in for git in TestSourceTaskKeepsCloneTokenFromScript: `clone` records its argv,
 // its GROVE_CLONE_TOKEN and what its credential helper answers, then creates the destination (or
 // fails like a missing repository when FAKE_GIT_FAIL is set); every other subcommand succeeds.

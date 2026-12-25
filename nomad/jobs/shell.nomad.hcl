@@ -376,7 +376,8 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
           # blocking wait for its child) even though the kill itself lands and the target dies
           # right away. Forking `ps` here reliably un-sticks it. See docs/JOBS.md.
           (
-            sleep "$dur"
+            # Killing this subshell can leave the sleep behind: it must not hold the output open.
+            sleep "$dur" >/dev/null 2>&1
             : > "$marker" 2>/dev/null
             kill -TERM "-$pid" 2>/dev/null
             grace=0
