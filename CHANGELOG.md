@@ -4,6 +4,13 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Removing a VM, or its TTL, no longer cuts off running jobs.** A VM of a paused or snoozed Mac, of
+  a smaller pool, of a changed `workerSelector` or of a removed pool now has its node drained and goes
+  once idle, after 2 hours at the latest (`grove worker snooze --now` still moves build and shell jobs
+  at once; agent jobs stay until done). A VM nearing its TTL is replaced as soon as it is idle,
+  starting 2 hours before (half the TTL if that is shorter), with Orchard's recycle as the backstop.
+  VMs deleted for safety, and those of a removed or cut-off Mac, still go at once.
+
 - **Workers ask again for the image login.** A worker whose one request for it failed at start had
   every later image pull refused until a restart. Its Tart now asks before each pull or clone from a
   registry. Updating a worker rebuilds its Grove Tart copy and restarts its Orchard worker, so a

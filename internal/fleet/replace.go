@@ -1,9 +1,11 @@
 package fleet
 
-// A VM that no longer matches fleet.yaml is replaced, but never under a job. Plan reports a busy one
-// as waiting, Apply drains its Nomad node so nothing new lands there, and the first tick that sees it
-// idle deletes and recreates it. The control plane has to do the waiting: the VM's shutdown script
-// can't (see pollAllocsScript).
+// A VM that is to be replaced or removed never goes under a job: one that no longer matches
+// fleet.yaml, one no longer wanted (a paused or snoozed Mac, a smaller perWorker, a changed
+// selector, a removed pool) and one nearing its TTL. Plan reports a busy one as waiting, Apply
+// drains its Nomad node so nothing new lands there, and the first tick that sees it idle deletes it
+// (and recreates it, when it is still wanted). The control plane has to do the waiting: the VM's
+// shutdown script can't (see pollAllocsScript). VMs deleted for safety don't wait.
 //
 // The wait ends by itself: at drainDeadline Nomad stops what is still running on a draining node.
 // A node grove can't reach never says its allocations stopped, so the wait has bounds of its own
@@ -33,19 +35,19 @@ type replaceDrainer interface {
 	DrainNodeToReplace(ctx context.Context, nodeID string, deadline time.Duration) error
 }
 
-// PlannedWait is a VM that would be replaced but is running a job.
+// PlannedWait is a VM that would be replaced or removed but is running a job.
 type PlannedWait struct {
 	Name   string
 	Pool   string
 	Worker string
-	// Reason is why the VM is to be replaced.
+	// Reason is why the VM is to go.
 	Reason string
 	// Drain lists the VM's Nomad nodes Apply still has to drain; empty once they are.
 	Drain []string
 }
 
-// PlannedResume is a Nomad node drained to replace its VM, which no longer needs replacing (the
-// spec was changed back).
+// PlannedResume is a Nomad node drained to replace or remove its VM, which is wanted as it is
+// again (the spec was changed back, or the worker resumed).
 type PlannedResume struct {
 	Name   string
 	NodeID string
@@ -118,8 +120,34 @@ type replacing struct {
 	busyErr  error
 }
 
+// ttlReplaceLead is how long before a VM's TTL the control plane starts replacing it, so that a job
+// on it has time to finish before Orchard recycles it: drainDeadline, or half of a shorter TTL (a
+// VM must not be due from the moment it is made). Orchard's recycle at the TTL stays the backstop.
+func ttlReplaceLead(ttl time.Duration) time.Duration {
+	return min(drainDeadline, ttl/2)
+}
+
+func (p *replacing) nearTTL(vm orchard.VM) bool {
+	return vm.TTL > 0 && !vm.CreatedAt.IsZero() && !p.r.Options.now().Before(vm.CreatedAt.Add(vm.TTL-ttlReplaceLead(vm.TTL)))
+}
+
+// ttlDue reports whether vm, up to date otherwise, is near enough its TTL to be replaced now. Only
+// when grove can tell whether it is busy and drain it: else the TTL is left to Orchard and RollCall,
+// since replacing early and blind would only cut a job off sooner. An unhealthy VM keeps to its
+// retry wait.
+func (p *replacing) ttlDue(ctx context.Context, vm orchard.VM) bool {
+	if vm.Status != "running" || !p.nearTTL(vm) || !p.canDrain() {
+		return false
+	}
+	if why, _ := p.r.unhealthyVMDue(vm); why != "" {
+		return false
+	}
+	_, known, _ := p.load(ctx)
+	return known || p.r.Options.HoldWhenLoadUnknown
+}
+
 // canDrain reports whether grove can drain a VM's node and later tell that drain from others.
-// Without it a drifted VM is replaced at once: nothing would stop new jobs landing on a waiting one.
+// Without it a VM goes at once: nothing would stop new jobs landing on a waiting one.
 func (p *replacing) canDrain() bool {
 	_, marks := p.r.Options.NodeDrainer.(replaceDrainer)
 	return marks && p.r.Options.Nodes != nil
@@ -158,7 +186,7 @@ func (p *replacing) load(ctx context.Context) (busy map[string]bool, known bool,
 	return p.busy, p.busyErr == nil, p.busyErr
 }
 
-// waitsForJob reports whether vm, a shared pool's VM to be replaced for reason, must wait for the
+// waitsForJob reports whether vm, a shared pool's VM to be replaced or removed for reason, must wait for the
 // job it runs. When it must, the VM is added to plan.Waiting; when grove can't tell and replaces it
 // anyway, plan.Unchecked says so.
 func (p *replacing) waitsForJob(ctx context.Context, plan *Plan, pool, worker, reason string, vm orchard.VM) bool {
@@ -229,15 +257,15 @@ func (p *replacing) waitsForJob(ctx context.Context, plan *Plan, pool, worker, r
 	return true
 }
 
-// resume adds to plan the nodes of vm, which matches its spec, that are still ineligible from a
-// drain made to replace it. The mark lives in Nomad, so this holds across restarts. A drain anyone
+// resume adds to plan the nodes of vm, which is wanted and matches its spec, that are still
+// ineligible from a drain made to replace or remove it. The mark lives in Nomad, so this holds across restarts. A drain anyone
 // else started carries no mark and is never undone, nor one canceled with the node left ineligible,
-// nor any on a VM about to reach its TTL (RollCall drains it for that).
+// nor any on a VM nearing its TTL, which is to be replaced.
 func (p *replacing) resume(ctx context.Context, plan *Plan, vm orchard.VM) {
 	if !p.canDrain() {
 		return
 	}
-	if vm.TTL > 0 && !vm.CreatedAt.IsZero() && !p.r.Options.now().Before(vm.CreatedAt.Add(vm.TTL-ttlDrainLead)) {
+	if p.nearTTL(vm) {
 		return
 	}
 	nodes, err := p.nodesOf(ctx, vm.Name)
@@ -258,7 +286,7 @@ func (r *Reconciler) drainAndResume(ctx context.Context, plan Plan) {
 		for _, w := range plan.Waiting {
 			for _, id := range w.Drain {
 				if err := d.DrainNodeToReplace(ctx, id, drainDeadline); err != nil {
-					o.logger().Printf("fleet: draining %s before replacing it: %v", w.Name, err)
+					o.logger().Printf("fleet: draining %s before it goes: %v", w.Name, err)
 				}
 			}
 		}

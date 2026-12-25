@@ -214,7 +214,7 @@ func printReconcileStatus(cmd *cobra.Command, cfg *config.Config) {
 		line += fmt.Sprintf(", last plan: +%d/-%d", len(status.LastPlan.Creates), len(status.LastPlan.Deletes))
 	}
 	if n := len(status.LastPlan.Waiting); n > 0 {
-		line += fmt.Sprintf(", %d VM(s) waiting for their job before replacement", n)
+		line += fmt.Sprintf(", %d VM(s) waiting for their job before they go", n)
 	}
 	fmt.Fprintln(cmd.OutOrStdout(), line)
 }
@@ -347,11 +347,11 @@ func printPlan(w io.Writer, plan fleet.Plan) {
 	}
 
 	for _, v := range plan.Waiting {
-		fmt.Fprintf(w, "~ wait   %-30s pool=%s worker=%s (running a job; replaced after it: %s)\n", v.Name, v.Pool, v.Worker, v.Reason)
+		fmt.Fprintf(w, "~ wait   %-30s pool=%s worker=%s (running a job; goes after it: %s)\n", v.Name, v.Pool, v.Worker, v.Reason)
 	}
 
 	for _, n := range plan.Resume {
-		fmt.Fprintf(w, "~ resume %-30s (matches fleet.yaml again; takes jobs again)\n", n.Name)
+		fmt.Fprintf(w, "~ resume %-30s (wanted as it is again; takes jobs again)\n", n.Name)
 	}
 
 	if plan.Empty() {

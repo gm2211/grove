@@ -249,9 +249,7 @@
     "[\"dispatch/L4 A snooze never fails a job\",\"no-before\",\"neverLost has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "b71c62fb32362a7e6ae32d05c6eb0c004c4b3df599f2404b2f970e72c5461a63",
     "[\"dispatch/S2 Attempt accounting is fair\",\"no-before\",\"accounting has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "0935d177ebe2720a7e96a99fcfb9e1b4dabcd2f9b6e9fdf03761ae297e6c6ad9",
     "[\"dispatch/L11 Shared-pool jobs terminate\",\"no-before\",\"terminates has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "fd60b5d5ca1f7ce96cb96b986a7f64d9f191d63d291b3db1040b487870baf6ad",
-    "[\"dispatch/L11 Shared-pool jobs terminate\",\"no-verify\",\"no Verify line ties its checks to a test; add \\\"Verify: test <test name>\\\"\"]": "fd60b5d5ca1f7ce96cb96b986a7f64d9f191d63d291b3db1040b487870baf6ad",
-    "[\"fleet/L7 A VM is drained before it is recycled\",\"no-before\",\"alwaysComesBack has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "75f52c794f91c342a45871514c53c7c22f08223fc2fbc6fb40e80334184ec3dc",
-    "[\"node-identity/S4 The roll call leaves only real VMs\",\"no-before\",\"rollCallLeavesOnlyAccounted has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "28e80240a51c6ffa7f385b776541b7bd8ed66b53578e279d7b691d50d007943f"
+    "[\"dispatch/L11 Shared-pool jobs terminate\",\"no-verify\",\"no Verify line ties its checks to a test; add \\\"Verify: test <test name>\\\"\"]": "fd60b5d5ca1f7ce96cb96b986a7f64d9f191d63d291b3db1040b487870baf6ad"
   },
   "architecture": {}
 }
