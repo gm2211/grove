@@ -343,8 +343,8 @@ the same way. To update:
 - the API (Argos): `POST /api/v1/workers/{name}/tailscale/update`, `POST /api/v1/fleet/tailscale/update`,
   operator scope.
 
-The request names no version and carries no code. The worker waits until no job is using its
-broker (tailscaled's restart drops the tailnet for a moment), then hands it to the Mac's root
+The request names no version and carries no code. The worker waits until no job runs on its Mac
+(tailscaled's restart drops the tailnet for a moment), then hands it to the Mac's root
 helper, which works out everything else itself, as root, from what is on disk:
 
 | Variant | What the helper does |

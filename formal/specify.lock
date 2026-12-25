@@ -440,6 +440,9 @@
     "install/I6 An update restarts the Orchard worker only for a change it needs": {
       "waived": "file and argument comparisons in one install run, with no state to model; the tests drive the steps through the fake runner"
     },
+    "install/I7 What a worker does on its own waits for the jobs on its Mac": {
+      "waived": "a comparison of one report against a clock; the tests drive the gate with a fake clock and the handler with a fake queue"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -1271,6 +1274,30 @@
         "Implementation internal/install/daemon.go",
         "Implementation internal/install/tartheadless.go",
         "Test-source internal/install/update_restart_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I7 What a worker does on its own waits for the jobs on its Mac": {
+      "intent": "19b50c53555843f0",
+      "tests": [
+        "TestBrokerEntries_SayWhetherAJobRunsOnTheWorker",
+        "TestBrokerFetchHearsWhetherJobsRunHere",
+        "TestIdleGateBelievesTheControlPlaneOverCredentials",
+        "TestIdleGateFallsBackToCredentials",
+        "TestIdleGateWaitsForJobsAtMostTwoHours",
+        "TestNothingToDoStartsNoWait",
+        "TestWorkerPlan_UnattendedReinstallKeepsTheInstalledGrove",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/idle_gate.go",
+        "Implementation internal/cli/self_update_loop.go",
+        "Implementation internal/install/daemon.go",
+        "Implementation internal/server/handlers_jobsrunning.go",
+        "Test-source internal/cli/idle_gate_test.go",
+        "Test-source internal/install/update_restart_test.go",
+        "Test-source internal/server/handlers_jobsrunning_test.go"
       ],
       "bounds": [],
       "models": []
