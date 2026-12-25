@@ -92,7 +92,6 @@
     "internal/dispatch/evict.go": "e3b035b5fb955df55142e52407b5ec83dda873356d794b32660beaeb02101cb2",
     "internal/dispatch/gpuvariant.go": "a897d9f3921370820e1d965b222abfb351f1edba9e683c32732816f8b07397cb",
     "internal/dispatch/shared_artifacts.go": "dcdab78d7d3faeda0135aaa23989e587e56ce8fea71c16e39fb5c387610311e0",
-    "internal/fleet/autoscale.go": "3daae09e2a5a799ecf2ae625d7930d8f268b51028563e109035e4e555bb5607a",
     "internal/fleet/broker.go": "f1266c9facbb7f07122e4db354973a125d6caed2f8759147fdf39637eb8794ed",
     "internal/fleet/brokerca.go": "61ec31d5db61b2aa838d0b7555ebee204337d4b67b147773254ab21159826d78",
     "internal/fleet/compute.go": "2f59c1945d7b45e166345a182a35db2abfec14763dc23f348b97f49b2fbc9180",
