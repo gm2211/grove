@@ -7,7 +7,15 @@ All notable changes to grove are documented here.
 - **A worker updates once no job runs on its Mac.** It waited only for jobs that use a credential,
   so a restart could cut off any other. The control plane now tells each worker's broker whether a
   job is running or being set up there. A worker waits at most two hours, and a Tailscale update at
-  most 24; with no word it behaves as before. An unattended re-install also keeps running the grove the daemons were installed with.
+  most 24; with no word it behaves as before. An unattended re-install also keeps running the grove
+  the daemons were installed with.
+
+- **Removing a VM, or its TTL, no longer cuts off running jobs.** A VM of a paused or snoozed Mac, of
+  a smaller pool, of a changed `workerSelector` or of a removed pool now has its node drained and goes
+  once idle, after 2 hours at the latest (`grove worker snooze --now` still moves build and shell jobs
+  at once; agent jobs stay until done). A VM nearing its TTL is replaced as soon as it is idle,
+  starting 2 hours before (half the TTL if that is shorter), with Orchard's recycle as the backstop.
+  VMs deleted for safety, and those of a removed or cut-off Mac, still go at once.
 
 - **Workers ask again for the image login.** A worker whose one request for it failed at start had
   every later image pull refused until a restart. Its Tart now asks before each pull or clone from a

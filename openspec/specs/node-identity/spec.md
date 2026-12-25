@@ -35,6 +35,7 @@ After every roll call, each eligible Nomad node SHALL be a VM in Orchard, alone,
 
 - Formal: quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted main=identityFixed
 - Formal: quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted main=identityBefore
+- Formal: quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted main=identityLaxRollCall expect=fails
 - Verify: test TestRollCall_TakesOutNodesGroveDidNotMake
 - Verify: test TestRollCall_ANodeOutsideItsNodePoolIsTakenOut
 - Implementation: internal/fleet/rollcall.go

@@ -66,7 +66,7 @@ type slowList struct {
 	entered, release chan struct{}
 }
 
-func (s *slowList) List(ctx context.Context) ([]*dispatch.Job, error) {
+func (s *slowList) List(ctx context.Context) ([]dispatch.Job, error) {
 	if s.entered != nil {
 		close(s.entered)
 		s.entered = nil
