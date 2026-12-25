@@ -319,7 +319,9 @@ restarting its worker, or `grove update`), and every later update can come from 
 
 A restart of the Orchard worker loses a keychain unlock typed into the Map (it lives in that
 process's session), so a Mac that relies on it needs the unlock again after an update that changed
-the worker wrapper.
+the worker wrapper, the Orchard build or the Tart its Grove Tart copy is made from. The wait for
+"no job" before an update sees only jobs that use a credential: such a restart can cut off any
+other job on that Mac.
 
 ### Updating Tailscale from the control plane
 

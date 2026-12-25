@@ -41,6 +41,11 @@ func BuildPlan(r Runner, opts Options, out io.Writer) ([]Step, error) {
 			}
 			return nil, errors.New("this Mac has no worker installed yet, so it needs --controller and --token; `grove setup` supplies both when it joins")
 		}
+		if opts.ServerURL == "" {
+			// An unattended re-install passes no --server; rendering without the installed one
+			// would change the wrapper and the broker's job, and restart the worker.
+			opts.ServerURL = installedServerURL(opts)
+		}
 		var cfgErr error
 		if opts, cfgErr = applyRootlessConfig(opts); cfgErr != nil {
 			return nil, cfgErr

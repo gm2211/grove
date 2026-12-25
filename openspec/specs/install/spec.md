@@ -122,3 +122,26 @@ other tart command SHALL ask.
 
 - **WHEN** a worker whose wrapper got no login clones an image from the registry
 - **THEN** the shim asks again and that clone has the login
+
+### Requirement: I6 An update restarts the Orchard worker only for a change it needs
+
+A worker's install SHALL replace a stale Grove Tart shim by rename, without rebuilding the Grove
+Tart copy or restarting the Orchard worker. A re-run with no `--server` SHALL keep the server URL
+the worker was installed with. The root script for its daemons SHALL reload only those that are not
+installed as rendered, loaded and current.
+
+- Formal: none (file and argument comparisons in one install run, with no state to model; the tests drive the steps through the fake runner)
+- Verify: test TestTartHeadlessStep_StaleShimRestartsNothing
+- Verify: test TestTartHeadlessStep_ANewTartStillRebuildsAndRestarts
+- Verify: test TestWorkerPlan_ReinstallKeepsTheInstalledServerURL
+- Verify: test TestInstalledServerURL_IgnoresAnotherUsersDaemon
+- Verify: test TestWorkerDaemonsRootScript_LeavesACurrentWorkerRunning
+- Implementation: internal/install/tartheadless.go
+- Implementation: internal/install/common.go
+- Implementation: internal/install/daemon.go
+- Test-source: internal/install/update_restart_test.go
+
+#### Scenario: A newer grove renders a different shim
+
+- **WHEN** an update's install finds the Grove Tart copy sound and only the shim different
+- **THEN** it rewrites the shim and signals no process
