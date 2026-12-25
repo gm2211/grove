@@ -437,6 +437,9 @@
     "install/I5 A worker asks again for its image login": {
       "waived": "a branch in a shell script; the test runs it with a fake tart and a fake grove"
     },
+    "install/I6 An update restarts the Orchard worker only for a change it needs": {
+      "waived": "file and argument comparisons in one install run, with no state to model; the tests drive the steps through the fake runner"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -1249,6 +1252,25 @@
         "Implementation internal/install/tartheadless.go",
         "Implementation internal/install/worker.go",
         "Test-source internal/install/tartshim_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I6 An update restarts the Orchard worker only for a change it needs": {
+      "intent": "0a1a740ddeade075",
+      "tests": [
+        "TestInstalledServerURL_IgnoresAnotherUsersDaemon",
+        "TestTartHeadlessStep_ANewTartStillRebuildsAndRestarts",
+        "TestTartHeadlessStep_StaleShimRestartsNothing",
+        "TestWorkerDaemonsRootScript_LeavesACurrentWorkerRunning",
+        "TestWorkerPlan_ReinstallKeepsTheInstalledServerURL",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/common.go",
+        "Implementation internal/install/daemon.go",
+        "Implementation internal/install/tartheadless.go",
+        "Test-source internal/install/update_restart_test.go"
       ],
       "bounds": [],
       "models": []
