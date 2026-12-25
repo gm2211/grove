@@ -6,10 +6,12 @@ Nothing long-lived is cleaned in place — it's replaced. See ARCHITECTURE.md's 
 hygiene" section for the full mechanism; the short version:
 
 1. Every worker VM has an Orchard **TTL** (fork feature, e.g. `ttl: 12h` in `fleet.yaml`).
-2. A couple of minutes before it expires, grove's reconciler drains the VM's Nomad node (2h
-   deadline), so no new job lands on it. At expiry Orchard deletes the VM, running its
+2. 2 hours before it expires (half the TTL, if that is shorter), grove's reconciler replaces the
+   VM: at once when it is idle, else it drains its Nomad node and replaces it once the job is done.
+   The TTL is the backstop: at expiry Orchard deletes a VM still there, running its
    **ShutdownScript** (fork feature) inside the guest first. The script does not wait for jobs: one
-   still running at the TTL is cut off (and run again if it may be). With Nomad ACLs on, the VM's
+   still running at the TTL is cut off (and run again if it may be). This takes Nomad mutual TLS and
+   a token; without them grove only drains the node a couple of minutes before the TTL. With Nomad ACLs on, the VM's
    own token is read-only, so it can't drain itself (or any other node); without ACLs the script
    runs `nomad node drain -self` itself. Orchard never learns Nomad exists.
 3. grove's fleet reconciler notices the VM is gone (or spec drifted) and recreates it from the
@@ -397,10 +399,14 @@ After pushing a new tag:
    You need do neither: the reconciler notices spec drift, replaces each idle VM at once and each
    busy one when its job is done (below).
 
-**Changing a pool's VMs does not cut jobs off.** A VM that no longer matches `fleet.yaml` while it
-runs a job has its Nomad node drained and is replaced once idle; Nomad stops what is still running
-2 hours after the drain. `grove fleet plan` shows it as `~ wait`, `grove serve` logs it once, and
-`GET /api/v1/fleet/reconcile` lists it under `lastPlan.waiting`. Changing the spec back makes the
+**Changing or shrinking the fleet does not cut jobs off.** A VM that no longer matches `fleet.yaml`,
+or is no longer wanted (a paused or snoozed Mac, a smaller `perWorker`, a changed `workerSelector`, a
+removed pool), has its Nomad node drained while it runs a job and goes once idle; Nomad stops what
+is still running 2 hours after the drain. VMs deleted for safety (a Mac that can't run the pool
+safely, a blocked pool) and VMs of a Mac grove no longer sees (removed, or cut off) go at once.
+
+`grove fleet plan` shows a waiting VM as `~ wait`, `grove serve` logs it once, and
+`GET /api/v1/fleet/reconcile` lists it under `lastPlan.waiting`. Changing the spec back (or resuming the Mac) makes the
 node take jobs again. To replace it now, delete the VM. A `grove fleet apply` that can't read
 Nomad says so and replaces at once. Without Nomad mutual TLS and a token nothing waits.
 
@@ -455,11 +461,10 @@ grove worker pause <name>      # POST /api/v1/workers/{name}/pause
 grove worker resume <name>     # POST /api/v1/workers/{name}/resume
 ```
 
-A paused worker is not a quiet worker that keeps its VMs. The fleet reconciler no longer plans
-VMs for a paused worker, so on its next tick (30 seconds) it drains each of that Mac's Nomad
-nodes and then deletes the VMs at once. Unlike a recycle, nothing waits: jobs running there are
-cut off (and run again if they may be). Resume it and the reconciler builds the
-VMs again.
+A paused worker keeps no idle VMs. The fleet reconciler no longer plans VMs for it, so on its next
+tick (30 seconds) it drains each of that Mac's Nomad nodes, deletes the idle VMs, and deletes each
+busy one once its job is done (2 hours at the latest). Resume it and the reconciler builds the VMs
+again, and a VM still waiting takes jobs again.
 
 Why a pool of one worker fails fast: if every worker matching a pool is paused by an operator or
 by health, and nothing else could run its jobs, those jobs are failed after about 3 minutes with
@@ -485,7 +490,8 @@ grove worker ls                           # SNOOZED column;  grove status lists 
 
 A snooze lasts at most 24 hours (the server enforces it) and ends by itself: the worker is
 resumed when it lapses. While it runs the worker is paused, so its VMs drain and are removed
-exactly as for a pause, and the Nomad nodes are drained at once rather than on the next tick.
+exactly as for a pause (a busy one once its job is done), and the Nomad nodes are drained at once
+rather than on the next tick.
 
 Jobs do not fail because of a snooze, and the queue belongs to the pool, never to one worker:
 
@@ -503,13 +509,13 @@ Jobs do not fail because of a snooze, and the queue belongs to the pool, never t
   `pool X: all machines snoozed until HH:MM; waiting`, and its no-VM timeout starts when the
   snooze ends.
 
-The Mac's nodes are drained, so no new job lands there, but its VMs are removed on the next tick
-and jobs still running in them are cut off (and run again if they may be). With `--now`: build and shell jobs on the
+The Mac's nodes are drained, so no new job lands there, and each VM is removed once its job is done
+(2 hours at the latest). With `--now`: build and shell jobs on the
 worker (the ones `retryLost` allows, true by default for them) are redispatched to the same pool,
 with nothing pinning them to the old worker, and the old copy is stopped and purged (the job
 shows `evictions`); a sealed pool's job is stopped and rerun in another machine's VM, recorded
 as an `evicted` attempt. Agent jobs are never interrupted: they stay running and are reported
-as `leftRunning`. An evicted attempt is not a loss: it does not count toward quarantine, the 3
+as `leftRunning`, and their VM goes once they end. An evicted attempt is not a loss: it does not count toward quarantine, the 3
 attempts, or the machine-health rules.
 
 How a snooze coexists with other pauses. Orchard has one pause bit per worker; the control plane

@@ -78,20 +78,23 @@ accounts with exactly `compute:write` and `compute:connect`.
 Nothing long-lived is cleaned, only replaced:
 
 1. Every worker VM has an Orchard **TTL** (fork feature) — e.g. 12h.
-2. Just before it expires, grove drains the VM's Nomad node from the control plane (the VM's own
-   Nomad token is read-only), so no new job lands on it. Orchard then deletes it via the normal
+2. 2 hours before it expires (half the TTL, if shorter), grove replaces the VM as soon as it is
+   idle, draining its Nomad node from the control plane while it isn't (the VM's own Nomad token is
+   read-only). At the TTL, the backstop, Orchard deletes a VM still there via the normal
    path, which runs the VM's **ShutdownScript** (fork feature) *inside the guest*. The script does
    not wait for jobs (and must not: Orchard's worker runs it inside its sync loop), so one still
    running at the TTL is cut off. Orchard never learns Nomad exists. Every reconciler tick also takes a roll call of Nomad's nodes against
    Orchard's VMs and drains any node no VM accounts for (docs/OPERATIONS.md).
-3. grove's fleet reconciler notices the VM is gone and recreates it from the (freshly pulled) image.
+3. grove's fleet reconciler recreates the VM it deleted, or notices it is gone and recreates it from the (freshly pulled) image.
 
-**A VM that no longer matches `fleet.yaml` (a new image, a changed size) is not replaced under a
-job.** An idle one is replaced on the next tick. A busy one is drained, so nothing new lands on
-it, and replaced on the first tick that sees it idle; Nomad stops what is still running 2 hours
+**A VM is not replaced or removed under a job**: one that no longer matches `fleet.yaml` (a new
+image, a changed size), one no longer wanted (a paused or snoozed Mac, a smaller pool) and one
+nearing its TTL. An idle one goes on the next tick. A busy one is drained, so nothing new lands on
+it, and goes on the first tick that sees it idle; Nomad stops what is still running 2 hours
 after the drain. The control plane does this waiting (`internal/fleet/replace.go`). A failed or
-boot-looping VM does not wait, a disconnected one waits 2 minutes, and changing the spec back
-makes the drained node take jobs again. It needs Nomad over mutual TLS with a token.
+boot-looping VM does not wait, nor one deleted for safety or of a Mac grove no longer sees; a
+disconnected one waits 2 minutes, and changing the spec back (or resuming the Mac) makes the drained
+node take jobs again. It needs Nomad over mutual TLS with a token.
 
 **No VM joins the tailnet.** A shared VM's Nomad client dials the control plane's RPC address
 (resolved to an IP by the control plane, since guests use public DNS) through its host Mac's NAT;
@@ -281,7 +284,7 @@ wins: a bad one is a 401 even from a granted peer. See `internal/tsauth` and doc
 | POST | `/workers/{name}/update` · `/fleet/update` | operator-only: ask a worker (or every worker and the control plane) to update grove now; the worker installs only the latest verified release — docs/OPERATIONS.md "Updating workers from the control plane" |
 | POST | `/workers/{name}/tailscale/update` · `/fleet/tailscale/update` | operator-only: ask a worker's Mac (or every one, and the control plane's machine) to update Tailscale now → `{worker, requested, version, latest, note}` per machine. `GET /fleet` shows each worker's `tailscale` (`variant`, `version`, `latest`, `updateAvailable`, `updateBlocked`, `updateState`, `updateResult`) and `controlPlaneTailscale`. The request names no version; the Mac's root helper installs Tailscale's signed pkg or upgrades Homebrew's — docs/OPERATIONS.md "Updating Tailscale from the control plane" |
 | POST | `/vms/{name}/recycle` | drain (via Nomad) then delete; reconciler recreates |
-| POST | `/workers/{name}/pause` · `/resume` | Orchard cordon, recorded as an operator reason. A paused worker's VMs drain and are deleted on the next reconcile tick. `resume` does not end a snooze (409) |
+| POST | `/workers/{name}/pause` · `/resume` | Orchard cordon, recorded as an operator reason. A paused worker's VMs drain and are deleted on the next reconcile tick, a busy one once its job is done. `resume` does not end a snooze (409) |
 | POST · GET | `/workers/{name}/snooze` · `/wake` | timed pause that resumes by itself (`{for? , until? , now?, note?}`, at most 24h, default 2h) → `{worker, until, mode, reasons, requeued, leftRunning}`; GET reads it; `wake` → `{worker, resumed, stillPausedBecause}`. Operator, or a credential with scope `worker:snooze:<name>` for that worker only. Jobs queue (`pendingReason`, `queuedUntil`) instead of failing; see docs/OPERATIONS.md "Snoozing your own Mac" |
 | GET | `/jobs` · `/jobs/{id}` | list / status. An operator sees every job; any other credential sees only the jobs it submitted (403 on someone else's). `request.env` keeps its keys but every value reads `[redacted]`, for every caller |
 | POST | `/jobs` | JobRequest → `{id}`; JobRequest.idempotencyKey replays the existing job (no re-dispatch) instead of creating a new one; JobRequest.timeout is a duration string ("30m", "2h") or a number of *seconds* (never nanoseconds) — see `docs/JOBS.md` |

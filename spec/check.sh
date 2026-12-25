@@ -83,7 +83,12 @@ check L12 lifecycle.qnt lifecycleFixedNoRetry   temporal  settles               
 check L12 lifecycle.qnt lifecycleBefore         temporal  settles                      fails
 check L7  fleet.qnt    fleetTTL                 invariant noJobOnRecyclingVM           holds
 check L7  fleet.qnt    fleetTTL                 invariant drainedBeforeRecycle         holds
+check L7  fleet.qnt    fleetTTL                 invariant noJobCutByTTL                holds
 check L7  fleet.qnt    fleetTTL                 temporal  alwaysComesBack              holds
+check L7  fleet.qnt    fleetNoRecreate          temporal  alwaysComesBack              fails
+check L7  fleet.qnt    fleetTTLOnly             invariant noJobCutByTTL                fails
+check L7  fleet.qnt    fleetTTLBackstop         invariant noJobOnRecyclingVM           holds
+check L7  fleet.qnt    fleetTTLBackstop         invariant drainedBeforeRecycle         holds
 check L7  fleet.qnt    fleetTTLDrainDown        invariant noJobOnRecyclingVM           fails
 check L10 fleet.qnt    fleetTTL                 temporal  unhealthyIsRebuilt           holds
 check L10 fleet.qnt    fleetNoRebuild           temporal  unhealthyIsRebuilt           fails
@@ -95,6 +100,7 @@ check S3  enrol.qnt    identityFixed            invariant noAttackerInGPUPool   
 check S3  enrol.qnt    identityBefore           invariant noAttackerInGPUPool          fails
 check S4  enrol.qnt    identityFixed            invariant rollCallLeavesOnlyAccounted  holds
 check S4  enrol.qnt    identityBefore           invariant rollCallLeavesOnlyAccounted  holds
+check S4  enrol.qnt    identityLaxRollCall      invariant rollCallLeavesOnlyAccounted  fails
 check L8  enrol.qnt    certsTolerant            invariant neverExpires                 holds
 check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires                 fails
 check L9  enrol.qnt    joinFixed                temporal  joins                        holds
