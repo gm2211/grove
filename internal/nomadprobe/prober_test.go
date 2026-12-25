@@ -85,7 +85,7 @@ func (f fakeNodes) ListNodeSummaries(context.Context) ([]nomad.NodeSummary, erro
 
 type fakeLoads map[string]bool
 
-func (f fakeLoads) VMLoads(context.Context) (map[string]bool, error) { return f, nil }
+func (f fakeLoads) RunningVMs(context.Context) (map[string]bool, error) { return f, nil }
 
 type clock struct {
 	mu   sync.Mutex

@@ -128,11 +128,26 @@ func (c *client) EnsureNodePool(ctx context.Context, name, description string) e
 // NodeLoads reports which VMs' Nomad clients have joined and whether each runs a job, for the
 // fleet autoscaler. The concrete Client returned by New implements it; see AsNodeLoads.
 type NodeLoads interface {
-	// VMLoads maps meta.vm of every ready node to whether it has a running allocation. A node
+	// VMLoads maps meta.vm of every ready node to whether it has a job: an allocation running, or
+	// placed and still being set up (pending, unless Nomad has been told to stop it). A node
 	// that is not ready (down, disconnected) but still holds a running, pending or unknown
 	// allocation maps to true, so its VM is never taken for idle under a job it may still be
 	// running. Other non-ready nodes, and nodes without meta.vm, are left out.
 	VMLoads(ctx context.Context) (map[string]bool, error)
+}
+
+// RunningVMs says which VMs plainly run a job, for the prober, which leaves those without a test
+// job: a job still being set up may never start, so it proves nothing. The concrete Client
+// returned by New implements it; see AsRunningVMs.
+type RunningVMs interface {
+	// RunningVMs maps meta.vm of every ready node to whether it has a running allocation.
+	RunningVMs(ctx context.Context) (map[string]bool, error)
+}
+
+// AsRunningVMs returns c's RunningVMs implementation, if it has one.
+func AsRunningVMs(c Client) (RunningVMs, bool) {
+	r, ok := c.(RunningVMs)
+	return r, ok
 }
 
 // AsNodeLoads returns c's NodeLoads implementation, if it has one.
@@ -142,6 +157,16 @@ func AsNodeLoads(c Client) (NodeLoads, bool) {
 }
 
 func (c *client) VMLoads(ctx context.Context) (map[string]bool, error) {
+	return c.eachVM(ctx, true, hasJob)
+}
+
+func (c *client) RunningVMs(ctx context.Context) (map[string]bool, error) {
+	return c.eachVM(ctx, false, func(allocs []*nomadapi.Allocation) bool { return runningAllocCount(allocs) > 0 })
+}
+
+// eachVM maps meta.vm of every ready node to busy of its allocations. With lost, a node that is not
+// ready but still holds a live allocation maps to true.
+func (c *client) eachVM(ctx context.Context, lost bool, busy func([]*nomadapi.Allocation) bool) (map[string]bool, error) {
 	stubs, _, err := c.raw.Nodes().List(qOpts(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("nomad: list nodes: %w", wrapDenied(err))
@@ -158,7 +183,7 @@ func (c *client) VMLoads(ctx context.Context) (map[string]bool, error) {
 		if err != nil {
 			return nil, fmt.Errorf("nomad: list allocations for node %s: %w", stub.ID, err)
 		}
-		if !ready && !hasLiveAlloc(allocs) {
+		if !ready && !(lost && hasLiveAlloc(allocs)) {
 			continue
 		}
 		node, _, err := c.raw.Nodes().Info(stub.ID, qOpts(ctx))
@@ -169,9 +194,22 @@ func (c *client) VMLoads(ctx context.Context) (map[string]bool, error) {
 		if vm == "" {
 			continue
 		}
-		out[vm] = out[vm] || !ready || runningAllocCount(allocs) > 0
+		out[vm] = out[vm] || !ready || busy(allocs)
 	}
 	return out, nil
+}
+
+// hasJob reports whether a ready node has a job: an allocation running, or pending and still wanted
+// (its image is being pulled or its task set up). A pending one Nomad has been told to stop or
+// evict never started and never will.
+func hasJob(allocs []*nomadapi.Allocation) bool {
+	for _, a := range allocs {
+		stopping := a.DesiredStatus == nomadapi.AllocDesiredStatusStop || a.DesiredStatus == nomadapi.AllocDesiredStatusEvict
+		if a.ClientStatus == nomadapi.AllocClientStatusRunning || (a.ClientStatus == nomadapi.AllocClientStatusPending && !stopping) {
+			return true
+		}
+	}
+	return false
 }
 
 // hasLiveAlloc reports whether any allocation may still be running: running, pending, or unknown
