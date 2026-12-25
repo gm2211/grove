@@ -450,18 +450,12 @@ func FindInstalledWorker(opts Options) (InstalledWorker, bool) {
 	return InstalledWorker{User: users[0], ServerURL: server}, true
 }
 
-// installedServerURL is the --server this user's worker was installed with, or "": from the
-// broker's LaunchDaemon, else its LaunchAgent (rootless), else, with neither, the worker wrapper.
-func installedServerURL(opts Options) string {
+// installedBrokerArgs is the program and arguments of this user's installed broker: its
+// LaunchDaemon, else its LaunchAgent (rootless). nil when neither is there.
+func installedBrokerArgs(opts Options) []string {
 	user, err := opts.workerUser()
 	if err != nil {
-		return ""
-	}
-	valid := func(server string) string {
-		if u, err := url.Parse(server); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return ""
-		}
-		return server
+		return nil
 	}
 	_, daemonPlist := daemonPaths(opts, brokerLabel)
 	for _, path := range []string{daemonPlist, agentPlistPath(opts, brokerLabel)} {
@@ -472,8 +466,49 @@ func installedServerURL(opts Options) string {
 		if m := plistUserNameRE.FindSubmatch(b); m != nil && html.UnescapeString(string(m[1])) != user {
 			continue // another account's worker
 		}
-		if m := plistServerRE.FindSubmatch(b); m != nil {
-			return valid(html.UnescapeString(string(m[1])))
+		_, rest, _ := strings.Cut(string(b), "<key>ProgramArguments</key>")
+		rest, _, _ = strings.Cut(rest, "</array>")
+		var args []string
+		for _, m := range plistStringRE.FindAllStringSubmatch(rest, -1) {
+			args = append(args, html.UnescapeString(m[1]))
+		}
+		if len(args) > 0 {
+			return args
+		}
+	}
+	return nil
+}
+
+// installedGroveBin is the grove this user's installed broker runs, while it is still there, or
+// "". The user's own copy, once there is one, is what an update installs into and comes first.
+func installedGroveBin(opts Options) string {
+	if userOwnedRegularFile(UserGroveBin(opts), opts.workerUID()) {
+		return ""
+	}
+	args := installedBrokerArgs(opts)
+	if len(args) == 0 || !filepath.IsAbs(args[0]) {
+		return ""
+	}
+	if _, err := os.Stat(args[0]); err != nil {
+		return ""
+	}
+	return args[0]
+}
+
+// installedServerURL is the --server this user's worker was installed with, or "": from the
+// installed broker, else, with none, the worker wrapper.
+func installedServerURL(opts Options) string {
+	valid := func(server string) string {
+		if u, err := url.Parse(server); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return ""
+		}
+		return server
+	}
+	if args := installedBrokerArgs(opts); args != nil {
+		for i := 1; i+1 < len(args); i++ {
+			if args[i] == "--server" {
+				return valid(args[i+1])
+			}
 		}
 		return "" // installed without --server: the grove config's server.url is used
 	}

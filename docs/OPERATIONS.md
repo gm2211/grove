@@ -305,7 +305,7 @@ Map shows it (`grove on <worker>`, flagged when it trails the control plane's), 
 
 The request names no version and carries no code: the worker looks up the latest release on GitHub
 itself and installs it only if it is newer and its checksum and build provenance verify, exactly
-as its hourly round does. It waits until no job is using its broker, then restarts. The request is
+as its hourly round does. It waits until no job runs on that Mac (below), then restarts. The request is
 dropped once the worker reports a look-up or a new version, or after 24 hours. Only an operator
 can ask, and only a broker credential bound to its machine is asked.
 
@@ -319,9 +319,15 @@ restarting its worker, or `grove update`), and every later update can come from 
 
 A restart of the Orchard worker loses a keychain unlock typed into the Map (it lives in that
 process's session), so a Mac that relies on it needs the unlock again after an update that changed
-the worker wrapper, the Orchard build or the Tart its Grove Tart copy is made from. The wait for
-"no job" before an update sees only jobs that use a credential: such a restart can cut off any
-other job on that Mac.
+the worker wrapper, the Orchard build or the Tart its Grove Tart copy is made from.
+
+What a worker's broker does on its own (an update, the restart onto a new grove, going back to an
+earlier one) waits until no job runs on that Mac. The control plane says so in the answer to each
+poll, and a job still being set up (pulling its image) counts. Grove can't keep new jobs off a Mac
+meanwhile, so after two hours of waiting it goes ahead. With no word from the control plane (an
+older one, or out of reach) it waits only for jobs that use a credential. A Tailscale update waits
+for no job too, with no bound. A job placed after the wait ends can still be cut off. A command run
+on the Mac (`grove update`, `grove install`) acts at once.
 
 ### Updating Tailscale from the control plane
 

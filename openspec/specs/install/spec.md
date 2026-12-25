@@ -145,3 +145,32 @@ installed as rendered, loaded and current.
 
 - **WHEN** an update's install finds the Grove Tart copy sound and only the shim different
 - **THEN** it rewrites the shim and signals no process
+
+### Requirement: I7 What a worker does on its own waits for the jobs on its Mac
+
+The control plane SHALL tell a bound worker's broker whether a job is running or being set up on its
+Mac, and leave that out when it can't tell. An update the broker makes on its own SHALL wait until
+none does, for at most two hours. With no word, or one older than two minutes, the broker SHALL wait
+only until it holds no credential entry. An unattended re-install SHALL keep the grove program the
+broker was installed with, unless the user has their own copy.
+
+- Formal: none (a comparison of one report against a clock; the tests drive the gate with a fake clock and the handler with a fake queue)
+- Verify: test TestBrokerEntries_SayWhetherAJobRunsOnTheWorker
+- Verify: test TestIdleGateWaitsForJobsAtMostTwoHours
+- Verify: test TestIdleGateBelievesTheControlPlaneOverCredentials
+- Verify: test TestIdleGateFallsBackToCredentials
+- Verify: test TestBrokerFetchHearsWhetherJobsRunHere
+- Verify: test TestNothingToDoStartsNoWait
+- Verify: test TestWorkerPlan_UnattendedReinstallKeepsTheInstalledGrove
+- Implementation: internal/server/handlers_jobsrunning.go
+- Implementation: internal/cli/idle_gate.go
+- Implementation: internal/cli/self_update_loop.go
+- Implementation: internal/install/daemon.go
+- Test-source: internal/server/handlers_jobsrunning_test.go
+- Test-source: internal/cli/idle_gate_test.go
+- Test-source: internal/install/update_restart_test.go
+
+#### Scenario: A job that holds no credential
+
+- **WHEN** a release appears while a job with no credential runs on a worker's Mac
+- **THEN** the broker installs it once the job has ended, or two hours later

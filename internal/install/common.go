@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 )
 
 // BuildPlan assembles the ordered step list for opts.Role. It fails fast (before returning any
@@ -45,6 +46,10 @@ func BuildPlan(r Runner, opts Options, out io.Writer) ([]Step, error) {
 			// An unattended re-install passes no --server; rendering without the installed one
 			// would change the wrapper and the broker's job, and restart the worker.
 			opts.ServerURL = installedServerURL(opts)
+		}
+		if opts.GroveBin == "" && os.Getenv(UnattendedEnv) != "" {
+			// Likewise the grove the daemons run: looked up afresh, it can be another one.
+			opts.GroveBin = installedGroveBin(opts)
 		}
 		var cfgErr error
 		if opts, cfgErr = applyRootlessConfig(opts); cfgErr != nil {

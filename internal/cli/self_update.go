@@ -32,7 +32,7 @@ already the latest release, it still restarts the worker's broker or Orchard wor
 running an older grove than the one on disk (a ` + "`brew upgrade`" + ` leaves it so).
 
 ` + "`grove serve`" + ` and the worker's broker do this by themselves, hourly, while no job is
-running, and then restart onto the new binary. Set ` + "`update: {auto: false}`" + ` in config.yaml to turn
+running (a worker waits at most two hours for its Mac's jobs), and then restart onto the new binary. Set ` + "`update: {auto: false}`" + ` in config.yaml to turn
 that off (an operator's ` + "`grove worker update`" + ` still updates a worker). A Homebrew-installed grove is
 upgraded with ` + "`brew upgrade grove`" + ` instead. To update workers from the control plane, see
 ` + "`grove worker update`" + `.`,
