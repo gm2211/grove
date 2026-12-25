@@ -17,13 +17,14 @@ type NodeDrainer interface {
 	DrainNode(ctx context.Context, nodeID string, enable bool, deadline time.Duration) error
 }
 
-// drainDeadline is how long a recycled VM's allocations get to finish once the control plane
-// drains its node; the shutdown script then waits for them (see nomadDrainDeadline).
+// drainDeadline is how long a VM's allocations get to finish once the control plane drains its
+// node: Nomad stops what is left then. The control plane does the waiting (replace.go), never the
+// VM's shutdown script (see pollAllocsScript).
 const drainDeadline = 2 * time.Hour
 
-// ttlDrainLead is how long before Orchard recycles a VM at its TTL the control plane drains its
-// node, so no new job lands on it while its shutdown script waits for the last ones. A few
-// reconciler ticks.
+// ttlDrainLead is how long before Orchard recycles a VM at its TTL the roll call drains its node,
+// so no new job lands on a VM about to go. It is the backstop: Plan replaces the VM earlier, once
+// idle (ttlReplaceLead). A few reconciler ticks.
 const ttlDrainLead = 2 * time.Minute
 
 // RollCallAction is one Nomad node the roll call took out of service.
@@ -42,15 +43,14 @@ type RollCallAction struct {
 // holds). The VM it claims, if any, is deleted so the fleet rebuilds it with a fresh identity. The
 // control plane's own sandbox-host node is left alone.
 //
-// Orchard forgets a VM as soon as it is deleted, while its shutdown script still waits for its
-// jobs; grove drains a VM's node before it deletes it (Apply) or before Orchard recycles it at its
-// TTL (below), so such a node is already ineligible and the roll call passes over it. One deleted
-// some other way (`orchard delete vm`) is drained here instead: its running jobs still get
-// drainDeadline to finish.
+// Orchard forgets a VM as soon as it is deleted, while it is still shutting down; grove drains a
+// VM's node before it deletes it (Apply) or before Orchard recycles it at its TTL (below), so such a
+// node is already ineligible and the roll call passes over it. One deleted some other way (`orchard
+// delete vm`) is drained here instead, so nothing new lands on it; nothing waits for its jobs.
 //
 // It also drains, ahead of time, every shared VM that Orchard will recycle at its TTL within
 // ttlDrainLead: VMs can't drain themselves (their node token is read-only), so this is what stops
-// new jobs landing on a VM whose shutdown script is waiting out its last ones.
+// new jobs landing on a VM about to go.
 //
 // A no-op without Options.NodeTLS: without strict client introduction anything may join anyway.
 func (r *Reconciler) RollCall(ctx context.Context) ([]RollCallAction, error) {
@@ -163,10 +163,10 @@ func (r *Reconciler) RollCall(ctx context.Context) ([]RollCallAction, error) {
 	return actions, errors.Join(errs...)
 }
 
-// drainBeforeDelete drains the Nomad node of every shared VM in deletes from the control plane,
-// letting its allocations finish (see drainDeadline), before Apply deletes the VM. Best effort: a
-// failure is logged and the VM is still deleted, since its shutdown script still waits for its
-// allocations. A no-op without Options.NodeDrainer.
+// drainBeforeDelete drains the Nomad node of every shared VM in deletes from the control plane
+// before Apply deletes the VM, so nothing new lands on a VM on its way out. Best effort: a
+// failure is logged and the VM is still deleted: Plan has already held back every VM that waits for
+// a job (replace.go). A no-op without Options.NodeDrainer.
 func (r *Reconciler) drainBeforeDelete(ctx context.Context, deletes []PlannedDelete) {
 	o := r.Options
 	if o.NodeDrainer == nil || o.Nodes == nil || len(deletes) == 0 {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -161,8 +162,10 @@ func (s *Server) handleWorkerSnooze(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, resp)
 }
 
-// drainWorkerNodes drains every ready Nomad node whose host is worker. Failures are logged: the
-// snooze is already recorded and the fleet reconciler drains these nodes on its next tick anyway.
+// drainWorkerNodes drains every ready Nomad node whose host is worker. The drain is marked as one
+// made to replace or remove the VM, so a VM still running its job when the snooze ends takes jobs
+// again (internal/fleet's replace.go). Failures are logged: the snooze is already recorded and the
+// fleet reconciler drains these nodes on its next tick anyway.
 func (s *Server) drainWorkerNodes(r *http.Request, worker string) {
 	nodes, err := s.nomad.ListNodes(r.Context())
 	if err != nil {
@@ -173,7 +176,15 @@ func (s *Server) drainWorkerNodes(r *http.Request, worker string) {
 		if n.Meta["host"] != worker || n.Status != "ready" || n.Drain {
 			continue
 		}
-		if err := s.nomad.DrainNode(r.Context(), n.ID, true, snoozeNodeDrainDeadline); err != nil {
+		var err error
+		if d, ok := s.nomad.(interface {
+			DrainNodeToReplace(context.Context, string, time.Duration) error
+		}); ok {
+			err = d.DrainNodeToReplace(r.Context(), n.ID, snoozeNodeDrainDeadline)
+		} else {
+			err = s.nomad.DrainNode(r.Context(), n.ID, true, snoozeNodeDrainDeadline)
+		}
+		if err != nil {
 			s.log.Warn("snooze: draining a node failed", "worker", worker, "node", n.ID, "err", err)
 		}
 	}

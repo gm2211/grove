@@ -381,12 +381,12 @@
         {
           "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetNoRebuild",
           "expect": "fails",
-          "definition": "file:d8ba71b2e6444c04"
+          "definition": "file:9562bf258d1d2745"
         },
         {
           "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:d8ba71b2e6444c04"
+          "definition": "file:9562bf258d1d2745"
         }
       ]
     },
@@ -396,29 +396,54 @@
     "fleet/L7 A VM is drained before it is recycled": {
       "links": [
         {
+          "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetNoRecreate",
+          "expect": "fails",
+          "definition": "file:9562bf258d1d2745"
+        },
+        {
           "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:d8ba71b2e6444c04"
+          "definition": "file:9562bf258d1d2745"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:d8ba71b2e6444c04"
+          "definition": "file:9562bf258d1d2745"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLBackstop",
+          "expect": "holds",
+          "definition": "file:9562bf258d1d2745"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:d8ba71b2e6444c04"
+          "definition": "file:9562bf258d1d2745"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobCutByTTL invariant tlc main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:9562bf258d1d2745"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobCutByTTL invariant tlc main=fleetTTLOnly",
+          "expect": "fails",
+          "definition": "file:9562bf258d1d2745"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:d8ba71b2e6444c04"
+          "definition": "file:9562bf258d1d2745"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLBackstop",
+          "expect": "holds",
+          "definition": "file:9562bf258d1d2745"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:d8ba71b2e6444c04"
+          "definition": "file:9562bf258d1d2745"
         }
       ]
     },
@@ -442,12 +467,12 @@
         {
           "link": "quint spec/quint/enrol.qnt neverExpires invariant tlc main=certsTolerant",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt neverExpires invariant tlc main=certsTooManyFailures",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         }
       ]
     },
@@ -456,12 +481,12 @@
         {
           "link": "quint spec/quint/enrol.qnt joins temporal tlc main=joinBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt joins temporal tlc main=joinFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         }
       ]
     },
@@ -470,32 +495,32 @@
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInGPUPool invariant tlc main=identityBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInGPUPool invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInProd invariant tlc main=identityBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInProd invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noForeignIdentity invariant tlc main=identityBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noForeignIdentity invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         }
       ]
     },
@@ -504,12 +529,17 @@
         {
           "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityBefore",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityLaxRollCall",
+          "expect": "fails",
+          "definition": "file:b60b65ca1153703a"
         }
       ]
     },
@@ -1097,14 +1127,19 @@
       "models": []
     },
     "fleet/F6 A changed spec waits for the job": {
-      "intent": "d8bd40b9e4c1a660",
+      "intent": "ab3574b411335881",
       "tests": [
         "TestDrainNodeToReplace_MarksTheDrain",
         "TestFleetReconcileStatus_ListsWaitingVMs",
         "TestPrintPlan_ShowsVMsWaitingForTheirJobs",
         "TestReplace_ABusyVMWaitsForItsJob",
+        "TestReplace_ARemovedVMWaitsForItsJob",
+        "TestReplace_ARemovedVMsWaitIsBounded",
+        "TestReplace_AResumedWorkersWaitingVMTakesJobsAgain",
+        "TestReplace_AVMOfAHiddenWorkerOrAnUnsafeOneGoesAtOnce",
         "TestReplace_RevertedSpecMakesTheNodeEligibleAgain",
         "TestReplace_WaitIsBounded",
+        "TestSnooze_DrainIsMarkedSoItCanBeUndone",
         "report: reports/junit.xml"
       ],
       "bindings": [
@@ -1112,6 +1147,7 @@
         "Implementation internal/fleet/replace.go",
         "Implementation internal/nomad/nodes.go",
         "Implementation internal/server/handlers_fleet_reconcile.go",
+        "Implementation internal/server/handlers_snooze.go",
         "Test-source internal/cli/fleet_wait_test.go",
         "Test-source internal/fleet/replace_test.go",
         "Test-source internal/nomad/client_test.go",
@@ -1136,7 +1172,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt d8ba71b2e6444c0428a35381de175db3619d938f01aefd69e5364fa021805e9f"
+        "spec/quint/fleet.qnt 9562bf258d1d2745170b09f1d8f8a30a3e609a163053f0451c43f7d4d18e814a"
       ]
     },
     "fleet/L6 Reconcile converges": {
@@ -1153,18 +1189,23 @@
       "models": []
     },
     "fleet/L7 A VM is drained before it is recycled": {
-      "intent": "c274234679aa3218",
+      "intent": "9ce12f96e519a699",
       "tests": [
+        "TestReplace_AShortTTLIsReplacedAtHalfItsLife",
+        "TestReplace_AVMNearItsTTLIsReplacedOnceIdle",
+        "TestReplace_TTLIsLeftToOrchardWhenBusyVMsCantBeTold",
         "TestRollCall_DrainsAVMAheadOfItsTTL",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/fleet/replace.go",
         "Implementation internal/fleet/rollcall.go",
+        "Test-source internal/fleet/replace_test.go",
         "Test-source internal/fleet/rollcall_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt d8ba71b2e6444c0428a35381de175db3619d938f01aefd69e5364fa021805e9f"
+        "spec/quint/fleet.qnt 9562bf258d1d2745170b09f1d8f8a30a3e609a163053f0451c43f7d4d18e814a"
       ]
     },
     "install/I1 Downloads are pinned and verified": {
@@ -1266,7 +1307,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
       ]
     },
     "node-identity/L9 New VMs join": {
@@ -1283,7 +1324,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
       ]
     },
     "node-identity/S3 A pool's identity stays in its pool": {
@@ -1299,7 +1340,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
       ]
     },
     "node-identity/S4 The roll call leaves only real VMs": {
@@ -1315,7 +1356,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
       ]
     },
     "orchard/O1 An exec without an exit status is not a success": {
