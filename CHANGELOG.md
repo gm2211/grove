@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A finished job's timeout timer no longer holds its output open.** Where there is no `timeout`
+  command (a macOS VM), the timer's `sleep` could outlive the job for the rest of its timeout with the
+  output still open. That also hung the macOS tests now and then, which held back releases.
+
 - **Specify 0.13.19 in the images.** The pin in `images/formal-tools` moves from 0.13.15; the tools
   its gate runs stay at the versions they had. macOS VMs take it at boot (shared ones are rebuilt
   once for the new startup script). Linux jobs take it from the new `DefaultRunnerImage`,
