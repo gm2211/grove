@@ -99,6 +99,7 @@ until Nomad is told to stop a job that never started.
 - Verify: test TestFleetReconcileStatus_ListsWaitingVMs
 - Implementation: internal/fleet/replace.go
 - Implementation: internal/nomad/nodes.go
+- Implementation: internal/fleet/autoscale.go
 - Implementation: internal/cli/fleet.go
 - Implementation: internal/server/handlers_fleet_reconcile.go
 - Implementation: internal/server/handlers_snooze.go
