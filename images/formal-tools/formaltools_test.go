@@ -3,11 +3,14 @@ package formaltools
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,6 +79,41 @@ func TestFormalTools_EveryDownloadIsPinned(t *testing.T) {
 	resolved := strings.Count(string(lock), `"resolved": "https://registry.npmjs.org/`)
 	if resolved == 0 || resolved != strings.Count(string(lock), `"resolved":`) || resolved != strings.Count(string(lock), `"integrity": "sha512-`) {
 		t.Errorf("package-lock.json has a package from elsewhere or without an integrity hash")
+	}
+}
+
+// The packages an advisory made grove force past what the tools ask for (package.json "overrides")
+// stay at or above the fixed version in every copy the lock file installs.
+func TestFormalTools_LockHasNoKnownVulnerableCopy(t *testing.T) {
+	body, err := os.ReadFile("npm/package-lock.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock struct {
+		Packages map[string]struct{ Version string }
+	}
+	if err := json.Unmarshal(body, &lock); err != nil {
+		t.Fatal(err)
+	}
+	fixed := map[string][3]int{"cross-spawn": {7, 1, 1}, "minimatch": {11, 0, 10}}
+	seen := map[string]bool{}
+	for path, p := range lock.Packages {
+		name := path[strings.LastIndex(path, "/")+1:]
+		want, ok := fixed[name]
+		if !ok {
+			continue
+		}
+		seen[name] = true
+		var got [3]int
+		if _, err := fmt.Sscanf(p.Version, "%d.%d.%d", &got[0], &got[1], &got[2]); err != nil {
+			t.Fatalf("%s: version %q: %v", path, p.Version, err)
+		}
+		if slices.Compare(got[:], want[:]) < 0 {
+			t.Errorf("%s is %s, vulnerable below %v", path, p.Version, want)
+		}
+	}
+	if len(seen) != len(fixed) {
+		t.Errorf("found only %v in the lock file: drop what is no longer installed", seen)
 	}
 }
 
