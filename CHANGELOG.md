@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A VM whose job is still starting is no longer taken for idle.** Between Nomad placing a job and
+  starting it (an image pull, say) the fleet and the autoscaler could replace or remove the VM.
+
 - **Patched npm packages under Specify's tools.** `cross-spawn` is 7.1.2 and `minimatch` 11.0.10,
   forced with `overrides` in `images/formal-tools/npm/package.json`. macOS VMs take them at boot (a
   changed tool pin changes the startup script, so shared macOS VMs are rebuilt once); the Linux

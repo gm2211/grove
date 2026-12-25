@@ -90,9 +90,9 @@ type Prober struct {
 	// Nomad is the management client: it registers and purges the probe job.
 	Nomad nomad.Client
 	Nodes NodeLister
-	// Loads says which VMs already run a job (nomad.NodeLoads); optional. A VM that does is
+	// Loads says which VMs already run a job (nomad.RunningVMs); optional. A VM that does is
 	// reported ok without a test job: it is plainly running one.
-	Loads nomad.NodeLoads
+	Loads nomad.RunningVMs
 	// Pools is fleet.yaml's pools as dispatch renders them.
 	Pools func() (map[string]dispatch.PoolConfig, error)
 	// VMs lists the VMs Orchard has, through the cutoff gate.
@@ -342,7 +342,7 @@ func (p *Prober) runAll(ctx context.Context, worker, id string) ([]VMResult, str
 	}
 	var loads map[string]bool
 	if p.Loads != nil {
-		loads, _ = p.Loads.VMLoads(ctx)
+		loads, _ = p.Loads.RunningVMs(ctx)
 	}
 	out := make([]VMResult, len(targets))
 	var wg sync.WaitGroup
