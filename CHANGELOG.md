@@ -15,8 +15,9 @@ All notable changes to grove are documented here.
 
 - **Patched npm packages under Specify's tools.** `cross-spawn` is 7.1.2 and `minimatch` 11.0.10,
   forced with `overrides` in `images/formal-tools/npm/package.json`. macOS VMs take them at boot (a
-  changed tool pin changes the startup script, so shared macOS VMs are rebuilt once); the Linux
-  runner image takes them when it is next rebuilt and pinned.
+  changed tool pin changes the startup script, so shared macOS VMs are rebuilt once). Linux jobs
+  take them from the new `DefaultRunnerImage`, `sha256:d1fc47f3…`, which images.yml built from f6e7010
+  and pushed as `sha-f6e7010`.
 
 - **Removing a VM, or its TTL, no longer cuts off running jobs.** A VM of a paused or snoozed Mac, of
   a smaller pool, of a changed `workerSelector` or of a removed pool now has its node drained and goes

@@ -122,11 +122,11 @@ func (d templateData) MacOS() bool { return d.OS == "darwin" || d.Pool == "macos
 // so the image a build's `source` task holds the private-repo clone token in. It is pinned by
 // digest: a tag (it used to be :latest) is whatever the last push to the repository made it, while
 // a job's environment image must already be a digest. This is the multi-arch index images.yml
-// pushed as sha-bf912dc.
+// pushed as sha-f6e7010.
 //
 // A newer images/runner does not become the default by being pushed: scripts/pin-runner-image.sh
 // writes its digest here, for a commit (docs/IMAGES.md "The default runner image").
-const DefaultRunnerImage = "ghcr.io/gm2211/grove-runner@sha256:aad0128e7d7e563ab0e6cb158fa76d53a66df9b734c9a133e0bab8f1b55b5031"
+const DefaultRunnerImage = "ghcr.io/gm2211/grove-runner@sha256:d1fc47f3581f60ccd2fbae3cfc99511bd71d0f73eb55cd93ff1d9854a6ddfb01"
 
 // RunnerImageOrDefault validates the reference before it enters HCL and embedded shell text.
 func RunnerImageOrDefault(value string) (string, error) {
