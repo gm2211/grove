@@ -171,7 +171,9 @@ type Server struct {
 	// (see internal/cli/serve.go). Always non-nil — a server with no fleet configured just never
 	// gets SetEnabled/Report called on it, so GET /fleet/reconcile reports {enabled: false}.
 	fleetReconcile *FleetReconcileStatus
-	joins          *joinStore
+	// jobsRunning is the last look at which Macs run jobs, for the broker polls.
+	jobsRunning jobsRunning
+	joins       *joinStore
 }
 
 // FleetReconcile returns the Server's fleet-reconciler status sink. `grove serve` calls

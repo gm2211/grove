@@ -173,11 +173,15 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	relay := &broker.NomadRelay{Target: nomadRelayTarget(nomadURL, serverURL, lookupNomadHost)}
 	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Resync, Synced: syncer.Synced, NomadRelay: true, Sites: &brokerSites}
 	go syncer.Run(ctx)
-	// No entries: no job on this Mac is using a credential that a restart would drop.
-	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true, nil)
-	go runWorkerGuard(ctx, selfUpdate, func() bool { return store.Len() == 0 }, time.Minute)
-	// The same idle for Tailscale: its restart drops the tailnet under a job's VM for a moment.
-	go runTailscaleUpdates(ctx, func(context.Context) bool { return store.Len() == 0 }, tailscale)
+	// What restarts things here on its own waits until no job runs on this Mac; with no word from
+	// the control plane, until no entries: no job is using a credential that a restart would drop.
+	gate := func(atMost time.Duration) *idleGate {
+		return &idleGate{st: selfUpdate, unknown: func() bool { return store.Len() == 0 }, atMost: atMost, now: time.Now}
+	}
+	go runAutoUpdate(ctx, "broker", gate(busyRestartWait).idle, restartSelf, selfUpdate, true, nil)
+	goBack := gate(busyRestartWait)
+	go runWorkerGuard(ctx, selfUpdate, func() bool { return goBack.idle(ctx) }, time.Minute)
+	go runTailscaleUpdates(ctx, gate(tailscaleBusyWait).idle, tailscale)
 	// Logs, the binaries self-update keeps and Tart's image cache must not fill this Mac's disk.
 	go install.WorkerDiskGuard(install.ExecRunner{}, install.Options{}).Run(ctx)
 
@@ -369,6 +373,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 			selfUpdate.Turn(resp.GroveRollout)
 			selfUpdate.heard(resp.JobCheck)
 			selfUpdate.ordered(resp.OwnerOrder)
+			selfUpdate.heardJobs(resp.JobsRunning)
 			if resp.UpdateGrove {
 				selfUpdate.Request()
 			}

@@ -307,7 +307,7 @@ Map shows it (`grove on <worker>`, flagged when it trails the control plane's), 
 
 The request names no version and carries no code: the worker looks up the latest release on GitHub
 itself and installs it only if it is newer and its checksum and build provenance verify, exactly
-as its hourly round does. It waits until no job is using its broker, then restarts. The request is
+as its hourly round does. It waits until no job runs on that Mac (below), then restarts. The request is
 dropped once the worker reports a look-up or a new version, or after 24 hours. Only an operator
 can ask, and only a broker credential bound to its machine is asked.
 
@@ -321,9 +321,17 @@ restarting its worker, or `grove update`), and every later update can come from 
 
 A restart of the Orchard worker loses a keychain unlock typed into the Map (it lives in that
 process's session), so a Mac that relies on it needs the unlock again after an update that changed
-the worker wrapper, the Orchard build or the Tart its Grove Tart copy is made from. The wait for
-"no job" before an update sees only jobs that use a credential: such a restart can cut off any
-other job on that Mac.
+the worker wrapper, the Orchard build or the Tart its Grove Tart copy is made from.
+
+What a worker's broker does on its own (an update, the restart onto a new grove, going back to an
+earlier one) waits until no job runs on that Mac. The control plane says so in the answer to each
+poll, and a job still being set up (pulling its image) counts. Grove can't keep new jobs off a Mac
+meanwhile, so after two hours of waiting it goes ahead. A Tailscale update you asked for waits the
+same way, but for up to 24 hours: its restart drops the tailnet under a job's VM for a moment, and a
+Mac that is always busy still gets security fixes. When an answer can't tell, the last one holds for
+two minutes. With no word from the control plane (an older one, or out of reach) the broker waits
+only for jobs that use a credential. A job placed after the wait ends can still be cut off. A command
+run on the Mac (`grove update`, `grove install`) acts at once.
 
 ### Updating Tailscale from the control plane
 
@@ -339,8 +347,8 @@ the same way. To update:
 - the API (Argos): `POST /api/v1/workers/{name}/tailscale/update`, `POST /api/v1/fleet/tailscale/update`,
   operator scope.
 
-The request names no version and carries no code. The worker waits until no job is using its
-broker (tailscaled's restart drops the tailnet for a moment), then hands it to the Mac's root
+The request names no version and carries no code. The worker waits until no job runs on its Mac
+(tailscaled's restart drops the tailnet for a moment), then hands it to the Mac's root
 helper, which works out everything else itself, as root, from what is on disk:
 
 | Variant | What the helper does |

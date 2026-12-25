@@ -157,3 +157,38 @@ func TestWorkerDaemonsRootScript_LeavesACurrentWorkerRunning(t *testing.T) {
 		t.Errorf("want only the broker reloaded:\n%s", script)
 	}
 }
+
+// An unattended re-install looks grove up with another PATH than the install did; the daemons keep
+// running the grove they were installed with.
+func TestWorkerPlan_UnattendedReinstallKeepsTheInstalledGrove(t *testing.T) {
+	opts := testWorkerOptions(t.TempDir())
+	installedBin := filepath.Join(opts.Home, "admin", "grove")
+	opts.GroveBin = installedBin
+	wrapper := workerWrapper(opts, workerOrchardExecutable(opts))
+	_, installed := daemonPaths(opts, brokerLabel)
+	plist, err := workerDaemons(opts)[1].Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{workerWrapperPath(opts): wrapper, installed: plist, installedBin: "grove"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(UnattendedEnv, "1")
+	again := opts
+	again.GroveBin, again.Controller, again.Token = "", "", ""
+	again.LookPath = lookPathOnly("tailscale", "grove")
+	r := NewFakeRunner()
+	scriptTailscaleUp(r)
+	steps, err := BuildPlan(r, again, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := stepNamed(t, steps, "orchard-worker-wrapper").Check(context.Background()); err != nil || !ok {
+		t.Errorf("the re-install would rewrite the wrapper and restart the worker (%v)", err)
+	}
+}

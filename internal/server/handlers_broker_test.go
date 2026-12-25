@@ -82,7 +82,7 @@ func TestBrokerEntries_OnlyTheWorkersOwnAndOnlyBrokerScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = peerRequest(srv, http.MethodGet, "/api/v1/broker/entries", "", "127.0.0.1:1", other)
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"entries":[]}` {
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"entries":[],"jobsRunning":false}` {
 		t.Fatalf("mac-3: %d %s", rec.Code, rec.Body)
 	}
 }

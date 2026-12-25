@@ -45,6 +45,10 @@ type BrokerEntriesResponse struct {
 	// answered yet. It names no version; the worker's root helper picks the latest itself
 	// (handlers_tailscale.go).
 	UpdateTailscale bool `json:"updateTailscale,omitempty"`
+	// JobsRunning is whether a job is running or being set up on this worker's Mac; absent when
+	// the control plane can't tell (and from an older one). The broker waits for false before it
+	// updates grove or Tailscale on its own (handlers_jobsrunning.go).
+	JobsRunning *bool `json:"jobsRunning,omitempty"`
 	// GPUNode is where an approved GPU node stands (only for a credential of RoleGPUNode), and
 	// NomadNode its Nomad identity when it asked for one with ?nomadNode=1 (handlers_gpunode.go).
 	// Never for a worker, job, VM, device or operator identity.
@@ -153,6 +157,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	s.brokerPolls.record(p.Name, time.Now())
 	s.observeBrokerCA(r, p.Name)
+	resp.JobsRunning = s.jobsRunningOn(r.Context(), p.Name)
 	s.observeVMFirewall(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	resp.GroveRollout = s.groveRollout(p.Name)

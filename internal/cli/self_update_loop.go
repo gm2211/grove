@@ -41,6 +41,10 @@ type selfUpdateState struct {
 	rollout string
 	asked   bool
 	strict  bool
+	// jobs is the control plane's last word on whether a job runs on this Mac, and jobsAt when
+	// it said so (idle_gate.go).
+	jobs   *bool
+	jobsAt time.Time
 	// jobCheck is the control plane's last word on whether jobs run here on this version.
 	jobCheck string
 	// ownerOrder is an order passed on as the fleet owner's, not checked yet.
@@ -163,6 +167,7 @@ type autoUpdateLoop struct {
 	now       func() time.Time
 
 	requested     bool
+	waiting       bool      // something is to be done once idle
 	lastLookup    time.Time // zero: never
 	lastRequested time.Time // when a requested look-up last finished
 }
@@ -192,15 +197,22 @@ func (l *autoUpdateLoop) step(ctx context.Context, nudged bool) bool {
 		}
 		return false
 	}
+	due := l.requested || (l.auto && (l.lastLookup.IsZero() || now.Sub(l.lastLookup) >= autoUpdateEvery))
+	ownCopy := l.requested && l.blocked != nil && l.ownCopy
+	look := due && (l.blocked == nil || ownCopy)
+	// idle is asked only with something to do: its bounded wait counts from the first time.
+	l.waiting = false
+	if !look && !l.installedNewer(ctx) {
+		return false
+	}
 	if !l.idle(ctx) {
+		l.waiting = true
 		if l.requested {
 			l.st.setState(server.UpdateStateWaiting)
 		}
 		return false
 	}
-	due := l.requested || (l.auto && (l.lastLookup.IsZero() || now.Sub(l.lastLookup) >= autoUpdateEvery))
-	ownCopy := l.requested && l.blocked != nil && l.ownCopy
-	if due && (l.blocked == nil || ownCopy) {
+	if look {
 		wasRequested := l.requested
 		l.st.setState(server.UpdateStateUpdating)
 		latest, err := l.check(ctx, ownCopy)
@@ -327,7 +339,7 @@ func runAutoUpdate(ctx context.Context, name string, idle func(context.Context) 
 			return
 		}
 		next := autoUpdateTick
-		if l.requested {
+		if l.requested || l.waiting {
 			next = requestedUpdateTick
 		}
 		timer.Reset(next)

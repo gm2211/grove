@@ -4,6 +4,12 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A worker updates once no job runs on its Mac.** It waited only for jobs that use a credential,
+  so a restart could cut off any other. The control plane now tells each worker's broker whether a
+  job is running or being set up there. A worker waits at most two hours, and a Tailscale update at
+  most 24; with no word it behaves as before. An unattended re-install also keeps running the grove
+  the daemons were installed with.
+
 - **A VM whose job is still starting is no longer taken for idle.** Between Nomad placing a job and
   starting it (an image pull, say) the fleet and the autoscaler could replace or remove the VM.
 
