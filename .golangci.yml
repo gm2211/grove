@@ -1,0 +1,12 @@
+# golangci-lint v2. Conservative set so a missing or noisy linter is not required to merge.
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused

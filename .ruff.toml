@@ -1,0 +1,7 @@
+# Ruff for tracked Python. Run: ruff check .
+line-length = 110
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]
