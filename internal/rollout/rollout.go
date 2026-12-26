@@ -48,10 +48,16 @@ type Rollout struct {
 	mu      sync.Mutex
 	started time.Time
 	looked  time.Time
-	target  string
-	turns   map[string]time.Time // workers whose turn for target has come, and when
-	done    bool
-	waiting string // what it last logged
+	// lookedOK: a look-up has answered since this control plane started.
+	lookedOK bool
+	target   string
+	turns    map[string]time.Time // workers whose turn for target has come, and when
+	done     bool
+	waiting  string // what it last logged
+
+	// What the last tick saw, for Status: each worker's place, and why the release stopped.
+	machines []server.RolloutMachine
+	stopped  *server.RolloutStop
 }
 
 func (r *Rollout) now() time.Time {
@@ -113,6 +119,7 @@ func (r *Rollout) Tick(ctx context.Context) {
 		latest, err := r.Latest(ctx)
 		r.mu.Lock()
 		r.looked = now
+		r.lookedOK = r.lookedOK || err == nil
 		if err != nil {
 			slog.Warn("rollout: cannot look up the latest grove", "err", err)
 		} else if v := strings.TrimPrefix(latest, "v"); v != r.target {
@@ -135,6 +142,41 @@ func (r *Rollout) Tick(ctx context.Context) {
 // advance walks the workers in order and stops at the first one that must come before the rest.
 func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 	var names []string
+	seen := map[string]bool{}
+	r.machines, r.stopped = nil, nil
+	mark := func(name, state string, rep server.GroveReport) {
+		seen[name] = true
+		m := server.RolloutMachine{Name: name, Version: rep.Version, State: state, Own: name == r.Own}
+		if state == server.RolloutUpdating || state == server.RolloutSlow {
+			m.Since = r.turns[name]
+		}
+		r.machines = append(r.machines, m)
+	}
+	// Whatever the walk did not reach is queued behind where it stopped, or current already.
+	defer func() {
+		for _, name := range names {
+			if seen[name] {
+				continue
+			}
+			rep, at := r.Report(name)
+			switch {
+			case at.IsZero():
+				mark(name, server.RolloutUnreported, rep)
+			case install.NewerVersion(r.target, rep.Version) && rep.UpdateMode != server.UpdateModeAuto:
+				mark(name, server.RolloutManual, rep)
+			case install.NewerVersion(r.target, rep.Version):
+				mark(name, server.RolloutQueued, rep)
+			default:
+				mark(name, server.RolloutChecking, rep)
+			}
+		}
+		for _, w := range workers {
+			if !seen[w.Name] {
+				rep, _ := r.Report(w.Name)
+				mark(w.Name, server.RolloutAway, rep)
+			}
+		}
+	}()
 	for _, w := range workers {
 		if !w.Offline && !w.SchedulingPaused {
 			names = append(names, w.Name)
@@ -149,6 +191,8 @@ func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 	for _, w := range workers { // any of them, even one that is away now
 		if rep, _ := r.Report(w.Name); rep.Refused == r.target {
 			r.turns, r.done = map[string]time.Time{}, false
+			r.stopped = &server.RolloutStop{Version: r.target, Machine: w.Name, Reason: server.RolloutStopWentBack}
+			mark(w.Name, server.RolloutWentBack, rep)
 			r.wait(w.Name, "went back from it; waiting for a newer release")
 			return
 		}
@@ -157,6 +201,7 @@ func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 	for _, name := range names {
 		rep, at := r.Report(name)
 		if at.IsZero() {
+			mark(name, server.RolloutUnreported, rep)
 			if now.Sub(r.started) < ReportGrace {
 				r.wait(name, "has not reported its grove yet")
 				return
@@ -165,6 +210,7 @@ func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 		}
 		if install.NewerVersion(r.target, rep.Version) {
 			if rep.UpdateMode != server.UpdateModeAuto {
+				mark(name, server.RolloutManual, rep)
 				continue // it never moves by itself
 			}
 			since, turn := r.turns[name]
@@ -174,20 +220,27 @@ func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 				slog.Info("rollout: a worker's turn to update", "worker", name, "from", rep.Version, "to", r.target)
 			}
 			if now.Sub(since) < TurnPatience {
+				mark(name, server.RolloutUpdating, rep)
 				r.wait(name, "is updating")
 				return
 			}
+			mark(name, server.RolloutSlow, rep)
 			continue
 		}
 		switch p := r.Proof(name, rep.Version); {
 		case p.Passed:
 			proven = true
+			mark(name, server.RolloutCurrent, rep)
 		case p.Broken:
 			broken = append(broken, name)
+			mark(name, server.RolloutUnproven, rep)
 		case p.Failing:
+			mark(name, server.RolloutFailing, rep)
+			r.stopped = &server.RolloutStop{Version: r.target, Machine: name, Reason: server.RolloutStopFailing}
 			r.wait(name, "runs no job since it updated; the rollout stops here")
 			return
 		default:
+			mark(name, server.RolloutChecking, rep)
 			r.wait(name, "is being checked")
 			return
 		}
@@ -200,6 +253,26 @@ func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 		slog.Info("rollout: every worker is through; the control plane may update", "version", r.target)
 	}
 	r.done, r.waiting = true, ""
+}
+
+// Status is where the target release is in the fleet's order, as the last tick saw it
+// (GET /fleet/rollout).
+func (r *Rollout) Status() server.RolloutStatus {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := server.RolloutStatus{Ordered: true, Target: r.target, Done: r.done, Machines: []server.RolloutMachine{}}
+	if r.lookedOK {
+		st.LookedAt = r.looked
+	}
+	if !r.done {
+		st.Waiting = r.waiting
+	}
+	if r.stopped != nil {
+		stop := *r.stopped
+		st.Stopped = &stop
+	}
+	st.Machines = append(st.Machines, r.machines...)
+	return st
 }
 
 func (r *Rollout) wait(worker, why string) {

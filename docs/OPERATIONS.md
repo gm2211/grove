@@ -253,6 +253,9 @@ since both run the same binary. Each step waits until the control plane's test j
 worker before it. If it keeps failing there, the rollout stops: the other machines stay on the
 version they have, the worker shows as a `job-check-failed` problem, and the next release starts
 again with the first worker. The log of `grove serve` says what a rollout waits for (`rollout: waiting`).
+`GET /api/v1/fleet/rollout` (any reader) says the same as data: the release being moved, each
+worker's place in the order, what it waits for, which machine stopped it and why, and the control
+plane last. Argos's "Update Grove everywhere" screen reads it.
 
 - Offline, paused and snoozed workers, and those with `update.auto: false`, are passed over. One that
   comes back updates then.

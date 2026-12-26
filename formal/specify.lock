@@ -364,6 +364,9 @@
     "fleet/F2 Updates go one worker at a time": {
       "waived": "an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests"
     },
+    "fleet/F2b The rollout says where a release is": {
+      "waived": "a read-only view of the rollout's last tick, with no model yet; pinned by its tests"
+    },
     "fleet/F3 A worker goes back to what worked": {
       "waived": "one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests"
     },
@@ -1060,6 +1063,25 @@
       "bindings": [
         "Implementation internal/rollout/rollout.go",
         "Test-source internal/rollout/rollout_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F2b The rollout says where a release is": {
+      "intent": "533c76c0b0326eb5",
+      "tests": [
+        "TestFleetRollout",
+        "TestStatusFollowsTheOrder",
+        "TestStatusNamesTheStop",
+        "TestStatusNamesWorkersOutOfTheOrder",
+        "TestStatusUnprovenIsNotAStop",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/rollout/rollout.go",
+        "Implementation internal/server/handlers_rollout.go",
+        "Test-source internal/rollout/status_test.go",
+        "Test-source internal/server/handlers_rollout_test.go"
       ],
       "bounds": [],
       "models": []
