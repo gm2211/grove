@@ -1057,6 +1057,7 @@
     "fleet/F2 Updates go one worker at a time": {
       "intent": "1e82e6a9471e78c0",
       "tests": [
+        "TestAFleetThatIsAwayAtStartIsNotThrough",
         "TestAVersionThatBreaksTheFirstWorkerGoesNoFurther",
         "TestAWorkerBrokenBeforeProvesNothing",
         "TestOneWorkerThenTheRestThenTheControlPlane",
