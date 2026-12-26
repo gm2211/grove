@@ -472,10 +472,19 @@ if [ "$(/usr/bin/uname -m)" = arm64 ]; then
       ;;
   esac
 fi
-%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" "${grove_gpu_labels[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
+# The model folder private jobs' VMs share (fleet.PrivateModelsPath): labelled only while it holds
+# something, so a pool with privateModels never lands on a Mac without a model. Such a Mac also
+# offers one VM slot more than Orchard's default of 2, for the private VM beside the shared macOS and
+# Linux ones: Apple's limit of 2 counts macOS guests only.
+grove_model_args=()
+if [ -n "$(/bin/ls %q 2>/dev/null)" ]; then
+  grove_model_args=(--labels %q --resources org.cirruslabs.tart-vms=3)
+fi
+%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" "${grove_gpu_labels[@]}" "${grove_model_args[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
 `, groveTartBinDir(opts), credentialPath(opts, registryCredentialName),
 		groveExecutable(opts), brokerServerArg(opts), registrySourcePath(opts),
 		workerXcodeVersionPlist,
+		fleet.PrivateModelsPath, fleet.WorkerLabelPrivateModels+"=true",
 		workerWrapperUnlockScript(credentialPath(opts, legacyLoginKeychainCredentialName), credentialPath(opts, KeychainUnlockFIFOName)), orchardBin, opts.hostname(), opts.workerLabels(), opts.Controller,
 		credentialPath(opts, workerBootstrapCredentialName))
 }
