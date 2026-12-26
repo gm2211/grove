@@ -254,6 +254,7 @@ func (s *Server) routes() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /fleet", s.handleFleet)
 	api.HandleFunc("GET /fleet/reconcile", s.handleFleetReconcile)
+	api.HandleFunc("GET /fleet/rollout", s.handleFleetRollout)
 	api.HandleFunc("POST /vms/{name}/recycle", s.handleRecycleVM)
 	api.HandleFunc("POST /workers/{name}/pause", s.handleWorkerPause)
 	api.HandleFunc("POST /workers/{name}/resume", s.handleWorkerResume)

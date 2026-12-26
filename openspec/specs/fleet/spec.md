@@ -165,6 +165,30 @@ verified release.
 - **WHEN** the first worker stops running the test job after its update
 - **THEN** no other machine is asked to update
 
+### Requirement: F2b The rollout says where a release is
+
+`GET /fleet/rollout` SHALL say, to any principal that may read the fleet, which release the
+rollout is moving, each worker's place in the order (current, checking, updating, queued, slow,
+failing, unproven, went back, manual, unreported, away), what it waits for, the machine and reason
+that stopped it, and the control plane's own place last. It SHALL carry only versions, machine
+names, states and times, never a credential, and reading it SHALL change nothing.
+
+- Formal: none (a read-only view of the rollout's last tick, with no model yet; pinned by its tests)
+- Verify: test TestStatusFollowsTheOrder
+- Verify: test TestStatusNamesTheStop
+- Verify: test TestStatusNamesWorkersOutOfTheOrder
+- Verify: test TestStatusUnprovenIsNotAStop
+- Verify: test TestFleetRollout
+- Implementation: internal/rollout/rollout.go
+- Implementation: internal/server/handlers_rollout.go
+- Test-source: internal/rollout/status_test.go
+- Test-source: internal/server/handlers_rollout_test.go
+
+#### Scenario: A release that broke a worker
+
+- **WHEN** a worker on the new release runs no job, or went back from it
+- **THEN** the status names that release, that worker and the reason, and lists the rest as queued
+
 ### Requirement: F3 A worker goes back to what worked
 
 A worker on which no job has run for 30 minutes since an update SHALL go back by itself to the last
