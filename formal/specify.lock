@@ -629,6 +629,9 @@
     "private-jobs/F7 A private pool shares only its models, read-only": {
       "waived": "a fixed host path and validation, checked by the fleet and serve tests"
     },
+    "private-jobs/F8 A private VM goes only to a Mac that has the models": {
+      "waived": "a label comparison and a shell test of one folder; the tests drive the plan and the wrapper's own lines"
+    },
     "private-jobs/S26 A private job leaves no trace and sends nothing out": {
       "links": [
         {
@@ -1561,6 +1564,22 @@
         "Implementation internal/fleet/reconcile.go",
         "Implementation internal/fleet/types.go",
         "Test-source internal/fleet/privatemodels_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/F8 A private VM goes only to a Mac that has the models": {
+      "intent": "10270e469c552ca9",
+      "tests": [
+        "TestPlan_PrivatePoolRunsOnlyWhereTheModelsAre",
+        "TestWorkerWrapper_AMacWithModelsOffersAPrivateVM",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/types.go",
+        "Implementation internal/install/worker.go",
+        "Test-source internal/fleet/privatemodels_test.go",
+        "Test-source internal/install/workerwrapper_models_test.go"
       ],
       "bounds": [],
       "models": []

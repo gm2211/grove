@@ -138,16 +138,22 @@ type PoolGPU struct {
 func (p Pool) Nodes() bool { return p.GPU != nil && p.GPU.Backend == compute.BackendCUDA }
 
 // Selector is the labels a worker must carry to run p's VMs: WorkerSelector, plus the GPU label of
-// a GPU pool, so a pool for the Mac's GPU never lands on a Mac without one.
+// a GPU pool, so a pool for the Mac's GPU never lands on a Mac without one, and the model folder's
+// label of a private pool, so its VMs never land on a Mac with no model to share.
 func (p Pool) Selector() map[string]string {
-	if p.GPU == nil {
+	if p.GPU == nil && p.PrivateModels == nil {
 		return p.WorkerSelector
 	}
-	out := make(map[string]string, len(p.WorkerSelector)+1)
+	out := make(map[string]string, len(p.WorkerSelector)+2)
 	for k, v := range p.WorkerSelector {
 		out[k] = v
 	}
-	out[compute.LabelBackend] = string(p.GPU.Backend)
+	if p.GPU != nil {
+		out[compute.LabelBackend] = string(p.GPU.Backend)
+	}
+	if p.PrivateModels != nil {
+		out[WorkerLabelPrivateModels] = "true"
+	}
 	return out
 }
 
@@ -284,6 +290,11 @@ const DefaultHostXcodePath = "/Applications/Xcode.app"
 // WorkerLabelXcode is the Orchard worker label (key) whose value is the ProductBuildVersion of the
 // Xcode installed on that Mac, set by the worker wrapper each time it starts. Absent: no Xcode.
 const WorkerLabelXcode = "xcode"
+
+// WorkerLabelPrivateModels is the Orchard worker label (key) a Mac carries, with the value "true",
+// while PrivateModelsPath holds something, set by the worker wrapper each time it starts. A pool
+// with privateModels runs only on such a Mac (Pool.Selector).
+const WorkerLabelPrivateModels = "private-models"
 
 // Built-in per-job Nomad resource defaults (MHz / MiB) used when a pool doesn't set
 // jobCPU/jobMemory in fleet.yaml. Deliberately modest — enough for a typical CI/agent script

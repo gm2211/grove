@@ -119,6 +119,12 @@ pools:
       server: mlx/bin/mlx_lm.server     # a self-contained server there, relative to it
 ```
 
+The pool runs only on a Mac that has something in `/Users/Shared/grove-models`: the worker looks
+each time it starts, and when it does it carries the label `private-models=true` and offers a third
+VM slot, so the private VM runs beside the shared macOS and Linux ones (Apple's limit of two counts
+macOS guests only, so keep the shared macOS pool at one VM there). After adding the
+folder to a Mac, run `grove setup` there so its worker restarts and says so.
+
 The control plane that runs `grove sandbox run` must be an Apple-silicon Mac: the guest helper is
 its own grove binary.
 
