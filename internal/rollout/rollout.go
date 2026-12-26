@@ -197,6 +197,13 @@ func (r *Rollout) advance(workers []orchard.Worker, now time.Time) {
 			return
 		}
 	}
+	if len(names) == 0 && len(workers) > 0 && now.Sub(r.started) < ReportGrace {
+		// Right after this control plane restarts, Orchard can list every worker as away for a
+		// moment. That is no fleet that is through: it would call the release done before any
+		// worker was checked.
+		r.wait("every worker", "is away; waiting for them to come back")
+		return
+	}
 	proven, broken := false, []string{} // broken: on the target, but ran no job before it either
 	for _, name := range names {
 		rep, at := r.Report(name)

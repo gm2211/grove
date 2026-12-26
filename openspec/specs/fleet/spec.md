@@ -157,6 +157,7 @@ verified release.
 - Verify: test TestAVersionThatBreaksTheFirstWorkerGoesNoFurther
 - Verify: test TestAWorkerBrokenBeforeProvesNothing
 - Verify: test TestWorkersThatCannotTakeTheirTurn
+- Verify: test TestAFleetThatIsAwayAtStartIsNotThrough
 - Implementation: internal/rollout/rollout.go
 - Test-source: internal/rollout/rollout_test.go
 

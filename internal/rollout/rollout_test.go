@@ -162,3 +162,31 @@ func TestAVersionAWorkerWentBackFromIsOver(t *testing.T) {
 	w.Refresh()
 	w.want(t, "a newer release", "a")
 }
+
+// 2026-12-26: right after the control plane restarted on 0.1.121, a tick that found every worker
+// away called the release done, and the workers read "checking" under a done rollout for an hour.
+func TestAFleetThatIsAwayAtStartIsNotThrough(t *testing.T) {
+	w := newWorld("a", "b")
+	for n := range w.versions {
+		w.updated(n, nomadprobe.Proof{})
+	}
+	w.workers[0].Offline, w.workers[1].Offline = true, true
+	w.want(t, "every worker away just after a restart", "")
+	if !w.Hold() {
+		t.Fatal("the release is done before any worker was checked")
+	}
+	w.workers[0].Offline, w.workers[1].Offline = false, false
+	w.want(t, "back, not checked yet", "")
+	if !w.Hold() || w.Status().Done {
+		t.Fatal("done while no worker was checked")
+	}
+	w.proofs["a"], w.proofs["b"] = ok, ok
+	w.want(t, "both passed", "a b +self")
+
+	away := newWorld("a")
+	away.workers[0].Offline = true
+	away.want(t, "away at the start", "")
+	if got := away.after(ReportGrace); !strings.HasSuffix(got, "+self") {
+		t.Fatalf("a fleet that stays away holds the control plane forever: %q", got)
+	}
+}
