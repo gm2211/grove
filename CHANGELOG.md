@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **macOS VMs do update Specify at boot.** The update didn't trust the certificate the worker's broker
+  answers for github.com with, so every download failed and a VM kept the version in its image.
+
 - **A finished job's timeout timer no longer holds its output open.** Where there is no `timeout`
   command (a macOS VM), the timer's `sleep` could outlive the job for the rest of its timeout with the
   output still open. That also hung the macOS tests now and then, which held back releases.

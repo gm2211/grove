@@ -1,6 +1,9 @@
 package fleet
 
 import (
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,13 +38,18 @@ func TestFormalTools_UpdatedBeforeNomadRestarts(t *testing.T) {
 }
 
 // The script unpacks the embedded installer as it is in images/formal-tools, runs it through the
-// broker, survives its failure, and leaves an image without the tools alone.
+// broker with the broker's certificate trusted, survives its failure, and leaves an image without the tools alone.
 func TestFormalTools_ScriptRunsTheEmbeddedInstaller(t *testing.T) {
-	for _, tool := range []string{"bash", "perl", "tar", "base64"} {
+	for _, tool := range []string{"bash", "perl", "tar", "base64", "curl"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not installed", tool)
 		}
 	}
+	// Stands in for a host the broker answers for with a certificate of its own CA.
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("a tool"))
+	}))
+	defer server.Close()
 	want, err := formaltools.Files.ReadFile("install.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -49,9 +57,19 @@ func TestFormalTools_ScriptRunsTheEmbeddedInstaller(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		has, fail bool
-	}{{"updates", true, false}, {"failure is not fatal", true, true}, {"image without the tools", false, false}} {
+		noBroker  bool
+	}{
+		{name: "updates", has: true},
+		{name: "failure is not fatal", has: true, fail: true},
+		{name: "image without the tools"},
+		{name: "no broker", has: true, noBroker: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
+			ca := base64.StdEncoding.EncodeToString(server.Certificate().Raw)
+			if tc.noBroker {
+				ca = "''"
+			}
 			if tc.has {
 				if err := os.MkdirAll(filepath.Join(dir, "root/specify"), 0o755); err != nil {
 					t.Fatal(err)
@@ -62,22 +80,30 @@ func TestFormalTools_ScriptRunsTheEmbeddedInstaller(t *testing.T) {
 				exit = "1"
 			}
 			fake := filepath.Join(dir, "bash")
-			body := "#!/bin/sh\ncp \"$1\" " + dir + "/ran\necho \"$2 $https_proxy\" >" + dir + "/args\nexit " + exit + "\n"
+			body := "#!/bin/sh\ncp \"$1\" " + dir + "/ran\necho \"$2 $https_proxy\" >" + dir + "/args\n" +
+				"curl -fsS --noproxy '*' " + server.URL + " >" + dir + "/downloaded\ncp \"$NODE_EXTRA_CA_CERTS\" " + dir + "/node-ca\nexit " + exit + "\n"
 			if err := os.WriteFile(fake, []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			script := strings.NewReplacer(macosFormalToolsRoot, dir+"/root", "/bin/bash", fake).Replace(macosFormalToolsScript())
-			cmd := guestCmd(t, "", "-c", "set -eu\ngrove_priv() { \"$@\"; }\ngrove_gateway=192.168.64.1\n"+script+"\necho reached-nomad")
+			cmd := guestCmd(t, "", "-c", "set -eu\ngrove_priv() { \"$@\"; }\ngrove_gateway=192.168.64.1\ngrove_broker_ca="+ca+"\n"+script+"\necho reached-nomad")
 			out, err := cmd.CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "reached-nomad") {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			ran, err := os.ReadFile(filepath.Join(dir, "ran"))
-			if !tc.has {
+			if !tc.has || tc.noBroker {
 				if err == nil {
-					t.Fatal("the installer ran on an image without the tools")
+					t.Fatal("the installer ran with no tools in the image, or no broker to download through")
 				}
 				return
+			}
+			if got, _ := os.ReadFile(filepath.Join(dir, "downloaded")); string(got) != "a tool" {
+				t.Errorf("a download the broker answers with its own certificate failed:\n%s", out)
+			}
+			nodeCA, _ := os.ReadFile(filepath.Join(dir, "node-ca"))
+			if !strings.Contains(strings.ReplaceAll(string(nodeCA), "\n", ""), ca) {
+				t.Error("npm isn't told to trust the broker's certificate")
 			}
 			if string(ran) != string(want) {
 				t.Fatalf("ran another installer than images/formal-tools/install.sh:\n%s", out)
