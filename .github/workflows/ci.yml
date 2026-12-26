@@ -70,6 +70,13 @@ jobs:
         with:
           node-version: 22
 
+      # The worker wrapper is a zsh script, and its tests skip without zsh. The gate refuses a linked
+      # test that was skipped.
+      - name: Install zsh
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends zsh
+
       - name: Install Quint, TLC, Lean and CodeQL
         run: |
           npm install --global @informalsystems/quint@0.33.1
