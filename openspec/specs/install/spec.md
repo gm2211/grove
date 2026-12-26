@@ -177,3 +177,23 @@ broker was installed with, unless the user has their own copy.
 
 - **WHEN** a release appears while a job with no credential runs on a worker's Mac
 - **THEN** the broker installs it once the job has ended, or two hours later
+
+### Requirement: I8 An operator unlocks a worker's keychain from the command line
+
+`grove worker unlock-keychain <worker>` SHALL take the worker user's login password only from a
+prompt that does not echo it, or as one line on stdin with `--password-stdin`, never from argv, a
+flag value or the environment, SHALL send it only in the body of POST /workers/{name}/unlock-keychain,
+and SHALL then report what that worker's broker said of its keychain after the send: unlocked, a
+failed unlock as an error, or still waiting.
+
+- Formal: none (one request and a bounded poll of a status word; the tests drive the reader, the wait and the report)
+- Verify: test TestReadUnlockPassword_StdinIsOneLineKeptExactly
+- Verify: test TestWaitForUnlock_StopsOnceTheBrokerReportsAfterTheSend
+- Verify: test TestReportUnlock_AWrongPasswordFails
+- Implementation: internal/cli/worker_unlock.go
+- Test-source: internal/cli/worker_unlock_test.go
+
+#### Scenario: A Mac rebooted and its macOS VM can't boot
+
+- **WHEN** the operator runs `grove worker unlock-keychain studio` and types the password
+- **THEN** the command waits for studio's broker and prints Unlocked once it reports the keychain unlocked

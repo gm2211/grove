@@ -630,3 +630,24 @@ func (c *Client) TakePrivateKey(ctx context.Context, ticket string) (*server.Pri
 	}
 	return &out, nil
 }
+
+// UnlockKeychain hands worker's broker its user's login password, held in the control plane's
+// memory only until that broker's next poll (POST /workers/{name}/unlock-keychain).
+func (c *Client) UnlockKeychain(ctx context.Context, worker, password string) (*server.KeychainUnlockStatus, error) {
+	var out server.KeychainUnlockStatus
+	body := server.KeychainUnlockRequest{Password: password}
+	if err := c.doJSON(ctx, http.MethodPost, "/workers/"+url.PathEscape(worker)+"/unlock-keychain", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// KeychainUnlockStatus says whether a password waits for worker's broker and what its broker last
+// said of its login keychain (GET /workers/{name}/unlock-keychain).
+func (c *Client) KeychainUnlockStatus(ctx context.Context, worker string) (*server.KeychainUnlockStatus, error) {
+	var out server.KeychainUnlockStatus
+	if err := c.doJSON(ctx, http.MethodGet, "/workers/"+url.PathEscape(worker)+"/unlock-keychain", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
