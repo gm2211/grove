@@ -468,6 +468,9 @@
     "install/I7 What a worker does on its own waits for the jobs on its Mac": {
       "waived": "a comparison of one report against a clock; the tests drive the gate with a fake clock and the handler with a fake queue"
     },
+    "install/I8 An operator unlocks a worker's keychain from the command line": {
+      "waived": "one request and a bounded poll of a status word; the tests drive the reader, the wait and the report"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -1344,6 +1347,21 @@
         "Test-source internal/cli/idle_gate_test.go",
         "Test-source internal/install/update_restart_test.go",
         "Test-source internal/server/handlers_jobsrunning_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I8 An operator unlocks a worker's keychain from the command line": {
+      "intent": "577f0fe662445a6b",
+      "tests": [
+        "TestReadUnlockPassword_StdinIsOneLineKeptExactly",
+        "TestReportUnlock_AWrongPasswordFails",
+        "TestWaitForUnlock_StopsOnceTheBrokerReportsAfterTheSend",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/worker_unlock.go",
+        "Test-source internal/cli/worker_unlock_test.go"
       ],
       "bounds": [],
       "models": []
