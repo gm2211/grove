@@ -10,7 +10,7 @@ import { StuckVMs } from "../components/StuckVMs";
 import { PendingJoins } from "../components/PendingJoins";
 import { MapDetail } from "../components/MapDetail";
 import { buildFleetModel, workerStatus, type FleetModel, type VMView, type WorkerView } from "../lib/fleetModel";
-import { formatClock, formatShort, parseGoDurationMs, shortRepo } from "../lib/format";
+import { formatClock, formatShort, parseGoDurationMs, shortRepo, msSince } from "../lib/format";
 
 /**
  * The live map, after Argos's, laid out the way a job travels: the per-pool queue, then the
@@ -446,7 +446,7 @@ function QueuedNode({ job, now, on, dim, onPick }: { job: Job; now: number; on: 
       name={job.id}
       badge={job.request.pool}
       sub={job.pendingReason ?? jobSub(job)}
-      metric={`waiting ${formatShort(now - Date.parse(job.submittedAt))}`}
+      metric={`waiting ${formatShort(msSince(job.submittedAt, now))}`}
       pct={0}
       on={on}
       dim={dim}

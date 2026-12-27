@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api/client";
 import { Button } from "./Button";
 import { ConfirmButton } from "./ConfirmButton";
-import { formatDurationMs } from "../lib/format";
+import { formatDurationMs, msUntil } from "../lib/format";
 
 /**
  * The Macs that have run `grove setup`, found this control plane over the tailnet, and are now
@@ -61,7 +61,7 @@ export function PendingJoins() {
 
       <ul className="m-0 flex list-none flex-col p-0">
         {data.map((join) => {
-          const expiresInMs = new Date(join.expiresAt).getTime() - dataUpdatedAt;
+          const expiresInMs = msUntil(join.expiresAt, dataUpdatedAt);
           return (
             <li
               key={join.code}

@@ -105,12 +105,21 @@ jobs:
 
       - run: spec/check.sh
 
-      # The Go test results the requirements' `Verify: test` lines name, for the gate.
+      # The UI's unit tests (Vitest), named by ui/U2-U5: they write reports/ui-junit.xml.
+      - name: UI unit tests
+        working-directory: ui
+        run: |
+          npm ci
+          npm test
+
+      # The Go and UI test results the requirements' `Verify: test` lines name, for the gate.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: test-reports
-          path: reports/junit.xml
+          path: |
+            reports/junit.xml
+            reports/ui-junit.xml
 
   # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
   # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock

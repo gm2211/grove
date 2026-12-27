@@ -194,3 +194,34 @@ renders beside it.
 
 - **WHEN** a file the capture script does not write is added to docs/screenshots
 - **THEN** TestDocs_ScreenshotsAreOnlyWhatTheCaptureScriptWrites fails
+
+### Requirement: R9 A Linux worker runs x86_64 binaries through Rosetta when the VM has it
+
+The Linux worker's boot unit SHALL register the host's Rosetta translator with binfmt_misc using the
+registration string Apple documents for x86_64 ELF, and a VM started without the Rosetta share SHALL
+boot without registering anything.
+
+- Formal: none (a boot script over mount and binfmt_misc; the test runs it with those paths in a temporary directory)
+- Verify: test TestRosettaBinfmt_RegistersTheDocumentedMagicOnlyWithTheShare
+- Implementation: images/linux-worker/files/rosetta-binfmt.sh
+- Test-source: scripts/worker_image_scripts_test.go
+
+#### Scenario: No Rosetta share
+
+- **WHEN** the VM was started without `--rosetta rosetta`
+- **THEN** the script exits 0 and registers nothing
+
+### Requirement: R10 A macOS image is accepted only after its Nomad ran a job
+
+The macOS image build SHALL accept the image's Nomad only when a raw_exec batch job completed on it
+with exit code 0 and printed its marker, not because an agent process started.
+
+- Formal: none (a build-time script over Nomad's API; the test runs it against stubbed nomad and curl)
+- Verify: test TestVerifyNomad_AcceptsOnlyAJobThatRanAndPrintedTheMarker
+- Implementation: images/macos-worker/scripts/verify-nomad.sh
+- Test-source: scripts/worker_image_scripts_test.go
+
+#### Scenario: The job ran but printed something else
+
+- **WHEN** the acceptance job completes without printing GROVE_IMAGE_NOMAD_OK
+- **THEN** the build fails

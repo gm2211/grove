@@ -15,7 +15,8 @@
   },
   "policy": "incremental",
   "testReports": [
-    "reports/junit.xml"
+    "reports/junit.xml",
+    "reports/ui-junit.xml"
   ],
   "reviewRecords": "openspec/reviews"
 }
