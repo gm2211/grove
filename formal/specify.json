@@ -20,5 +20,8 @@
   "reviewRecords": "openspec/reviews",
   "ratchet": {
     "floor": "strict"
+  },
+  "gate": {
+    "pushRecords": true
   }
 }

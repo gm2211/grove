@@ -2,7 +2,7 @@
 # Managed by Specify. Refresh with the new release's upgrade command.
 set -eu
 umask 077
-version=0.14.1
+version=0.15.3
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/gm2211/specify"
 entry=package/bin/specify
 if [ ! -f "$cache/$version/$entry" ]; then

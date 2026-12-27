@@ -9,7 +9,7 @@
 #   bash formal/install-tools.sh ael quint   # named tools only
 #   bash formal/install-tools.sh --check     # report missing tools, install nothing
 #
-# The pins match the defaults of gm2211/specify/.github/workflows/formal.yml@v0.14.1.
+# The pins match the defaults of gm2211/specify/.github/workflows/formal.yml@v0.15.3.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
