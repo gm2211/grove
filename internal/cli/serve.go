@@ -403,11 +403,11 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.vmFirewalls = vmFirewalls
 		loop.hostLoads = hostLoads
 		loop.rejoins = rejoins
-		loop.vmDisks = fleet.VMDisksFunc(func(worker, vm string) (int, bool) {
+		loop.vmDisks = &fleet.VMDiskGrowth{Disks: fleet.VMDisksFunc(func(worker, vm string) (int, bool) {
 			rep, _ := srv.WorkerGroveReport(worker)
 			gb, ok := rep.VMDisks[vm]
 			return gb, ok
-		})
+		})}
 		loop.gpuNodes = machineNodePool(srv.GPUNodePool, cloudNodes)
 		loop.nomadNodes = nc
 		// Image names and Orchard's messages only; without it the pool just isn't kept on its last
@@ -576,7 +576,7 @@ type fleetReconcileLoop struct {
 	rejoins *fleet.RejoinRequests
 	// vmDisks is how much disk each worker's VMs hold, from its broker's reports, so an idle VM
 	// that grew past its pool's limit is rebuilt.
-	vmDisks fleet.VMDisks
+	vmDisks *fleet.VMDiskGrowth
 
 	// nomadNodes lists Nomad's nodes, to tell each worker which of its VMs never joined; nil
 	// skips that.

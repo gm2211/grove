@@ -90,9 +90,9 @@ type Options struct {
 	// Rejoins, when set, rebuilds, once and only while idle, a VM its worker asked to have rebuilt
 	// because it never joined Nomad (see RejoinRequests). Nil never does.
 	Rejoins *RejoinRequests
-	// VMDisks, when set, rebuilds, only while idle, a shared VM that holds more of its worker
-	// Mac's disk than its pool allows (see VMDisks). Nil never does.
-	VMDisks VMDisks
+	// VMDisks, when set, rebuilds, only while idle, a shared VM that grew on its worker Mac's disk
+	// by more than its pool allows (see VMDiskGrowth). Nil never does.
+	VMDisks *VMDiskGrowth
 	// Allocs, when set, is the tripwire's view of Nomad: RemoveVM asks it right before deleting a
 	// VM it took for idle, and logs and lists a problem when a job is still on it. Nil: no tripwire.
 	Allocs LiveAllocs

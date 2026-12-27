@@ -1562,7 +1562,7 @@ and every worker's broker run a disk guard every 30 minutes (`internal/install/d
 | Tart's image and IPSW cache (worker Macs) | `~/.tart/cache` | entries no clone opened in 7 days are pruned (`tart prune --entries caches --older-than 7`); VMs are never touched |
 | Job history (control plane) | `~/.local/state/grove/jobs.json` | finished jobs drop after 30 days, and the oldest beyond 5000 (never within 24 h of their end) |
 | Artifacts (control plane) | `artifacts.dir` | per job and per retention as below, and never below 5 GiB free on the volume |
-| A VM's own disk (worker Macs) | the Tart VM under `~/.tart/vms` | a shared VM that holds `recycleDiskGiB` GB or more (60 for a macOS pool, off for Linux unless set in fleet.yaml; negative turns it off) is rebuilt by the fleet reconciler once idle, never under a job; its broker reports the size on each sync |
+| A VM's own disk (worker Macs) | the Tart VM under `~/.tart/vms` | a shared VM that has grown by `recycleDiskGiB` GB or more since its first reading, taken 15 minutes after it started (40 for a macOS pool, off for Linux unless set in fleet.yaml; negative turns it off), is rebuilt by the fleet reconciler once idle, never under a job; its size alone never rebuilds it, since Tart counts the blocks a clone shares with its image; its broker reports the size on each sync |
 
 On Linux the units log to the journal, which journald bounds. Nomad bounds its own allocation
 directories and task logs (garbage collection at 80% disk, 10 × 10 MB of logs per task), and a
