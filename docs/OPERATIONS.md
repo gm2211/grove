@@ -1610,7 +1610,8 @@ copies out of sealed VMs. Only sealed pools' builds produce artifacts today.
 `grove install --role control-plane` renders the controller's LaunchAgent (or systemd unit) with
 the flags grove's config expects: `orchard controller run --listen <tailnet-ip>:6120
 --insecure-no-tls`, plus `--insecure-allow-host-dirs` only when `fleet.yaml` has a pool with
-`hostXcode` or `privateModels`. Orchard reads no environment variable for any of that (only `PORT`, and
+`hostXcode` or `privateModels`, and
+`--host-dir-policies=/Users/Shared/grove-models:ro` only for `privateModels`. Orchard reads no environment variable for any of that (only `PORT`, and
 `ORCHARD_HOME` for its data), and launchd/systemd never source
 `~/.config/grove/orchard-controller/env`. An older grove rendered the unit with bare
 `controller run`, so a controller restarted from that unit listens on `:6120` on every interface

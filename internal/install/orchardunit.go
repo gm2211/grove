@@ -29,28 +29,42 @@ const (
 // ":6120" on every interface with auto-generated TLS, and every worker and grove client (which use
 // plain http://<listen>) fails to connect. Grove's config.yaml always says http://, hence
 // --insecure-no-tls: the controller sits on the tailnet. The host-dirs flag is wanted only when
-// a pool shares a host path (hostXcode, privateModels); Orchard refuses path-based host directories without it.
-func OrchardControllerArgs(listen string, hostDirs bool) []string {
+// a pool shares a host path (hostXcode, privateModels); Orchard refuses path-based host directories
+// without it. models allows the one folder private VMs mount, read-only. The rule is an argument
+// because changing Orchard's cluster settings needs an admin account, and grove keeps none.
+func OrchardControllerArgs(listen string, hostDirs, models bool) []string {
 	args := []string{"controller", "run", "--listen", listen, "--insecure-no-tls"}
-	if hostDirs {
+	if hostDirs || models {
 		args = append(args, "--insecure-allow-host-dirs")
+	}
+	if models {
+		args = append(args, orchardHostDirPoliciesFlag+"="+fleet.PrivateModelsPath+":ro")
 	}
 	return args
 }
 
-// fleetNeedsHostDirs reports whether the fleet spec at path has a pool that mounts a host
-// directory. A missing or invalid spec means no.
-func fleetNeedsHostDirs(path string) bool {
+// orchardHostDirPoliciesFlag is `orchard controller run`'s flag for host folders VMs may mount. An
+// Orchard built before gm2211/orchard#15 exits on it, so only orchardTakesHostDirPolicies says when
+// a controller may be given it.
+const orchardHostDirPoliciesFlag = "--host-dir-policies"
+
+func orchardTakesHostDirPolicies(ctx context.Context, r Runner, program string) bool {
+	stdout, stderr, err := r.Run(ctx, program, "controller", "run", "--help")
+	return err == nil && strings.Contains(stdout+stderr, orchardHostDirPoliciesFlag)
+}
+
+// fleetHostDirs reports what the fleet spec at path makes Orchard share: any host directory, and
+// the private jobs' model folder. A missing or invalid spec means neither.
+func fleetHostDirs(path string) (hostDirs, models bool) {
 	spec, err := fleet.Load(path)
 	if err != nil {
-		return false
+		return false, false
 	}
 	for _, p := range spec.Pools {
-		if p.HostXcode != nil || p.PrivateModels != nil {
-			return true
-		}
+		hostDirs = hostDirs || p.HostXcode != nil || p.PrivateModels != nil
+		models = models || p.PrivateModels != nil
 	}
-	return false
+	return hostDirs, models
 }
 
 // runningUnit is what the supervisor says a running service was started with.
@@ -171,8 +185,10 @@ func normalizeControllerArgs(args []string) []string {
 	return out
 }
 
-// expectedControllerUnit is what this grove would render for the controller given cfg.
-func expectedControllerUnit(opts Options, cfg *config.Config) (program string, args []string, ok bool) {
+// expectedControllerUnit is what this grove would render for the controller given cfg. The model
+// folder's rule is left out while the installed Orchard doesn't know the flag: the controller would
+// not start with it.
+func expectedControllerUnit(ctx context.Context, r Runner, opts Options, cfg *config.Config) (program string, args []string, ok bool) {
 	if cfg == nil || cfg.Orchard.URL == "" {
 		return "", nil, false
 	}
@@ -185,7 +201,9 @@ func expectedControllerUnit(opts Options, cfg *config.Config) (program string, a
 	if fleetPath == "" {
 		fleetPath = filepath.Join(opts.ConfigDir(), "fleet.yaml")
 	}
-	args = OrchardControllerArgs(listen, fleetNeedsHostDirs(fleetPath))
+	program = filepath.Join(orchardBinDir(opts), orchardBinName)
+	hostDirs, models := fleetHostDirs(fleetPath)
+	args = OrchardControllerArgs(listen, hostDirs, models && orchardTakesHostDirPolicies(ctx, r, program))
 	if u.Scheme == "https" {
 		// A TLS controller is the Orchard default; grove itself never installs one.
 		filtered := args[:0:0]
@@ -196,7 +214,7 @@ func expectedControllerUnit(opts Options, cfg *config.Config) (program string, a
 		}
 		args = filtered
 	}
-	return filepath.Join(orchardBinDir(opts), orchardBinName), args, true
+	return program, args, true
 }
 
 // controllerUnitInstalled reports whether this host has grove's Orchard controller unit.
@@ -247,7 +265,7 @@ func checkOrchardControllerDrift(ctx context.Context, r Runner, opts Options, cf
 	}
 	var results []CheckResult
 
-	if program, want, ok := expectedControllerUnit(opts, cfg); ok {
+	if program, want, ok := expectedControllerUnit(ctx, r, opts, cfg); ok {
 		res := CheckResult{Name: "orchard-controller-unit"}
 		if len(run.Argv) == 0 {
 			res.Detail = "could not read the running controller's arguments"

@@ -125,16 +125,14 @@ VM slot, so the private VM runs beside the shared macOS and Linux ones (Apple's 
 macOS guests only, so keep the shared macOS pool at one VM there). After adding the
 folder to a Mac, run `grove setup` there so its worker restarts and says so.
 
-Orchard shares no host folder until its settings allow it. Allow this one, read-only, once, on the
-control plane with an Orchard admin login (docs/IMAGES.md "Controller flag and policy"):
-
-```console
-$ orchard set cluster-settings --host-dir-policies=/Users/Shared/grove-models:ro
-```
-
-Without it no private VM is created, and `grove serve` logs `host directory
-"grove-models:/Users/Shared/grove-models:ro" is disallowed by policy`. The controller also needs
-`--insecure-allow-host-dirs`, which grove renders for a pool with `privateModels`.
+Orchard shares no host folder unless told to. Grove tells it: with a `privateModels` pool in
+fleet.yaml, the controller it runs gets `--insecure-allow-host-dirs` and
+`--host-dir-policies=/Users/Shared/grove-models:ro`, which allows that one folder, read-only, and
+needs no Orchard admin login. `grove serve` notices the new pool within 30 minutes and reloads the
+controller while no job runs (docs/OPERATIONS.md "Restarting the Orchard controller onto the
+rendered unit"), updating a control plane's own older Orchard first. Until then no private VM is
+created and its log says `host directory "grove-models:/Users/Shared/grove-models:ro" is disallowed
+by policy`.
 
 The control plane that runs `grove sandbox run` must be an Apple-silicon Mac: the guest helper is
 its own grove binary.

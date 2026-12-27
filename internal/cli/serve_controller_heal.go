@@ -37,7 +37,7 @@ func runControllerHeal(ctx context.Context, cfgDir string, oc orchard.Client, id
 		if !idle(ctx) {
 			return
 		}
-		heal, err := install.HealOrchardController(ctx, install.ExecRunner{}, install.Options{}, cfgDir, reachable)
+		heal, err := install.HealOrchardController(ctx, install.ExecRunner{}, install.Options{GroveVersion: Version}, cfgDir, reachable)
 		if heal.Restarted {
 			lastRestart = time.Now()
 		}
