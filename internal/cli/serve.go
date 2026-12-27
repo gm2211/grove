@@ -249,6 +249,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts.BrokerCAs = brokerCAs
 	vmFirewalls := &fleet.VMFirewalls{}
 	serverOpts.VMFirewalls = vmFirewalls
+	hostLoads := &fleet.HostLoads{}
+	serverOpts.HostLoads = hostLoads
 	rejoins := &fleet.RejoinRequests{}
 	serverOpts.Rejoins = rejoins
 	var jobChecks *nomadprobe.Watch
@@ -256,7 +258,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
 		serverOpts.NomadProbe = prober // never a typed nil in the interface
 		jobChecks = &nomadprobe.Watch{Prober: prober, Workers: func(ctx context.Context) ([]orchard.Worker, error) {
-			return workersWithVMs(ctx, cfg.Fleet, gated)
+			return workersWithVMs(ctx, cfg.Fleet, gated, hostLoads)
 		}}
 		serverOpts.JobChecks = jobChecks.Problems
 		runner := install.ExecRunner{}
@@ -389,6 +391,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.registry = registryStore
 		loop.brokerCAs = brokerCAs
 		loop.vmFirewalls = vmFirewalls
+		loop.hostLoads = hostLoads
 		loop.rejoins = rejoins
 		loop.vmDisks = fleet.VMDisksFunc(func(worker, vm string) (int, bool) {
 			rep, _ := srv.WorkerGroveReport(worker)
@@ -556,6 +559,8 @@ type fleetReconcileLoop struct {
 	// (shared with the HTTP server), so VMs that booted trusting an older one are rebuilt.
 	brokerCAs   *fleet.BrokerCAs
 	vmFirewalls *fleet.VMFirewalls
+	// hostLoads says which workers' Macs are overloaded (shared with the HTTP server).
+	hostLoads *fleet.HostLoads
 	// rejoins is the not-joined VMs each worker asked to have rebuilt (shared with the HTTP
 	// server).
 	rejoins *fleet.RejoinRequests
@@ -689,6 +694,7 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 	options.Replacements = &l.replacements
 	options.BrokerCAs = l.brokerCAs
 	options.VMFirewalls = l.vmFirewalls
+	options.HostLoads = l.hostLoads
 	options.Rejoins = l.rejoins
 	if l.vmDisks != nil {
 		options.VMDisks = l.vmDisks
@@ -1021,7 +1027,7 @@ func newSSHProber() *sshprobe.Prober {
 }
 
 // workersWithVMs lists the workers that some pool of the fleet makes VMs on.
-func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client) ([]orchard.Worker, error) {
+func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client, loads *fleet.HostLoads) ([]orchard.Worker, error) {
 	spec, err := fleet.Load(fleetPath)
 	if err != nil {
 		return nil, err
@@ -1035,6 +1041,11 @@ func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client) 
 		labels := w.Labels
 		if labels == nil {
 			labels = map[string]string{} // nil means "unknown" to VMImagesFor
+		}
+		if _, over := loads.Overloaded(w.Name); over {
+			// It has no VMs on purpose, like a paused one: a test job that can't run there must not
+			// make the worker go back from its grove, nor stop a rollout.
+			w.SchedulingPaused = true
 		}
 		if len(spec.VMImagesFor(labels)) > 0 {
 			out = append(out, w)

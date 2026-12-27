@@ -136,6 +136,11 @@ func TestF7_NoTriggerDeletesABusyVM(t *testing.T) {
 		"selector": func(f *replaceFixture) { f.r.Spec.Pools[0].WorkerSelector = map[string]string{"role": "other"} },
 		"removal":  func(f *replaceFixture) { f.r.Spec.Pools = nil },
 		"ttl":      func(f *replaceFixture) { f.ttl(12*time.Hour, 11*time.Hour) },
+		"overload": func(f *replaceFixture) {
+			c := newLoadClock()
+			c.run("mac1", studioLoad, overloadAfter)
+			f.r.Options.HostLoads = c.h
+		},
 	}
 	for name, trigger := range triggers {
 		f := newReplaceFixture(t, "mac1")

@@ -120,7 +120,8 @@ type PoolHealth struct {
 	healthy     map[string]int      // pool -> running VMs that are not boot-looping
 	paused      map[string][]string // pool -> paused workers matching it
 	pausedOnly  map[string]bool     // pool -> every matching worker is paused
-	listedAt    time.Time           // when the observed plan listed Orchard's workers
+	overloaded  map[string]PlannedOverload
+	listedAt    time.Time // when the observed plan listed Orchard's workers
 }
 
 // ObserveEnrol records the outcome of one Enrol pass: nil clears every enrolment problem.
@@ -145,6 +146,10 @@ func (h *PoolHealth) ObserveFleet(vms []orchard.VM, plan Plan) {
 	h.noWorker, h.blocked = map[string]bool{}, map[string]string{}
 	h.bootLooping, h.healthy = map[string]int{}, map[string]int{}
 	h.paused, h.pausedOnly = map[string][]string{}, map[string]bool{}
+	h.overloaded = map[string]PlannedOverload{}
+	for _, o := range plan.Overloaded {
+		h.overloaded[o.Pool] = o
+	}
 	h.listedAt = plan.ListedAt
 	if h.listedAt.IsZero() {
 		h.listedAt = time.Now()
@@ -221,16 +226,23 @@ func (h *PoolHealth) pausedReasonLocked(pool string) string {
 // reason is the Job.PendingReason to show ("" when no snooze concerns the pool); until is the end
 // of the latest snooze among the pool's workers; exclusive is true when no worker other than the
 // snoozed ones could ever run the pool's jobs (the job must not be failed as unplaceable).
+//
+// Workers held back from for being overloaded (HostLoads) are named the same way. Nobody knows when
+// that ends, so with no snooze beside it until is zero.
 func (h *PoolHealth) WaitReason(pool string, now time.Time) (reason string, until time.Time, exclusive bool) {
-	if h == nil || h.Pauses == nil {
+	if h == nil {
 		return "", time.Time{}, false
 	}
 	h.mu.Lock()
+	over := h.overloaded[pool]
 	workers := append([]string(nil), h.paused[pool]...)
-	exclusive = h.pausedOnly[pool]
+	exclusive = h.pausedOnly[pool] || over.Only
 	listedAt := h.listedAt
 	h.mu.Unlock()
 
+	if h.Pauses == nil {
+		workers = nil
+	}
 	ended, _ := h.Pauses.(interface{ EndedAt(worker string) time.Time })
 	var parts []string
 	for _, w := range workers {
@@ -248,6 +260,13 @@ func (h *PoolHealth) WaitReason(pool string, now time.Time) (reason string, unti
 		case e.Snooze != nil, ended != nil && !ended.EndedAt(w).Before(listedAt) && !ended.EndedAt(w).IsZero():
 			parts = append(parts, fmt.Sprintf("%s snooze ended, resuming", w))
 		}
+	}
+	if len(over.Workers) > 0 {
+		held := "overloaded: " + strings.Join(over.Workers, "; ")
+		if over.Only {
+			return fmt.Sprintf("queued: every worker for pool %s is held back (%s)", pool, strings.Join(append(parts, held), ", ")), until, true
+		}
+		parts = append(parts, held)
 	}
 	if len(parts) == 0 {
 		return "", time.Time{}, false

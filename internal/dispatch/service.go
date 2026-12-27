@@ -56,6 +56,11 @@ const defaultPendingTimeout = 30 * time.Minute
 // pool's node to register after a restart; far shorter than defaultPendingTimeout.
 const defaultUnplaceableGrace = 3 * time.Minute
 
+// overloadWait is how long after its submission a job may keep waiting because workers of its pool are
+// overloaded (a PoolWaiter reason with no end). Its pending timeout runs from there, or from the end
+// of the overload when that comes first, so a job still always ends (L3).
+const overloadWait = 2 * time.Hour
+
 // PoolHealth says why a pool has no node that can take a job. *fleet.PoolHealth implements it.
 type PoolHealth interface {
 	// UnplaceableReason returns "" when nothing known stops the pool from getting a node.
@@ -69,6 +74,7 @@ type PoolHealth interface {
 // reason is the PendingReason to show ("" when no snooze concerns the pool); until is the end of
 // the latest snooze among the pool's workers; exclusive is true when no other worker could ever
 // run the pool's jobs, so the job must be queued rather than failed as unplaceable. A
+// until is zero when nobody knows the end: the workers are overloaded, see overloadWait. A
 // non-exclusive wait only pushes the pending timeout past until: a busy pool may stay busy that
 // long, and the task must not be lost to a snooze.
 type PoolWaiter interface {
@@ -997,6 +1003,9 @@ func (s *service) reconcileLocked(ctx context.Context, rec *record) (*Job, error
 			u := wait.until
 			rec.PendingSince = &u
 		}
+		if now := time.Now().UTC(); wait.reason != "" && wait.until.IsZero() && now.Sub(rec.SubmittedAt) < overloadWait {
+			rec.PendingSince = &now
+		}
 	}
 	pendingFrom := rec.SubmittedAt
 	if rec.PendingSince != nil && rec.PendingSince.After(pendingFrom) {
@@ -1011,7 +1020,11 @@ func (s *service) reconcileLocked(ctx context.Context, rec *record) (*Job, error
 		if err := s.nomad.StopJob(ctx, rec.NomadJobID, true); err != nil && !errors.Is(err, nomad.ErrNotFound) {
 			return nil, fmt.Errorf("dispatch: stop unplaced job %s: %w", rec.ID, err)
 		}
-		return s.markLost(rec, pendingTimeoutReason(s.opts.PendingTimeout))
+		reason := pendingTimeoutReason(s.opts.PendingTimeout)
+		if wait.reason != "" {
+			reason += "; " + wait.reason
+		}
+		return s.markLost(rec, reason)
 	}
 
 	updated := rec.Job
@@ -1083,8 +1096,11 @@ func (s *service) reconcileLocked(ctx context.Context, rec *record) (*Job, error
 				s.maybeFallBack(ctx, rec, &updated, evals)
 				if wait.reason != "" {
 					updated.PendingReason = wait.reason
-					u := wait.until
-					updated.QueuedUntil = &u
+					updated.QueuedUntil = nil
+					if !wait.until.IsZero() {
+						u := wait.until
+						updated.QueuedUntil = &u
+					}
 				} else {
 					updated.QueuedUntil = nil
 				}

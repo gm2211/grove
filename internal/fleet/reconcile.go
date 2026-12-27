@@ -84,6 +84,9 @@ type Options struct {
 	// VMFirewalls, when set, keeps shared VMs off a worker Mac that says its VM firewall is not
 	// loaded (see VMFirewalls). Nil blocks nothing.
 	VMFirewalls *VMFirewalls
+	// HostLoads, when set, keeps shared pools off a worker whose Mac is overloaded (see HostLoads).
+	// Nil holds nothing back.
+	HostLoads *HostLoads
 	// Rejoins, when set, rebuilds, once and only while idle, a VM its worker asked to have rebuilt
 	// because it never joined Nomad (see RejoinRequests). Nil never does.
 	Rejoins *RejoinRequests
@@ -190,6 +193,8 @@ type Plan struct {
 	// ImageMissing lists the workers each pool stays off because they could not get its image
 	// (see ImageHolds); it runs on its other workers meanwhile and tries them again later.
 	ImageMissing []ImageMissing
+	// Overloaded lists, per shared pool, the workers it stays off while their Macs are overloaded.
+	Overloaded []PlannedOverload
 	// ListedAt is when Plan started listing Orchard's workers: the pause bits above are no newer.
 	// PoolHealth compares it with when a snooze ended (snooze.Store.EndedAt).
 	ListedAt time.Time
@@ -245,6 +250,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 	unsafeHosts := make(map[string]string) // "pool/worker" → guestPasswordBlock
 	noImage := make(map[string]bool)       // "pool/worker" that can't get the pool's image for now
 	noFirewall := make(map[string]string)  // "pool/worker" → vmFirewallBlock
+	overloaded := make(map[string]string)  // "pool/worker" → overloadBlock
 	scaled := r.scale(workers, vms)
 	replace := &replacing{r: r}
 	listed := make(map[string]bool, len(workers))
@@ -280,7 +286,8 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 
 		on, missing := r.placement(pool, pool.Image, workers)
 		plan.ImageMissing = append(plan.ImageMissing, missing...)
-		matched := false
+		matched, open := false, false
+		var overMatch []string
 		var pausedMatch []string
 		for _, worker := range workers {
 			if worker.SchedulingPaused && labelsContain(worker.Labels, pool.Selector()) {
@@ -308,6 +315,13 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				r.keepUnlessIdle(pool, worker.Name, vms, desired)
 				continue
 			}
+			if why := r.overloadBlock(pool, worker.Name); why != "" {
+				// As on a snoozed Mac: the sweep deletes the idle VMs and drains the busy ones.
+				matched = true
+				overloaded[pool.Name+"/"+worker.Name] = why
+				overMatch = append(overMatch, worker.Name+": "+why)
+				continue
+			}
 			if !on[worker.Name] {
 				// This worker can't get the pool's image for now (ImageHolds), so the pool runs on
 				// the others; with none left the pool is unmatched and its jobs fall back. A VM of
@@ -316,7 +330,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				r.keepBusy(pool, worker.Name, vms, desired)
 				continue
 			}
-			matched = true
+			matched, open = true, true
 
 			indexes := scaled.poolIndexes(pool.Name, worker.Name)
 			if !pool.Elastic() {
@@ -398,6 +412,10 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				})
 			}
 		}
+		if len(overMatch) > 0 {
+			sort.Strings(overMatch)
+			plan.Overloaded = append(plan.Overloaded, PlannedOverload{Pool: pool.Name, Workers: overMatch, Only: !open})
+		}
 		if len(pausedMatch) > 0 && !pool.Isolated() {
 			sort.Strings(pausedMatch)
 			plan.Paused = append(plan.Paused, PlannedPause{Pool: pool.Name, Workers: pausedMatch})
@@ -435,6 +453,8 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 			reason = "unsafe: " + problem
 		} else if problem, ok := noFirewall[pool+"/"+worker]; ok {
 			reason = "unsafe: " + problem
+		} else if why, ok := overloaded[pool+"/"+worker]; ok {
+			reason = "this Mac is overloaded (" + why + ")"
 		} else if why, ok := scaled.deleteReasons[vm.Name]; ok {
 			reason = why
 		} else if noImage[pool+"/"+worker] {
@@ -818,7 +838,8 @@ func findVM(vms []orchard.VM, name string) (orchard.VM, bool) {
 }
 
 // placement is the set of workers pool's VMs belong on now: every online, unpaused worker that
-// its WorkerSelector allows, that can run it (guestPasswordBlock) and that has not failed to get
+// its WorkerSelector allows, that can run it (guestPasswordBlock), whose Mac is not overloaded
+// (HostLoads) and that has not failed to get
 // image, the pool's effective image, too recently to try again (ImageHolds.missingOn). Nothing
 // here names a Mac: which Macs run a pool follows from which ones are up and what they can run.
 // missing lists the workers left out for the image, for the plan.
@@ -826,7 +847,8 @@ func (r *Reconciler) placement(pool Pool, image string, workers []orchard.Worker
 	on = map[string]bool{}
 	gone := r.Options.Images.missingOn(pool, image, r.Options.now())
 	for _, w := range workers {
-		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.Selector()) || guestPasswordBlock(pool, w) != "" {
+		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.Selector()) || guestPasswordBlock(pool, w) != "" ||
+			r.overloadBlock(pool, w.Name) != "" {
 			continue
 		}
 		if m, ok := gone[w.Name]; ok {
