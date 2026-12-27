@@ -152,7 +152,7 @@ grove setup
   installing them into `/Library/LaunchDaemons` takes root, so it is the `worker-daemons` root step
   (below). Run the install as an ordinary user: it refuses root, because
   a daemon without a `UserName` would run as root. The worker runs with `--guest-agent-transport`:
-  it reaches each VM's SSH through `tart exec` and the Tart Guest Agent on the VM's control socket,
+  it reaches each VM's SSH through the Tart Guest Agent on the VM's control socket,
   never over the network, so it needs no macOS **Local Network** permission. Leave that permission
   off for **Grove Orchard Worker**. Every VM image must run the Tart Guest Agent (both of grove's
   images do).
