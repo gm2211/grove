@@ -10,7 +10,7 @@
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
     "screenshots": "node scripts/screenshots.mjs",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0 && node scripts/lint-rules.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
