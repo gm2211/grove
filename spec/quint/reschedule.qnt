@@ -15,6 +15,7 @@ module reschedule {
   const poisoned: bool       // a job with the same kind, pool, repo, ref and script was quarantined
   const nomadReplaces: bool  // no `disconnect { replace = false }` in the job
   const fixed: bool
+  const budget: bool         // dispatch.MaxAttempts ends a job lost on every run; false only in L11's control
 
   pure val MaxAttempts = 3         // dispatch.MaxAttempts
   pure val QuarantineMachines = 2  // dispatch.QuarantineMachines
@@ -41,7 +42,7 @@ module reschedule {
     if (lostMachines(ls).size() >= QuarantineMachines) "quarantine"
     else if (poisoned and ls[ls.length() - 1].started) "quarantine"
     else if (not(retryLost)) "lost"
-    else if (ls.length() >= MaxAttempts) "lost"
+    else if (budget and ls.length() >= MaxAttempts) "lost"
     else "rerun"
 
   action init = all {
@@ -143,12 +144,14 @@ module reschedule {
   temporal terminates = fairness implies eventually(terminal)
 }
 
-module rescheduleRetry { import reschedule(retryLost = true, poisoned = false, nomadReplaces = false, fixed = true).* }
-module rescheduleNoRetry { import reschedule(retryLost = false, poisoned = false, nomadReplaces = false, fixed = true).* }
-module reschedulePoisoned { import reschedule(retryLost = true, poisoned = true, nomadReplaces = false, fixed = true).* }
+module rescheduleRetry { import reschedule(retryLost = true, poisoned = false, nomadReplaces = false, fixed = true, budget = true).* }
+module rescheduleNoRetry { import reschedule(retryLost = false, poisoned = false, nomadReplaces = false, fixed = true, budget = true).* }
+module reschedulePoisoned { import reschedule(retryLost = true, poisoned = true, nomadReplaces = false, fixed = true, budget = true).* }
 // grove's handling alone, with Nomad still replacing lost allocations (no disconnect block): one
 // run too many slips in between Nomad's replacement and grove's next reconcile.
-module rescheduleNomadReplaces { import reschedule(retryLost = true, poisoned = false, nomadReplaces = true, fixed = true).* }
+module rescheduleNomadReplaces { import reschedule(retryLost = true, poisoned = false, nomadReplaces = true, fixed = true, budget = true).* }
 // grove before this change, with Nomad replacing lost allocations as it does by default.
-module rescheduleBefore { import reschedule(retryLost = true, poisoned = false, nomadReplaces = true, fixed = false).* }
-module rescheduleBeforeNoRetry { import reschedule(retryLost = false, poisoned = false, nomadReplaces = true, fixed = false).* }
+module rescheduleBefore { import reschedule(retryLost = true, poisoned = false, nomadReplaces = true, fixed = false, budget = true).* }
+module rescheduleBeforeNoRetry { import reschedule(retryLost = false, poisoned = false, nomadReplaces = true, fixed = false, budget = true).* }
+// L11's control: with no attempt budget, a job whose machine is lost on every run never ends.
+module rescheduleNoBudget { import reschedule(retryLost = true, poisoned = false, nomadReplaces = false, fixed = true, budget = false).* }

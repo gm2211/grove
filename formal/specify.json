@@ -13,10 +13,12 @@
   "linters": {
     "required": true
   },
-  "policy": "incremental",
+  "policy": "strict",
   "testReports": [
-    "reports/junit.xml",
-    "reports/ui-junit.xml"
+    "reports/junit.xml"
   ],
-  "reviewRecords": "openspec/reviews"
+  "reviewRecords": "openspec/reviews",
+  "ratchet": {
+    "floor": "strict"
+  }
 }

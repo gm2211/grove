@@ -56,6 +56,7 @@ check L4  dispatch.qnt dispatchBuggy            temporal  runsAfterSnooze       
 check L4  dispatch.qnt dispatchOperator         temporal  operatorPauseFailsFast       holds
 check S2  attempts.qnt attemptsRetry            invariant accounting                   holds
 check S2  attempts.qnt attemptsNoRetry          invariant accounting                   holds
+check S2  attempts.qnt attemptsNoBudget         invariant accounting                   fails
 check L5  attempts.qnt attemptsRetry            temporal  terminates                   holds
 check L5  attempts.qnt attemptsNoRetry          temporal  terminates                   holds
 check L5  attempts.qnt attemptsNoBudget         temporal  terminates                   fails
@@ -69,6 +70,7 @@ check S23 reschedule.qnt rescheduleBeforeNoRetry invariant endedMeansStopped    
 check L11 reschedule.qnt rescheduleRetry        temporal  terminates                   holds
 check L11 reschedule.qnt rescheduleNoRetry      temporal  terminates                   holds
 check L11 reschedule.qnt reschedulePoisoned     temporal  terminates                   holds
+check L11 reschedule.qnt rescheduleNoBudget     temporal  terminates                   fails
 check S24 lifecycle.qnt lifecycleFixed          invariant safe                         holds
 check S24 lifecycle.qnt lifecycleFixedNoRetry   invariant safe                         holds
 check S24 lifecycle.qnt lifecycleBefore         invariant oneLiveCopy                  fails

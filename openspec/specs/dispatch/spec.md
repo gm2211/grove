@@ -74,6 +74,7 @@ SHALL get at most three counted attempts.
 
 - Formal: quint spec/quint/attempts.qnt accounting main=attemptsRetry
 - Formal: quint spec/quint/attempts.qnt accounting main=attemptsNoRetry
+- Formal: quint spec/quint/attempts.qnt accounting main=attemptsNoBudget expect=fails
 - Verify: test TestRun_QuarantinesAJobLostOnTwoMachines
 - Verify: test TestRun_LostTwiceOnOneMachineIsNotQuarantined
 - Verify: test TestAttemptLog_EvictedDoesNotCount
@@ -138,7 +139,10 @@ Every shared-pool job SHALL end, however often its VMs and Macs go away.
 - Formal: quint spec/quint/reschedule.qnt terminates temporal main=rescheduleRetry
 - Formal: quint spec/quint/reschedule.qnt terminates temporal main=rescheduleNoRetry
 - Formal: quint spec/quint/reschedule.qnt terminates temporal main=reschedulePoisoned
+- Formal: quint spec/quint/reschedule.qnt terminates temporal main=rescheduleNoBudget expect=fails
+- Verify: test TestReschedule_BudgetEndsItLostAfterMaxAttempts
 - Implementation: internal/dispatch/reschedule.go
+- Test-source: internal/dispatch/reschedule_test.go
 
 #### Scenario: Machines keep leaving
 

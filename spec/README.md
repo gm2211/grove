@@ -32,7 +32,7 @@ malicious or compromised job (**J**), a compromised worker Mac (**W**), a leaked
 | L8 | A running VM's Nomad certificate is renewed before it expires. | Quint `enrol.qnt` | Holds through any outage under 11 h; the 11 h instance shows the bound is tight. |
 | L9 | A genuine new VM, or a restarted one, eventually joins Nomad, even when a node of its name lingers, eligible but disconnected, or draining. | Quint `enrol.qnt` | **Failed before this change**: such a node counted as the VM being registered, so a restarted VM got no introduction token and was refused by strict introduction until someone deleted it (`joinBefore`). Holds now, given the VM's Nomad client keeps retrying (strong fairness). |
 | L10 | A failed or boot-looping VM, or a not-joined VM its worker asked to rebuild, is rebuilt (once, only while idle). | Quint `fleet.qnt` | Holds. With Plan's rebuild switched off (`fleetNoRebuild`) it fails, so the property is not vacuous. |
-| L11 | Every shared-pool job ends, however often its VMs and Macs go away. | Quint `reschedule.qnt` | Holds. |
+| L11 | Every shared-pool job ends, however often its VMs and Macs go away. | Quint `reschedule.qnt` + Go `TestReschedule_BudgetEndsItLostAfterMaxAttempts` | Holds; fails in `rescheduleNoBudget` (no attempt budget: a job lost on every run never ends). |
 | L12 | Every submit settles: an accepted job ends, a refused one leaves nothing in Nomad that could run, and once it has ended no copy of it is left queued or running. Holds with everything that touches the job at once: the reconcile sweep, API reads, a Cancel, losses and returns of its machine, a full fleet, and a Nomad that fails a Dispatch it committed. | Quint `lifecycle.qnt` | **Failed before this change**: a Cancel that read the record before a lost job's rerun stopped the old copy and recorded the job canceled, while the rerun stayed queued in Nomad for good, to run unwatched whenever a node freed up (`lifecycleBefore`). Holds now, given A7, that Nomad answers a reconcile that keeps retrying, and that a machine can't come back and go away forever (strong fairness). |
 
 ## Security
@@ -40,7 +40,7 @@ malicious or compromised job (**J**), a compromised worker Mac (**W**), a leaked
 | ID | Property | Attacker | Tool | Result |
 |---|---|---|---|---|
 | S1 | A snoozed Mac does no work: snoozed implies paused in Orchard. | C (a resume racing a snooze) | Quint `snooze.qnt` + Go `TestS1_…` | **Failed before this change**: TLC found it in 8 steps. Holds now. |
-| S2 | Attempt accounting: evictions are free, quarantine needs losses on 2 machines, and a job gets at most 3 counted attempts. | J (a job that crashes Macs) | Quint `attempts.qnt` | Holds. |
+| S2 | Attempt accounting: evictions are free, quarantine needs losses on 2 machines, and a job gets at most 3 counted attempts. | J (a job that crashes Macs) | Quint `attempts.qnt` | Holds; fails in `attemptsNoBudget` (a fresh attempt record on every rerun). |
 | S3 | No Nomad identity for a pool reaches a worker outside that pool. | W | Quint `enrol.qnt` + Go `TestEnrol_OnlyVMsTheReconcilerWouldHaveMade` | **Failed before**: a worker could create a VM of another pool on itself, with grove's exact spec, and Enrol pushed it that pool's identity, and with it that pool's jobs and secrets. Holds now, assuming A3. |
 | S4 | After every roll call, each eligible Nomad node is a VM in Orchard, alone, in its own pool. | T, W, C (a leaked node identity) | Quint `enrol.qnt` | Holds. |
 | S5 | A `broker` credential reaches only `GET /broker/entries` (the same route also carries, on request with `?vmImagePull=1`, the registry login for that worker's own VM images; no separate route exists for it; likewise the worker's own VMs' Nomad readiness, its request to rebuild its not-joined VMs, and its request for the control plane's `tailscale ssh` test (`ssh=<id>`: fixed command, address from the credential's binding), ride the same poll as a header and the answer). | C | Lean `Auth.lean` | Proved, for every path. |
@@ -170,9 +170,9 @@ Specify's reusable workflow and posts its table on the pull request.
 
 The policy is `incremental` (`../formal/specify.json`). `../formal/specify.baseline.json` records
 what was not covered when the requirements moved here, so it stays visible and can only shrink:
-properties with no model that makes them fail (L11, S2 and half of L4; L3, L5, L7, L10 and S4
-have gained one since), a liveness property with no Go test (L11; L3 and L5 have gained theirs),
-and the production files no requirement names yet. S10's CodeQL queries and the mutants stay with the rows above; the gate
+properties with no model that makes them fail (L3, L4, L5, L7, L10, L11, S2 and S4 have all
+gained one since), a liveness property with no Go test (L3, L5 and L11 have gained theirs), and the
+production files no requirement names yet. S10's CodeQL queries and the mutants stay with the rows above; the gate
 does not run them.
 
 To check one model by hand:

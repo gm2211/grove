@@ -105,21 +105,19 @@ jobs:
 
       - run: spec/check.sh
 
-      # The UI's unit tests (Vitest), named by ui/U2-U5: they write reports/ui-junit.xml.
+      # The UI's unit tests (Vitest), named by ui/U2-U5. Their report joins the Go one in
+      # reports/junit.xml, the one report the gate reads.
       - name: UI unit tests
-        working-directory: ui
         run: |
-          npm ci
-          npm test
+          (cd ui && npm ci && npm test)
+          python3 -B spec/merge-junit.py reports/junit.xml reports/ui-junit.xml
 
       # The Go and UI test results the requirements' `Verify: test` lines name, for the gate.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: test-reports
-          path: |
-            reports/junit.xml
-            reports/ui-junit.xml
+          path: reports/junit.xml
 
   # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
   # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock
