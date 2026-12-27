@@ -29,7 +29,7 @@ const (
 // ":6120" on every interface with auto-generated TLS, and every worker and grove client (which use
 // plain http://<listen>) fails to connect. Grove's config.yaml always says http://, hence
 // --insecure-no-tls: the controller sits on the tailnet. The host-dirs flag is wanted only when
-// a pool shares a host path (hostXcode); Orchard refuses path-based host directories without it.
+// a pool shares a host path (hostXcode, privateModels); Orchard refuses path-based host directories without it.
 func OrchardControllerArgs(listen string, hostDirs bool) []string {
 	args := []string{"controller", "run", "--listen", listen, "--insecure-no-tls"}
 	if hostDirs {
@@ -46,7 +46,7 @@ func fleetNeedsHostDirs(path string) bool {
 		return false
 	}
 	for _, p := range spec.Pools {
-		if p.HostXcode != nil {
+		if p.HostXcode != nil || p.PrivateModels != nil {
 			return true
 		}
 	}

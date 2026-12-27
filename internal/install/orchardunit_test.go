@@ -20,6 +20,17 @@ const hostXcodeFleet = `pools:
     hostXcode: {}
 `
 
+const privateModelsFleet = `pools:
+  - name: private
+    os: macos
+    image: ghcr.io/example/macos:latest
+    perWorker: 1
+    network: offline
+    privateModels:
+      models: [some-model]
+      server: mlx/bin/mlx_lm.server
+`
+
 func TestOrchardControllerArgs(t *testing.T) {
 	got := strings.Join(OrchardControllerArgs("100.64.0.1:6120", false), " ")
 	if want := "controller run --listen 100.64.0.1:6120 --insecure-no-tls"; got != want {
@@ -91,6 +102,14 @@ func TestControlPlanePlan_ControllerPlistHostDirsFollowsFleet(t *testing.T) {
 	plist, _ := planControllerUnit(t, "darwin", hostXcodeFleet)
 	if !strings.Contains(plist, "<string>--insecure-allow-host-dirs</string>") {
 		t.Errorf("a hostXcode pool needs --insecure-allow-host-dirs:\n%s", plist)
+	}
+}
+
+// The private pool's VMs mount the model folder, which Orchard refuses without the flag.
+func TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels(t *testing.T) {
+	plist, _ := planControllerUnit(t, "darwin", privateModelsFleet)
+	if !strings.Contains(plist, "<string>--insecure-allow-host-dirs</string>") {
+		t.Errorf("a privateModels pool needs --insecure-allow-host-dirs:\n%s", plist)
 	}
 }
 
