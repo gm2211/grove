@@ -26,6 +26,15 @@ jobs:
 
       - run: go vet ./...
 
+      # .golangci.yml's rules (F7: VMs are deleted only through fleet.RemoveVM). golangci-lint is
+      # built from tools/golangci-lint, whose go.sum pins it and every module it uses, like grove's
+      # own dependencies. The rule's own test (internal/lintrules) runs it on a fixture that must fail.
+      - name: Lint
+        run: |
+          CGO_ENABLED=0 go -C tools/golangci-lint build -o "$RUNNER_TEMP/bin/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+          echo "GROVE_GOLANGCI_LINT=$RUNNER_TEMP/bin/golangci-lint" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/bin/golangci-lint" run ./...
+
       # The Nomad mTLS integration test (internal/install) runs grove's rendered configs against
       # the real Nomad release the control plane installs; it skips without GROVE_NOMAD_BIN.
       - name: Install Nomad for integration tests
@@ -77,8 +86,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends zsh
 
-      - name: Install Quint, TLC, Lean and CodeQL
+      - name: Install Quint, TLC, Lean, CodeQL and golangci-lint
         run: |
+          CGO_ENABLED=0 go -C tools/golangci-lint build -o "$RUNNER_TEMP/bin/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+          echo "GROVE_GOLANGCI_LINT=$RUNNER_TEMP/bin/golangci-lint" >> "$GITHUB_ENV"
           npm install --global @informalsystems/quint@0.33.1
           curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -

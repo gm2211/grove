@@ -149,7 +149,7 @@ func TestRollCall_OffWithoutStrictIntroduction(t *testing.T) {
 func TestApply_DrainsADeletedVMsNodeFirst(t *testing.T) {
 	f := newRollCallFixture("linux-mac1-0")
 	f.node("n1", "linux-mac1-0", "linux")
-	plan := Plan{Deletes: []PlannedDelete{{Name: "linux-mac1-0", Pool: "linux", Worker: "mac1", Reason: "spec changed"}}}
+	plan := Plan{Deletes: []PlannedDelete{{Name: "linux-mac1-0", Pool: "linux", Worker: "mac1", Reason: "spec changed"}}, Busy: BusyView{Known: true}}
 	if err := f.r.Apply(context.Background(), plan); err != nil {
 		t.Fatal(err)
 	}

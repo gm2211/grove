@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/gm2211/grove/internal/snooze"
 )
@@ -114,7 +115,9 @@ func (m *Monitor) Tick(ctx context.Context) {
 			continue
 		}
 		m.Log.Warn("health: rebuilding a VM that keeps losing jobs", "vm", losses.vmName, "jobs", sortedKeys(losses.jobs))
-		if err := m.Orchard.DeleteVM(ctx, losses.vmName); err != nil {
+		if err := fleet.RemoveVM(ctx, fleet.Remover{Orchard: m.Orchard, Log: m.Log}, fleet.VMRemoval{
+			Name: losses.vmName, Reason: "keeps losing jobs", Exception: fleet.ExceptSafety,
+		}); err != nil {
 			m.Log.Warn("health: could not delete the VM; it will be retried next time", "vm", losses.vmName, "err", err)
 			delete(m.rebuilt, vm)
 		}

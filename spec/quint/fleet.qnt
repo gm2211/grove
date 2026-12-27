@@ -152,3 +152,105 @@ module fleetTTLOnly { import fleet(ttl = 16, retry = 6, lead = 4, drainFails = 3
 module fleetNoRecreate { import fleet(ttl = 12, retry = 6, lead = 4, drainFails = 3, badBoots = 0, rebuild = true, recreate = false, replaceLead = 0, jobLen = 1).* }
 // Plan never rebuilds an unhealthy VM: one bad boot leaves the slot unhealthy for good (expected to FAIL).
 module fleetNoRebuild { import fleet(ttl = 12, retry = 6, lead = 4, drainFails = 3, badBoots = 1, rebuild = false, recreate = true, replaceLead = 0, jobLen = 1).* }
+
+// F7, one invariant over the resource: no VM is deleted while an allocation on it is pending or
+// running, whatever asks for the delete, except for the named cutoffs. One shared VM, its Nomad
+// allocation, and every trigger that can ask for it to go: a changed spec (#325), a paused or
+// snoozed Mac, a smaller perWorker, a changed selector, a removed pool, the TTL (#329) and the
+// autoscaler. Each goes through fleet.DeleteVM (internal/fleet/vmdelete.go), which deletes only a
+// VM the busy view shows idle, or with a named exception: a safety delete, a removed or cut-off Mac
+// (emergency cutoff), or a drain whose deadline has passed. A busy VM is drained instead, so
+// nothing new lands on it, and waits.
+//
+// The allocation: "none", "pending" (placed, still being set up: #331), "running", or "stopping"
+// (Nomad was told to stop or evict a pending one, which never starts). The busy view counts running
+// and, when pendingBusy, pending. `unguarded` names one trigger whose busy check is removed (a
+// negative control: each one must make the invariant fail).
+module vmDelete {
+  const unguarded: str
+  const pendingBusy: bool
+  const deadline: int
+
+  var vm: str          // "up" | "gone"
+  var alloc: str       // "none" | "pending" | "running" | "stopping"
+  var drained: bool    // its node takes no new jobs
+  var drainAge: int    // ticks since the drain started
+  var unsafe: bool     // grove found the VM unsafe (a safety delete is allowed)
+  var cutoff: bool     // its Mac was removed or cut off (emergency cutoff)
+  var cut: bool        // a VM went while a job was pending or running on it, with no exception
+  var lastTrigger: str
+
+  pure val triggers = Set("spec", "pause", "shrink", "selector", "removal", "ttl", "autoscale")
+
+  val live = alloc == "pending" or alloc == "running"
+  val busyView = alloc == "running" or (pendingBusy and alloc == "pending")
+  val deadlinePassed = drained and drainAge >= deadline
+  val excepted = unsafe or cutoff or deadlinePassed
+
+  action init = all {
+    vm' = "up", alloc' = "none", drained' = false, drainAge' = 0,
+    unsafe' = false, cutoff' = false, cut' = false, lastTrigger' = "",
+  }
+
+  action del(t: str): bool = all {
+    vm' = "gone", alloc' = "none", drained' = false, drainAge' = 0,
+    cut' = (cut or (live and not(excepted))), lastTrigger' = t,
+    unsafe' = unsafe, cutoff' = cutoff,
+  }
+
+  // A trigger asks for the VM to go: deleted when idle, excepted or unguarded; else drained once.
+  action trigger(t: str): bool = all {
+    vm == "up",
+    any {
+      all { t == unguarded or not(busyView) or excepted, del(t) },
+      all { t != unguarded, busyView, not(excepted), not(drained),
+            drained' = true, drainAge' = 0,
+            vm' = vm, alloc' = alloc, unsafe' = unsafe, cutoff' = cutoff, cut' = cut, lastTrigger' = t },
+    },
+  }
+
+  // The named cutoffs that delete at once, busy or not.
+  action safetyDelete = all { vm == "up", unsafe, del("safety") }
+  action cutoffDelete = all { vm == "up", cutoff, del("cutoff") }
+
+  // Nomad places a job on an eligible node; it starts, is told to stop before it starts, or ends.
+  action place = all { vm == "up", not(drained), alloc == "none", alloc' = "pending",
+    vm' = vm, drained' = drained, drainAge' = drainAge, unsafe' = unsafe, cutoff' = cutoff, cut' = cut, lastTrigger' = lastTrigger }
+  action start = all { alloc == "pending", alloc' = "running",
+    vm' = vm, drained' = drained, drainAge' = drainAge, unsafe' = unsafe, cutoff' = cutoff, cut' = cut, lastTrigger' = lastTrigger }
+  action stopPending = all { alloc == "pending", alloc' = "stopping",
+    vm' = vm, drained' = drained, drainAge' = drainAge, unsafe' = unsafe, cutoff' = cutoff, cut' = cut, lastTrigger' = lastTrigger }
+  action finish = all { alloc == "running" or alloc == "stopping", alloc' = "none",
+    vm' = vm, drained' = drained, drainAge' = drainAge, unsafe' = unsafe, cutoff' = cutoff, cut' = cut, lastTrigger' = lastTrigger }
+
+  // The world: grove finds the VM unsafe, the Mac is cut off, time passes, the slot is refilled.
+  action becomeUnsafe = all { not(unsafe), unsafe' = true,
+    vm' = vm, alloc' = alloc, drained' = drained, drainAge' = drainAge, cutoff' = cutoff, cut' = cut, lastTrigger' = lastTrigger }
+  action cutOff = all { not(cutoff), cutoff' = true,
+    vm' = vm, alloc' = alloc, drained' = drained, drainAge' = drainAge, unsafe' = unsafe, cut' = cut, lastTrigger' = lastTrigger }
+  action tick = all { drained, drainAge < deadline, drainAge' = drainAge + 1,
+    vm' = vm, alloc' = alloc, drained' = drained, unsafe' = unsafe, cutoff' = cutoff, cut' = cut, lastTrigger' = lastTrigger }
+  action recreate = all { vm == "gone", vm' = "up", alloc' = "none", drained' = false, drainAge' = 0,
+    unsafe' = false, cutoff' = false, cut' = cut, lastTrigger' = lastTrigger }
+
+  action step = any {
+    nondet t = oneOf(triggers)
+    trigger(t),
+    safetyDelete, cutoffDelete, place, start, stopPending, finish, becomeUnsafe, cutOff, tick, recreate,
+  }
+
+  // F7: no VM goes while a job is pending or running on it, except for a named cutoff.
+  val noDeleteUnderJob = not(cut)
+}
+
+module vmDeleteFixed { import vmDelete(unguarded = "", pendingBusy = true, deadline = 3).* }
+// #331: a pending allocation is taken for idle (expected to FAIL).
+module vmDeletePendingIdle { import vmDelete(unguarded = "", pendingBusy = false, deadline = 3).* }
+// One trigger deletes without the busy check (each expected to FAIL): #325 was "spec", #329 the rest.
+module vmDeleteNoGuardSpec { import vmDelete(unguarded = "spec", pendingBusy = true, deadline = 3).* }
+module vmDeleteNoGuardPause { import vmDelete(unguarded = "pause", pendingBusy = true, deadline = 3).* }
+module vmDeleteNoGuardShrink { import vmDelete(unguarded = "shrink", pendingBusy = true, deadline = 3).* }
+module vmDeleteNoGuardSelector { import vmDelete(unguarded = "selector", pendingBusy = true, deadline = 3).* }
+module vmDeleteNoGuardRemoval { import vmDelete(unguarded = "removal", pendingBusy = true, deadline = 3).* }
+module vmDeleteNoGuardTTL { import vmDelete(unguarded = "ttl", pendingBusy = true, deadline = 3).* }
+module vmDeleteNoGuardAutoscale { import vmDelete(unguarded = "autoscale", pendingBusy = true, deadline = 3).* }

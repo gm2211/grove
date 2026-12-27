@@ -14,6 +14,7 @@ const label: Record<FleetProblem["kind"], string> = {
   "job-check-failed": "runs no job",
   "went-back": "update undone",
   overloaded: "Mac overloaded",
+  "deleted-under-job": "deleted under a job",
 };
 
 /** What the section's heading calls the problems: VMs, workers, or both. */

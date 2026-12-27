@@ -11,6 +11,17 @@ All notable changes to grove are documented here.
   is done. Jobs run on the pool's other Macs or queue, saying why. The Mac takes jobs again by itself
   after ten calm minutes, longer if it keeps being overloaded. The Map and `GET /fleet` show it.
 
+- **One rule for deleting a VM, and checks that catch a path that breaks it.** No VM is deleted while
+  a job is pending or running on it, whatever asks (a changed spec, a paused Mac, a smaller or
+  removed pool, a changed selector, the TTL, the autoscaler, a recycle), except for named exceptions:
+  safety, a removed or cut-off Mac, a passed drain deadline, a VM Orchard doesn't run, a sealed VM
+  after its job, `grove vm delete`, and a one-off `grove fleet apply` that says it couldn't tell. Every
+  delete goes through `fleet.RemoveVM`, and lint (golangci-lint, `.golangci.yml`) refuses any other.
+  The rule is modelled (F7, `fleet.qnt`), the busy detection is tested against real-shaped Nomad and
+  Orchard JSON, and a VM deleted while Nomad still reports a job on it is logged as an error and
+  shown as a `deleted-under-job` problem. A busy VM `grove fleet apply` could not drain now waits for
+  its job instead of being deleted under it.
+
 - **macOS VMs do update Specify at boot.** The update didn't trust the certificate the worker's broker
   answers for github.com with, so every download failed and a VM kept the version in its image.
 
