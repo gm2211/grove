@@ -148,3 +148,49 @@ regard to which guest user owns them.
 
 - **WHEN** the stopped image is scanned from the build Mac
 - **THEN** the scan reads that file and fails
+
+### Requirement: R7 Autorelease cuts a release only for shipped changes at main's tip
+
+.github/scripts/next-release-tag.sh SHALL name the next patch tag only for the commit that is
+origin/main's tip, and only when a path a release is built from changed since the latest vX.Y.Z tag
+(or that tag's release lacks build provenance). A commit behind main's tip and a change to docs and
+other unshipped paths alone SHALL name no tag.
+
+- Formal: none (a shell script over git history and one GitHub API read, with no state to model; the tests run it against a throwaway origin)
+- Verify: test TestAutorelease_ShippedChangeAtMainsTipRaisesThePatch
+- Verify: test TestAutorelease_DocsOnlyChangeCutsNoRelease
+- Verify: test TestAutorelease_CommitBehindMainsTipCutsNoRelease
+- Implementation: .github/scripts/next-release-tag.sh
+- Test-source: scripts/autorelease_test.go
+
+#### Scenario: Only docs changed since the latest tag
+
+- **WHEN** main's tip differs from the latest vX.Y.Z tag only under docs/
+- **THEN** next-release-tag.sh prints `tag=` and no release is cut
+
+#### Scenario: Two pushes land before the first run starts
+
+- **WHEN** autorelease runs for a commit that is no longer main's tip
+- **THEN** it prints `tag=` and leaves the release to the newer commit's run
+
+### Requirement: R8 The docs show only images that exist and screenshots of the mock UI
+
+Every image README.md and docs/*.md show by a relative link SHALL be a file in the repository,
+docs/screenshots SHALL hold exactly the files ui/scripts/screenshots.mjs captures from the mock UI,
+and every diagram under docs/diagrams SHALL be an editable Excalidraw scene with its PNG and SVG
+renders beside it.
+
+- Formal: none (static files; the tests read them)
+- Verify: test TestDocs_EveryLinkedImageExists
+- Verify: test TestDocs_ScreenshotsAreOnlyWhatTheCaptureScriptWrites
+- Verify: test TestDocs_EveryDiagramHasItsSceneAndRenders
+- Implementation: docs/screenshots/walkthrough.gif
+- Implementation: docs/diagrams/architecture.excalidraw
+- Implementation: docs/diagrams/credential-broker.excalidraw
+- Implementation: ui/scripts/screenshots.mjs
+- Test-source: internal/conformance/docs_test.go
+
+#### Scenario: A screenshot is added by hand
+
+- **WHEN** a file the capture script does not write is added to docs/screenshots
+- **THEN** TestDocs_ScreenshotsAreOnlyWhatTheCaptureScriptWrites fails

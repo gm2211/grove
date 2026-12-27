@@ -114,13 +114,13 @@ jobs:
 
   # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
   # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock
-  # against the pull request's base. Pinned to the commit that is Specify 0.13.11; keep both refs
-  # and formal/specify's version equal.
+  # against the pull request's base. Pinned to the release tag v0.14.1 (commit 3726090), the form
+  # `specify doctor` checks; keep both refs, gate-comment's commit and formal/specify's version equal.
   formal:
     needs: spec
-    uses: gm2211/specify/.github/workflows/formal.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    uses: gm2211/specify/.github/workflows/formal.yml@v0.14.1
     with:
-      specify-ref: 5405778a866cfce4fd5c63237da64e01e9d06313
+      specify-ref: v0.14.1
       test-reports-artifact: test-reports
 
   # One pull request comment with the requirement preview and the gate's table. It runs no code
@@ -130,7 +130,7 @@ jobs:
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       pull-requests: write
-    uses: gm2211/specify/.github/workflows/gate-comment.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    uses: gm2211/specify/.github/workflows/gate-comment.yml@372609052c7298de5c192f8f99627adda2192743 # v0.14.1
 
   ui:
     runs-on: ubuntu-latest
@@ -156,4 +156,34 @@ jobs:
         working-directory: ui
         run: |
           npm ci
+          npm run lint
           npm run build
+
+  # Linters for the scripts around the Go code: ShellCheck, Ruff (ruff.toml), RuboCop on the
+  # generated Homebrew formula (.rubocop.yml) and PSScriptAnalyzer on the Windows installer. The UI's
+  # ESLint runs in the ui job above, Go's vet in the go job.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+      - name: Ruff
+        run: |
+          python3 -m pip install --user --only-binary :all: ruff==0.17.2
+          ruff check .
+          ruff format --check .
+
+      - name: RuboCop
+        run: |
+          gem install --user-install --no-document rubocop -v 1.93.0
+          "$(ruby -e 'print Gem.user_dir')/bin/rubocop"
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $found = Invoke-ScriptAnalyzer -Path scripts -Recurse
+          $found | Format-Table -AutoSize -Wrap
+          if ($found) { exit 1 }

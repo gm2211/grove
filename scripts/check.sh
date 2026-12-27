@@ -7,7 +7,7 @@
 # that is said at the end: they then run in GitHub's CI only.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 if ! command -v go >/dev/null 2>&1; then
 	for dir in "$HOME/.local/share/grove-build/go/bin" /opt/homebrew/bin /usr/local/go/bin; do
