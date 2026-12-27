@@ -134,6 +134,13 @@ rendered unit"), updating a control plane's own older Orchard first. Until then 
 created and its log says `host directory "grove-models:/Users/Shared/grove-models:ro" is disallowed
 by policy`.
 
+The model server must work in the VM, whose virtual GPU takes only older shaders: install MLX's wheels
+built for macOS 15 (`macosx_15_0_arm64`). pip picks the ones for the Mac's own release, and those
+crash on import in the VM although they work on the Mac. Everything the server prints is dropped, so
+the job's exit code is all it says about a failure: 11 the server could not be started, 15 it ended
+by itself, 12 it never answered, 13 it refused the request (`internal/privatejob/guest.go`). To see
+the reason, run the server by hand in a VM that is deleted afterwards, with a made-up prompt.
+
 The control plane that runs `grove sandbox run` must be an Apple-silicon Mac: the guest helper is
 its own grove binary.
 

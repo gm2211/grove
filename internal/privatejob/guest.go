@@ -33,6 +33,7 @@ const (
 	GuestExitReady  = 12 // the model server never answered
 	GuestExitAsk    = 13 // the model server refused or failed the request
 	GuestExitSeal   = 14 // the answer could not be sealed or written
+	GuestExitDied   = 15 // the model server started and then ended by itself before it answered
 )
 
 // GuestKeyFile and GuestInputFile are the names, under the run directory's grove/, of the job's
@@ -130,14 +131,21 @@ func (g *Guest) runIn(ctx context.Context) int {
 	if err := cmd.Start(); err != nil {
 		return GuestExitServer
 	}
-	defer stopGroup(cmd)
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	defer stopGroup(cmd, exited)
 
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	base := "http://127.0.0.1:" + strconv.Itoa(port) + "/v1"
-	if !waitReady(ctx, client, base+"/models", g.ReadyTimeout) {
-		return GuestExitReady
+	if !waitReady(ctx, client, base+"/models", g.ReadyTimeout, exited) {
+		select {
+		case <-exited:
+			return GuestExitDied
+		default:
+			return GuestExitReady
+		}
 	}
 	answer, err := ask(ctx, client, base+"/chat/completions", body, g.AskTimeout)
 	if err != nil {
@@ -218,15 +226,12 @@ func (g *Guest) serverCommand(port int) *exec.Cmd {
 	return cmd
 }
 
-func stopGroup(cmd *exec.Cmd) {
-	if cmd.Process == nil {
-		return
-	}
+func stopGroup(cmd *exec.Cmd, exited <-chan struct{}) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	_, _ = cmd.Process.Wait()
+	<-exited
 }
 
-func waitReady(ctx context.Context, client *http.Client, url string, limit time.Duration) bool {
+func waitReady(ctx context.Context, client *http.Client, url string, limit time.Duration, exited <-chan struct{}) bool {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	for {
@@ -240,6 +245,8 @@ func waitReady(ctx context.Context, client *http.Client, url string, limit time.
 		}
 		select {
 		case <-ctx.Done():
+			return false
+		case <-exited:
 			return false
 		case <-time.After(500 * time.Millisecond):
 		}

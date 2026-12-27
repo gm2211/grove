@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The test binary doubles as a model server that echoes the words it was asked, and prints them
@@ -130,7 +131,18 @@ func TestGuestFailsQuietly(t *testing.T) {
 	g.ReadyTimeout = 1
 	g.command = func(int) *exec.Cmd { return exec.Command("/bin/sleep", "30") }
 	if code := g.runIn(context.Background()); code != GuestExitReady || out.Len() != 0 {
+		t.Fatalf("silent server: exit %d, printed %q", code, out.String())
+	}
+
+	// A server that ends on its own is reported at once, not when ReadyTimeout runs out.
+	g, _, out = guestFixture(t, "secret words")
+	g.command = func(int) *exec.Cmd { return exec.Command("/bin/sh", "-c", "echo secret words; exit 3") }
+	start := time.Now()
+	if code := g.runIn(context.Background()); code != GuestExitDied || out.Len() != 0 {
 		t.Fatalf("dead server: exit %d, printed %q", code, out.String())
+	}
+	if took := time.Since(start); took > time.Minute {
+		t.Fatalf("a dead server was noticed after %s", took)
 	}
 }
 
