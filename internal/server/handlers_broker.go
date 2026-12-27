@@ -159,6 +159,7 @@ func (s *Server) handleBrokerEntries(w http.ResponseWriter, r *http.Request) {
 	s.observeBrokerCA(r, p.Name)
 	resp.JobsRunning = s.jobsRunningOn(r.Context(), p.Name)
 	s.observeVMFirewall(r, p.Name)
+	s.observeHostLoad(r, p.Name)
 	resp.UpdateGrove = s.observeGroveReport(r, p.Name)
 	resp.GroveRollout = s.groveRollout(p.Name)
 	if rep, ok := ParseGroveReport(r.Header); ok && s.opts.JobCheck != nil {

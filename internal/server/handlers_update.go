@@ -53,6 +53,9 @@ const (
 	// GroveRefusedHeader names the version the worker went back from, so a rollout of it stops
 	// even when the control plane has restarted since.
 	GroveRefusedHeader = "Grove-Refused"
+	// GroveHostLoadHeader carries how loaded the worker's whole Mac is (fleet.HostLoad), so that grove
+	// can hold back from an overloaded one; a grove older than this header sends none.
+	GroveHostLoadHeader = "Grove-Host-Load"
 	// GroveSitesHeader lists the sites beyond the base list that jobs reached through the worker's
 	// broker (broker.Sites), comma-separated.
 	GroveSitesHeader = "Grove-Other-Sites"
@@ -96,6 +99,8 @@ type GroveReport struct {
 	// Keychain is whether the reporting worker Mac's login keychain is unlocked for its VMs
 	// ("unlocked", "locked" or "unlock-failed"; "" when it doesn't say).
 	Keychain string `json:"keychain,omitempty"`
+	// HostLoad is how loaded the reporting worker's Mac is; nil when it doesn't say.
+	HostLoad *fleet.HostLoad `json:"hostLoad,omitempty"`
 	// Refused is the version this machine went back from because no job ran on it, until
 	// it runs a newer one; else "".
 	Refused string `json:"refused,omitempty"`
@@ -119,6 +124,9 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	set(GroveVMFirewallHeader, r.VMFirewall)
 	set(GroveKeychainHeader, r.Keychain)
 	set(GroveRefusedHeader, r.Refused)
+	if r.HostLoad != nil {
+		set(GroveHostLoadHeader, r.HostLoad.String())
+	}
 	if len(r.OtherSites) > 0 {
 		h.Set(GroveSitesHeader, strings.Join(r.OtherSites, ","))
 	}
@@ -139,6 +147,9 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 		Refused:     cleanReportField(h.Get(GroveRefusedHeader)),
 	}
 	r.OtherSites = broker.ParseSites(h.Get(GroveSitesHeader))
+	if l, ok := fleet.ParseHostLoad(h.Get(GroveHostLoadHeader)); ok {
+		r.HostLoad = &l
+	}
 	if v := h.Get(GroveVMFirewallHeader); v == fleet.VMFirewallLoaded || v == fleet.VMFirewallMissing {
 		r.VMFirewall = v
 	}
@@ -338,6 +349,19 @@ func (s *Server) observeVMFirewall(r *http.Request, worker string) {
 	}
 	if s.opts.VMFirewalls.Observe(worker, rep.VMFirewall) {
 		slog.Info("server: worker reported its VM firewall", "worker", worker, "state", rep.VMFirewall)
+	}
+}
+
+// observeHostLoad records how loaded a worker says its Mac is, for the fleet reconciler
+// (fleet.HostLoads). Like observeVMFirewall, only for a bound worker credential.
+func (s *Server) observeHostLoad(r *http.Request, worker string) {
+	rep, ok := ParseGroveReport(r.Header)
+	if !ok || rep.HostLoad == nil || s.opts.HostLoads == nil {
+		return
+	}
+	if s.opts.HostLoads.Observe(worker, *rep.HostLoad) {
+		_, over := s.opts.HostLoads.Overloaded(worker)
+		s.log.Warn("server: whether grove holds back from an overloaded worker changed", "worker", worker, "overloaded", over, "load", rep.HostLoad.String())
 	}
 }
 

@@ -69,6 +69,9 @@ type Options struct {
 	// Mac's VM firewall is loaded, for the fleet reconciler to keep shared VMs off one without.
 	// Nil ignores the header.
 	VMFirewalls *fleet.VMFirewalls
+	// HostLoads records, from the same syncs (GroveHostLoadHeader), which workers' Macs are
+	// overloaded, for the fleet reconciler and GET /fleet. Nil records nothing.
+	HostLoads *fleet.HostLoads
 	// Rejoins records a worker's request (WorkerRequestHeader) to have its not-joined VMs rebuilt,
 	// for the fleet reconciler to act on. Nil answers every request as not accepted.
 	Rejoins *fleet.RejoinRequests

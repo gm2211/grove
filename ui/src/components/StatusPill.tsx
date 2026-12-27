@@ -18,6 +18,7 @@ const TONE_OF: Record<string, Tone> = {
   online: "teal",
   ready: "teal",
   paused: "amber",
+  overloaded: "amber",
   cordoned: "amber",
   snoozed: "amber",
   offline: "red",

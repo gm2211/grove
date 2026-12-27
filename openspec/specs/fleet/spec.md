@@ -274,3 +274,58 @@ private key is never grove's to hold.
 
 - **WHEN** a worker gets a go-back order signed by a key not in its user's trusted keys
 - **THEN** it ignores the order and stays on its version
+
+### Requirement: F9 grove holds back from an overloaded Mac
+
+While a worker's Mac has been overloaded for two minutes, by its own broker's report of its load, swap
+and memory pressure, a shared pool SHALL get no new VM and no new job there, its idle VMs there SHALL
+be removed and a busy one SHALL be kept until its job is done. The Mac SHALL take jobs again by itself
+once it has been calm for ten minutes, or longer, up to a limit, when it keeps being overloaded. The
+pool's jobs SHALL run on its other workers or wait, naming the reason, and SHALL still end. A worker
+that reports nothing SHALL NOT be held back, nor SHALL one held back count as failing its test job.
+
+- Formal: none (a debounce over reported numbers, feeding the wait that F6 pins; no model yet; pinned by the host load tests)
+- Verify: test TestHostLoad_WhatCountsAsOverloaded
+- Verify: test TestHostLoads_BacksOffAndComesBackWithoutFlapping
+- Verify: test TestHostLoads_AWorkerThatSaysNothingIsNotHeldBack
+- Verify: test TestPlan_HoldsBackFromAnOverloadedMac
+- Verify: test TestPlan_ScalesUpBesideAnOverloadedMac
+- Verify: test TestPlan_EveryMacOverloadedIsNotUnmatched
+- Verify: test TestPoolHealth_WaitReasonNamesAnOverloadedMac
+- Verify: test TestOverload_JobsWaitButNotForever
+- Verify: test TestParseHostLoad_ReadsSysctl
+- Verify: test TestBrokerSyncReportsTheHostLoad
+- Verify: test TestFleet_ShowsAnOverloadedWorker
+- Verify: test TestWorkersWithVMs_AnOverloadedOneIsLeftAlone
+- Implementation: internal/fleet/hostload.go
+- Implementation: internal/fleet/reconcile.go
+- Implementation: internal/fleet/poolhealth.go
+- Implementation: internal/fleet/problems.go
+- Implementation: internal/install/hostload.go
+- Implementation: internal/dispatch/service.go
+- Implementation: internal/server/server.go
+- Implementation: internal/server/handlers_broker.go
+- Implementation: internal/server/handlers_fleet.go
+- Implementation: internal/server/handlers_update.go
+- Implementation: internal/cli/broker.go
+- Implementation: internal/cli/serve.go
+- Implementation: ui/src/api/types.ts
+- Implementation: ui/src/components/StatusPill.tsx
+- Implementation: ui/src/components/StuckVMs.tsx
+- Implementation: ui/src/lib/fleetModel.ts
+- Implementation: ui/src/pages/Map.tsx
+- Test-source: internal/fleet/hostload_test.go
+- Test-source: internal/install/hostload_test.go
+- Test-source: internal/dispatch/overload_wait_test.go
+- Test-source: internal/server/broker_hostload_test.go
+- Test-source: internal/cli/serve_overload_test.go
+
+#### Scenario: A Mac swapping under other work
+
+- **WHEN** a worker Mac reports load 50 on 10 cores and more swap than it has memory for two minutes
+- **THEN** its idle shared VMs are removed, new jobs go to other workers or wait, and a running job finishes
+
+#### Scenario: A short spike
+
+- **WHEN** a worker Mac is overloaded for one minute
+- **THEN** nothing changes

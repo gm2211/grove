@@ -4,6 +4,13 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **grove backs off a Mac that is overloaded.** Each worker's broker now reports its Mac's load, swap
+  and memory pressure, everything on the Mac included. After two minutes of overload (a 5-minute load
+  of 2.5 per core, critical memory pressure, or as much swapped out as the Mac has memory while under
+  pressure) the Mac gets no new jobs, its idle shared VMs are removed and a busy one goes once its job
+  is done. Jobs run on the pool's other Macs or queue, saying why. The Mac takes jobs again by itself
+  after ten calm minutes, longer if it keeps being overloaded. The Map and `GET /fleet` show it.
+
 - **macOS VMs do update Specify at boot.** The update didn't trust the certificate the worker's broker
   answers for github.com with, so every download failed and a VM kept the version in its image.
 

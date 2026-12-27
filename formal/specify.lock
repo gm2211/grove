@@ -379,6 +379,9 @@
     "fleet/F6 A changed spec waits for the job": {
       "waived": "one decision per tick over what Orchard and Nomad report, the drain mark kept in Nomad; pinned by the replace tests"
     },
+    "fleet/F9 grove holds back from an overloaded Mac": {
+      "waived": "a debounce over reported numbers, feeding the wait that F6 pins; no model yet; pinned by the host load tests"
+    },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
@@ -1190,6 +1193,50 @@
         "Test-source internal/nomad/client_test.go",
         "Test-source internal/nomad/vmloads_test.go",
         "Test-source internal/server/fleet_wait_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F9 grove holds back from an overloaded Mac": {
+      "intent": "463f120b851861ad",
+      "tests": [
+        "TestBrokerSyncReportsTheHostLoad",
+        "TestFleet_ShowsAnOverloadedWorker",
+        "TestHostLoad_WhatCountsAsOverloaded",
+        "TestHostLoads_AWorkerThatSaysNothingIsNotHeldBack",
+        "TestHostLoads_BacksOffAndComesBackWithoutFlapping",
+        "TestOverload_JobsWaitButNotForever",
+        "TestParseHostLoad_ReadsSysctl",
+        "TestPlan_EveryMacOverloadedIsNotUnmatched",
+        "TestPlan_HoldsBackFromAnOverloadedMac",
+        "TestPlan_ScalesUpBesideAnOverloadedMac",
+        "TestPoolHealth_WaitReasonNamesAnOverloadedMac",
+        "TestWorkersWithVMs_AnOverloadedOneIsLeftAlone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/fleet/hostload.go",
+        "Implementation internal/fleet/poolhealth.go",
+        "Implementation internal/fleet/problems.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/install/hostload.go",
+        "Implementation internal/server/handlers_broker.go",
+        "Implementation internal/server/handlers_fleet.go",
+        "Implementation internal/server/handlers_update.go",
+        "Implementation internal/server/server.go",
+        "Implementation ui/src/api/types.ts",
+        "Implementation ui/src/components/StatusPill.tsx",
+        "Implementation ui/src/components/StuckVMs.tsx",
+        "Implementation ui/src/lib/fleetModel.ts",
+        "Implementation ui/src/pages/Map.tsx",
+        "Test-source internal/cli/serve_overload_test.go",
+        "Test-source internal/dispatch/overload_wait_test.go",
+        "Test-source internal/fleet/hostload_test.go",
+        "Test-source internal/install/hostload_test.go",
+        "Test-source internal/server/broker_hostload_test.go"
       ],
       "bounds": [],
       "models": []

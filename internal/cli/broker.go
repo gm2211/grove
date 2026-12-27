@@ -241,6 +241,12 @@ var brokerVMFirewall = cachedVMFirewall(time.Minute, func(ctx context.Context) s
 	return install.VMFirewallState(ctx, install.ExecRunner{}, install.Options{})
 })
 
+// brokerHostLoad is how loaded this Mac is, for the broker's report; nil when it can't tell. Tests
+// replace it.
+var brokerHostLoad = func(ctx context.Context) *fleet.HostLoad {
+	return install.HostLoad(ctx, install.ExecRunner{}, install.Options{})
+}
+
 // cachedVMFirewall asks check at most once per ttl. "missing" is reported only once two checks in
 // a row said so: the control plane deletes this Mac's idle shared VMs on that word, and one odd
 // answer (launchctl asked while the loader runs) must not do that.
@@ -319,6 +325,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 			r := selfUpdate.Report()
 			r.VMFirewall = brokerVMFirewall(ctx)
 			r.Keychain = brokerKeychain()
+			r.HostLoad = brokerHostLoad(ctx)
 			r.OtherSites = brokerSites.Others()
 			report = &r
 		}

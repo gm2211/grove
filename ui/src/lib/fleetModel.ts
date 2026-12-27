@@ -116,12 +116,13 @@ export function buildFleetModel(fleet: FleetResponse, jobs: Job[]): FleetModel {
   };
 }
 
-/** The worker status the UI shows: snoozed > offline > paused > online. */
+/** The worker status the UI shows: snoozed > offline > paused > overloaded > online. */
 export function workerStatus(w: WorkerView): string {
   const e = w.worker;
   if (!e) return "unknown";
   if (e.snoozedUntil && Date.parse(e.snoozedUntil) > Date.now() && e.online) return "snoozed";
   if (!e.online) return "offline";
   if (e.cordoned) return "paused";
+  if (e.overloaded) return "overloaded";
   return "online";
 }

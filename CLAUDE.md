@@ -538,6 +538,17 @@ helper, the worker daemons and keep-awake) is an ordinary step. Keep it that way
   admin" or `grove setup --user`; without one it says once: an admin runs `sudo grove doctor --fix`
   (`RootHelperNeededHint`). `softnet-root` and `retire-other-user-stacks` are not covered.
 
+## An overloaded Mac — keep it that way
+
+`internal/fleet/hostload.go`: a worker's broker reports its Mac's load, swap and memory pressure
+(`Grove-Host-Load`, spec S5: no new route, only a bound worker credential is heard, strict parse) and
+`HostLoads` decides, on the control plane. While a Mac is overloaded, Plan and the autoscaler keep
+shared pools off it as if it were snoozed (`overloadBlock`): idle VMs go, a busy one is drained, never
+deleted under its job. Never set Orchard's pause bit for it (that needs a reason in `pauses.json`).
+`workersWithVMs` shows it as paused to the job checks and the rollout: a Mac with no VMs on purpose
+must not look like a grove that broke it (F3 would go back a version). Its jobs wait, bounded by
+`overloadWait`, never fail as unplaceable.
+
 ## Self-update — nobody upgrades grove by hand
 
 `internal/install/selfupdate.go` and `internal/cli/self_update.go`: `grove serve` and the broker
