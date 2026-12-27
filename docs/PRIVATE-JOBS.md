@@ -129,7 +129,7 @@ Orchard shares no host folder unless told to. Grove tells it: with a `privateMod
 fleet.yaml, the controller it runs gets `--insecure-allow-host-dirs` and
 `--host-dir-policies=/Users/Shared/grove-models:ro`, which allows that one folder, read-only, and
 needs no Orchard admin login. `grove serve` notices the new pool within 30 minutes and reloads the
-controller while no job runs (docs/OPERATIONS.md "Restarting the Orchard controller onto the
+controller at a quiet moment (docs/OPERATIONS.md "Restarting the Orchard controller onto the
 rendered unit"), updating a control plane's own older Orchard first. Until then no private VM is
 created and its log says `host directory "grove-models:/Users/Shared/grove-models:ro" is disallowed
 by policy`.

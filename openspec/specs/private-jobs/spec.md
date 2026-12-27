@@ -119,7 +119,8 @@ names and a server path inside the share, and its VMs SHALL share exactly /Users
 read-only, so no home directory or other host file reaches a private job's guest. The Orchard controller
 grove runs SHALL allow that folder, read-only, only when fleet.yaml has such a pool, and SHALL never be
 started with that rule on an Orchard that does not know it. When a job keeps grove from reloading that
-controller, grove SHALL look again within a minute.
+controller, grove SHALL look again within a minute, SHALL stop waiting for a moment without jobs after
+half an hour, and SHALL never reload it while a job of an isolated or unknown pool is pending or running.
 
 - Formal: none (a fixed host path and validation, checked by the fleet and serve tests)
 - Verify: test TestSpecValidate_PrivateModels
@@ -128,6 +129,8 @@ controller, grove SHALL look again within a minute.
 - Verify: test TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels
 - Verify: test TestHealOrchardController_AllowsThePrivatePoolsModelFolder
 - Verify: test TestControllerHealLoop_LooksAgainSoonWhileBusy
+- Verify: test TestControllerHealGate_StopsWaitingForAQuietMoment
+- Verify: test TestControllerUse
 - Implementation: internal/fleet/types.go
 - Implementation: internal/fleet/load.go
 - Implementation: internal/fleet/reconcile.go
@@ -153,7 +156,8 @@ controller, grove SHALL look again within a minute.
 #### Scenario: The fleet is busy when a private pool is added
 
 - **WHEN** a job is running each time grove would reload the controller
-- **THEN** grove looks again every minute, and reloads it at the first look that finds no job
+- **THEN** grove looks again every minute, and reloads it at the first look that finds no job, or after
+  half an hour at the first one where every job runs in a shared pool
 
 ### Requirement: F8 A private VM goes only to a Mac that has the models
 

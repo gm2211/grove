@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gm2211/grove/internal/dispatch"
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/orchard"
 )
@@ -18,15 +19,68 @@ const (
 	// controllerHealBusy is when it looks again after finding a job running. On a busy fleet a
 	// look every half hour could keep landing on a job and never reload.
 	controllerHealBusy = time.Minute
+	// controllerHealPatience is how long it waits for a moment with no job at all. After that it
+	// reloads while jobs run, as long as none of them reaches its VM through Orchard.
+	controllerHealPatience = 30 * time.Minute
 	// controllerRestartBackoff spaces reloads: one that didn't clear the drift is not repeated
 	// every half hour.
 	controllerRestartBackoff = 24 * time.Hour
 )
 
+// controllerBusy says what a reload of the Orchard controller would disturb.
+type controllerBusy int
+
+const (
+	controllerIdle  controllerBusy = iota
+	controllerJobs                 // jobs run, all through Nomad: a reload only pauses scheduling for seconds
+	controllerInUse                // a job reaches its VM through Orchard, or grove can't tell
+)
+
+// controllerUse sorts the jobs that are pending or running. Only an isolated pool's job (sealed or
+// private) talks to its VM through the controller; a pool this process doesn't know counts as one.
+func controllerUse(jobs []dispatch.Job, pools []dispatch.PoolConfig) controllerBusy {
+	shared := map[string]bool{}
+	for _, p := range pools {
+		shared[p.Name] = !p.Isolated
+	}
+	use := controllerIdle
+	for _, j := range jobs {
+		if j.Status != dispatch.StatusPending && j.Status != dispatch.StatusRunning {
+			continue
+		}
+		if !shared[j.Request.Pool] || (j.Fallback != nil && !shared[j.Fallback.To]) {
+			return controllerInUse
+		}
+		use = controllerJobs
+	}
+	return use
+}
+
+// controllerHealGate decides whether a look may reload the controller now.
+type controllerHealGate struct {
+	busySince time.Time // when the current run of busy looks began; zero: the last look wasn't busy
+}
+
+func (g *controllerHealGate) mayAct(use controllerBusy, now time.Time) bool {
+	if use == controllerIdle {
+		g.busySince = time.Time{}
+		return true
+	}
+	if g.busySince.IsZero() {
+		g.busySince = now
+	}
+	if use == controllerJobs && now.Sub(g.busySince) >= controllerHealPatience {
+		g.busySince = time.Time{}
+		return true
+	}
+	return false
+}
+
 // runControllerHeal keeps this control plane's Orchard controller on the rendered LaunchAgent
-// (install.HealOrchardController), only while idle says no job is pending or running.
-func runControllerHeal(ctx context.Context, cfgDir string, oc orchard.Client, idle func(context.Context) bool) {
+// (install.HealOrchardController), when controllerHealGate says nothing would be disturbed.
+func runControllerHeal(ctx context.Context, cfgDir string, oc orchard.Client, use func(context.Context) controllerBusy) {
 	var lastRestart time.Time
+	var gate controllerHealGate
 	reachable := func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
@@ -37,7 +91,7 @@ func runControllerHeal(ctx context.Context, cfgDir string, oc orchard.Client, id
 		if !lastRestart.IsZero() && time.Since(lastRestart) < controllerRestartBackoff {
 			return false
 		}
-		if !idle(ctx) {
+		if !gate.mayAct(use(ctx), time.Now()) {
 			return true
 		}
 		heal, err := install.HealOrchardController(ctx, install.ExecRunner{}, install.Options{GroveVersion: Version}, cfgDir, reachable)
