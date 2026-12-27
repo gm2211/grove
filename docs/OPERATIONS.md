@@ -1671,6 +1671,8 @@ Restart onto the rendered unit (control plane, as the user that owns the control
 3. Reload the job (macOS): `launchctl bootout gui/$(id -u)/com.grove.orchard-controller`, then
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.grove.orchard-controller.plist`
    (Linux: `systemctl --user daemon-reload && systemctl --user restart grove-orchard-controller`).
+   An account with no screen session has its agents in `user/$(id -u)` instead of `gui/$(id -u)`:
+   use the one where `launchctl print <domain>/com.grove.orchard-controller` answers.
    Use bootout/bootstrap, not `kickstart`: only a reload picks up the new arguments and drops the
    old environment.
 4. Verify: `grove doctor` shows `orchard-controller`, `orchard-controller-unit` and

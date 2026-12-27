@@ -99,8 +99,20 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 			rollback = s
 		}
 	}
-	if err := reloadController(ctx, r, plistPath); err != nil {
-		return heal, err
+	domain, _, ok := loadedController(ctx, r)
+	if !ok {
+		return heal, fmt.Errorf("the controller left launchd before it could be reloaded")
+	}
+	if err := reloadController(ctx, r, domain, plistPath); err != nil {
+		// The job is out of launchd now: never leave the fleet without a controller.
+		if werr := writeFile(plistPath, rollback); werr != nil {
+			return heal, fmt.Errorf("%w; putting the old plist back failed too: %v", err, werr)
+		}
+		heal.RolledBack = true
+		if rerr := reloadController(ctx, r, domain, plistPath); rerr != nil {
+			return heal, fmt.Errorf("%w; loading the old plist failed too: %v", err, rerr)
+		}
+		return heal, fmt.Errorf("%w; put back what was running", err)
 	}
 	heal.Restarted = true
 	if err := waitReachable(ctx, reachable); err == nil {
@@ -110,7 +122,7 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 			return heal, fmt.Errorf("the reloaded controller never answered (%v), and putting the old plist back failed: %w", err, werr)
 		}
 		heal.RolledBack = true
-		if rerr := reloadController(ctx, r, plistPath); rerr != nil {
+		if rerr := reloadController(ctx, r, domain, plistPath); rerr != nil {
 			return heal, fmt.Errorf("the reloaded controller never answered (%v), and reloading the old one failed: %w", err, rerr)
 		}
 		return heal, fmt.Errorf("the reloaded controller never answered (%v); put back what was running", err)
@@ -151,11 +163,10 @@ func renderControllerPlist(opts Options, cfgDir, program string, args []string) 
 	})
 }
 
-// reloadController boots the controller's job out of this user's GUI domain and back in from
+// reloadController boots the controller's job out of domain (loadedController's) and back in from
 // plistPath. Bootstrap right after bootout can fail while launchd still tears the old job down,
 // so it is retried briefly.
-func reloadController(ctx context.Context, r Runner, plistPath string) error {
-	domain := fmt.Sprintf("gui/%d", os.Getuid())
+func reloadController(ctx context.Context, r Runner, domain, plistPath string) error {
 	_, _, _ = r.Run(ctx, "launchctl", "bootout", domain+"/"+orchardControllerLabel)
 	var err error
 	for i := 0; i < 5; i++ {
