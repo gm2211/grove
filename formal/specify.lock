@@ -1167,11 +1167,12 @@
       "models": []
     },
     "fleet/F3 A worker goes back to what worked": {
-      "intent": "31a4dbf20e5a3122",
+      "intent": "ff47986b7fd40cec",
       "tests": [
         "TestAVersionAWorkerWentBackFromIsOver",
         "TestGoBack_OneStepToTheRecordedCopy",
         "TestRollout_EachWorkerHearsItsOwnTurn",
+        "TestWorkerGuard_ANetworkOutageIsNotTheReleasesFault",
         "report: reports/junit.xml"
       ],
       "bindings": [
@@ -1747,10 +1748,12 @@
       "models": []
     },
     "private-jobs/F7 A private pool shares only its models, read-only": {
-      "intent": "e275ef5df4af0904",
+      "intent": "3475d1511469670d",
       "tests": [
         "TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels",
+        "TestControllerHealGate_StopsWaitingForAQuietMoment",
         "TestControllerHealLoop_LooksAgainSoonWhileBusy",
+        "TestControllerUse",
         "TestHealOrchardController_AllowsThePrivatePoolsModelFolder",
         "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
         "TestPoolConfigs_PrivateModels",

@@ -42,8 +42,8 @@ type ControllerHeal struct {
 //     ORCHARD_BOOTSTRAP_ADMIN_TOKEN in its environment, is reloaded onto it (bootout, then
 //     bootstrap: launchd keeps a job's old arguments and environment until then).
 //
-// The caller decides when: only while no job is pending or running (the reload pauses scheduling
-// for seconds; running VMs keep running and workers reconnect). After a reload it waits for
+// The caller decides when: never while a job reaches its VM through Orchard (the reload pauses
+// scheduling for seconds; running VMs keep running and workers reconnect). After a reload it waits for
 // reachable to succeed; if it never does, it puts back a plist with the arguments that were
 // running (never the token) and reloads that, so a bad render can't take the fleet down. The token
 // value is never read: only its name is compared.
