@@ -1322,7 +1322,7 @@
       ]
     },
     "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
-      "intent": "2d6d0d5274eae8e8",
+      "intent": "44f06f515897cc22",
       "tests": [
         "TestGroveReportCarriesVMDisks",
         "TestPlan_RebuildsAnIdleVMThatOutgrewItsDisk",
