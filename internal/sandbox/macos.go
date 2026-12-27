@@ -249,7 +249,9 @@ func deleteVM(j *job) {
 			time.Sleep(macDeleteBackoff)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-		err = j.r.Orchard.DeleteVM(ctx, j.vm)
+		err = fleet.RemoveVM(ctx, fleet.Remover{Orchard: j.r.Orchard}, fleet.VMRemoval{
+			Name: j.vm, Reason: "its sealed job is over", Exception: fleet.ExceptSealed,
+		})
 		cancel()
 		if err == nil {
 			j.r.say("deleted %s: a sealed macOS VM runs one job; the fleet reconciler recreates it", j.vm)

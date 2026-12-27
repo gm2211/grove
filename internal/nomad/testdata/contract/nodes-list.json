@@ -1,0 +1,165 @@
+[
+  {
+    "Address": "10.0.0.1",
+    "Attributes": {
+      "os.name": "ubuntu"
+    },
+    "CreateIndex": 11,
+    "Datacenter": "dc1",
+    "Drain": false,
+    "Drivers": {
+      "docker": {
+        "Attributes": {
+          "driver.docker": "true",
+          "driver.docker.version": "28.0.1"
+        },
+        "Detected": true,
+        "HealthDescription": "Healthy",
+        "Healthy": true,
+        "UpdateTime": "2026-12-26T10:00:05.762716458Z"
+      }
+    },
+    "ID": "00000001-4d6e-c0de-26d0-e383c49be941",
+    "LastDrain": null,
+    "ModifyIndex": 2501,
+    "Name": "grove-linux-studio-0",
+    "NodeClass": "",
+    "NodePool": "linux",
+    "SchedulingEligibility": "eligible",
+    "Status": "ready",
+    "StatusDescription": "",
+    "Version": "1.10.5"
+  },
+  {
+    "Address": "10.0.0.2",
+    "Attributes": {
+      "os.name": "ubuntu"
+    },
+    "CreateIndex": 12,
+    "Datacenter": "dc1",
+    "Drain": true,
+    "Drivers": {
+      "docker": {
+        "Attributes": {
+          "driver.docker": "true",
+          "driver.docker.version": "28.0.1"
+        },
+        "Detected": true,
+        "HealthDescription": "Healthy",
+        "Healthy": true,
+        "UpdateTime": "2026-12-26T10:00:05.762716458Z"
+      }
+    },
+    "ID": "00000002-4d6e-c0de-26d0-e383c49be941",
+    "LastDrain": {
+      "AccessorID": "3f1c2a9e-5b7d-4e21-9f0a-1c2d3e4f5a6b",
+      "Meta": {
+        "grove.drain": "replace-vm"
+      },
+      "StartedAt": "2026-12-26T11:00:00Z",
+      "Status": "draining",
+      "UpdatedAt": "2026-12-26T11:00:01Z"
+    },
+    "ModifyIndex": 2502,
+    "Name": "grove-linux-studio-1",
+    "NodeClass": "",
+    "NodePool": "linux",
+    "SchedulingEligibility": "ineligible",
+    "Status": "ready",
+    "StatusDescription": "",
+    "Version": "1.10.5"
+  },
+  {
+    "Address": "10.0.0.3",
+    "Attributes": {
+      "os.name": "ubuntu"
+    },
+    "CreateIndex": 13,
+    "Datacenter": "dc1",
+    "Drain": false,
+    "Drivers": {
+      "docker": {
+        "Attributes": {
+          "driver.docker": "true",
+          "driver.docker.version": "28.0.1"
+        },
+        "Detected": true,
+        "HealthDescription": "Healthy",
+        "Healthy": true,
+        "UpdateTime": "2026-12-26T10:00:05.762716458Z"
+      }
+    },
+    "ID": "00000003-4d6e-c0de-26d0-e383c49be941",
+    "LastDrain": null,
+    "ModifyIndex": 2503,
+    "Name": "grove-macos-studio-0",
+    "NodeClass": "",
+    "NodePool": "linux",
+    "SchedulingEligibility": "eligible",
+    "Status": "down",
+    "StatusDescription": "Node heartbeat missed",
+    "Version": "1.10.5"
+  },
+  {
+    "Address": "10.0.0.4",
+    "Attributes": {
+      "os.name": "ubuntu"
+    },
+    "CreateIndex": 14,
+    "Datacenter": "dc1",
+    "Drain": false,
+    "Drivers": {
+      "docker": {
+        "Attributes": {
+          "driver.docker": "true",
+          "driver.docker.version": "28.0.1"
+        },
+        "Detected": true,
+        "HealthDescription": "Healthy",
+        "Healthy": true,
+        "UpdateTime": "2026-12-26T10:00:05.762716458Z"
+      }
+    },
+    "ID": "00000004-4d6e-c0de-26d0-e383c49be941",
+    "LastDrain": null,
+    "ModifyIndex": 2504,
+    "Name": "grove-macos-mbp-0",
+    "NodeClass": "",
+    "NodePool": "linux",
+    "SchedulingEligibility": "eligible",
+    "Status": "disconnected",
+    "StatusDescription": "",
+    "Version": "1.10.5"
+  },
+  {
+    "Address": "10.0.0.5",
+    "Attributes": {
+      "os.name": "ubuntu"
+    },
+    "CreateIndex": 15,
+    "Datacenter": "dc1",
+    "Drain": false,
+    "Drivers": {
+      "docker": {
+        "Attributes": {
+          "driver.docker": "true",
+          "driver.docker.version": "28.0.1"
+        },
+        "Detected": true,
+        "HealthDescription": "Healthy",
+        "Healthy": true,
+        "UpdateTime": "2026-12-26T10:00:05.762716458Z"
+      }
+    },
+    "ID": "00000005-4d6e-c0de-26d0-e383c49be941",
+    "LastDrain": null,
+    "ModifyIndex": 2505,
+    "Name": "grove-linux-mbp-0",
+    "NodeClass": "",
+    "NodePool": "linux",
+    "SchedulingEligibility": "eligible",
+    "Status": "initializing",
+    "StatusDescription": "",
+    "Version": "1.10.5"
+  }
+]

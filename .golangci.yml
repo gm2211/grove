@@ -1,0 +1,28 @@
+# golangci-lint v2. Run by CI's go job and scripts/check.sh: `go run
+# github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run`.
+#
+# Only rules that hold an invariant are on; the linters golangci enables by default are off, so a
+# finding here always means one of these rules broke.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      forbid:
+        # F7 (openspec/specs/fleet/spec.md): no VM is deleted while a job is pending or running on
+        # it. Every delete goes through fleet.RemoveVM (internal/fleet/vmdelete.go), which takes the
+        # busy view or a named exception. Calling an Orchard client's DeleteVM anywhere else, on any
+        # type, skips that check.
+        - pattern: '\.DeleteVM$'
+          msg: delete VMs through fleet.RemoveVM, which refuses a VM that may be running a job (F7)
+  exclusions:
+    rules:
+      # The one choke point.
+      - path: ^internal/fleet/vmdelete\.go$
+        linters: [forbidigo]
+      # Tests call their fakes, and the rule's own test fixture breaks the rule on purpose.
+      - path: _test\.go$
+        linters: [forbidigo]

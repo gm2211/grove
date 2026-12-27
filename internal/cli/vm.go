@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/orchard"
 	"github.com/spf13/cobra"
 )
@@ -129,7 +130,9 @@ var vmDeleteCmd = &cobra.Command{
 			return err
 		}
 
-		if err := client.DeleteVM(cmd.Context(), args[0]); err != nil {
+		if err := fleet.RemoveVM(cmd.Context(), fleet.Remover{Orchard: client}, fleet.VMRemoval{
+			Name: args[0], Reason: "grove vm delete", Exception: fleet.ExceptOperator,
+		}); err != nil {
 			return err
 		}
 

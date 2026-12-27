@@ -377,19 +377,84 @@
       "waived": "a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests"
     },
     "fleet/F6 A changed spec waits for the job": {
-      "waived": "one decision per tick over what Orchard and Nomad report, the drain mark kept in Nomad; pinned by the replace tests"
+      "links": [
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteFixed",
+          "expect": "holds",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardSpec",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeletePendingIdle",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        }
+      ]
+    },
+    "fleet/F7 No VM is deleted under a job": {
+      "links": [
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteFixed",
+          "expect": "holds",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardAutoscale",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardPause",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardRemoval",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardSelector",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardShrink",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardSpec",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardTTL",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeletePendingIdle",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        }
+      ]
     },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
           "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetNoRebuild",
           "expect": "fails",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         }
       ]
     },
@@ -401,52 +466,52 @@
         {
           "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetNoRecreate",
           "expect": "fails",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLBackstop",
           "expect": "holds",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobCutByTTL invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobCutByTTL invariant tlc main=fleetTTLOnly",
           "expect": "fails",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLBackstop",
           "expect": "holds",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:9562bf258d1d2745"
+          "definition": "file:f120fc21bb89e1f4"
         }
       ]
     },
@@ -1192,7 +1257,55 @@
         "Test-source internal/server/fleet_wait_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
+      ]
+    },
+    "fleet/F7 No VM is deleted under a job": {
+      "intent": "c6c51276bb1ef435",
+      "tests": [
+        "TestApply_ARefusedDeleteKeepsTheVMAndSkipsItsReplacement",
+        "TestContract_FieldsBusyDetectionReadsExist",
+        "TestContract_FieldsFleetReadsExist",
+        "TestContract_FixtureMatchesV1VM",
+        "TestContract_FixturesMatchAPIStructs",
+        "TestContract_ListNodeSummaries",
+        "TestContract_ListVMs",
+        "TestContract_LiveAllocsCountsJobsOnTheVMsNodes",
+        "TestContract_NodeStatusHasNoAllocations",
+        "TestContract_ShutdownScriptReadsNoFieldNomadOmits",
+        "TestContract_VMLoadsAndRunningVMs",
+        "TestF7_NoTriggerDeletesABusyVM",
+        "TestLintRule_ForbidsDeleteVMOutsideRemoveVM",
+        "TestRemoveVM_NamedExceptionsDeleteABusyVM",
+        "TestRemoveVM_OnlyAnIdleVMGoesWithoutAnException",
+        "TestRemoveVM_TripwireFiresWhenNomadStillHasAJob",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/fleet.go",
+        "Implementation internal/cli/vm.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/replace.go",
+        "Implementation internal/fleet/rollcall.go",
+        "Implementation internal/fleet/vmdelete.go",
+        "Implementation internal/health/health.go",
+        "Implementation internal/nomad/nodes.go",
+        "Implementation internal/sandbox/macos.go",
+        "Implementation internal/server/handlers_cutoff.go",
+        "Implementation internal/server/handlers_fleet.go",
+        "Implementation internal/server/handlers_keychain.go",
+        "Implementation internal/server/handlers_vms.go",
+        "Test-source internal/fleet/contract_test.go",
+        "Test-source internal/fleet/vmdelete_test.go",
+        "Test-source internal/lintrules/lintrules_test.go",
+        "Test-source internal/nomad/contract_test.go",
+        "Test-source internal/orchard/contract_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
+      ]
     },
     "fleet/L10 A broken VM is rebuilt": {
       "intent": "f43644a9feb97b37",
@@ -1210,7 +1323,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 9562bf258d1d2745170b09f1d8f8a30a3e609a163053f0451c43f7d4d18e814a"
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
       ]
     },
     "fleet/L6 Reconcile converges": {
@@ -1243,7 +1356,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 9562bf258d1d2745170b09f1d8f8a30a3e609a163053f0451c43f7d4d18e814a"
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
       ]
     },
     "install/I1 Downloads are pinned and verified": {

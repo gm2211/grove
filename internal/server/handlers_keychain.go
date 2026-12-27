@@ -185,7 +185,9 @@ func (s *Server) rebuildLockedVMs(worker string) {
 		if vm.Worker != worker || !fleet.NeedsLoginSession(vm.StatusMessage) {
 			continue
 		}
-		if err := s.orchard.DeleteVM(ctx, vm.Name); err != nil {
+		if err := fleet.RemoveVM(ctx, fleet.Remover{Orchard: s.orchard, Log: s.log}, fleet.VMRemoval{
+			Name: vm.Name, Reason: "failed for the locked keychain", Exception: fleet.ExceptDead,
+		}); err != nil {
 			s.log.Warn("keychain unlock: deleting a VM that failed for the locked keychain failed", "vm", vm.Name, "err", err)
 			continue
 		}

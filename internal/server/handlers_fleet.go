@@ -219,6 +219,8 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	resp.Problems = append(fleet.Problems(vms, nodes, now), fleet.HeldProblems(missing, vms)...)
 	resp.Problems = append(resp.Problems,
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
+	// A VM deleted under a live allocation (fleet.RemoveVM's tripwire): grove's busy view was wrong.
+	resp.Problems = append(resp.Problems, fleet.TripwireProblems(now)...)
 	// A worker whose broker says its keychain is locked, unless one of its VMs already says so.
 	unlockListed := map[string]bool{}
 	for _, p := range resp.Problems {

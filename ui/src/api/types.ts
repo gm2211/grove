@@ -169,7 +169,7 @@ export interface WorkerGrove extends GroveReport {
 
 /** A VM that can't take jobs, and why (GET /fleet `problems`, grove's fleet.Problems). */
 export interface FleetProblem {
-  kind: "needs-unlock" | "boot-loop" | "image-unavailable" | "failed" | "not-joined" | "worker-offline" | "job-check-failed" | "went-back";
+  kind: "needs-unlock" | "boot-loop" | "image-unavailable" | "failed" | "not-joined" | "worker-offline" | "job-check-failed" | "went-back" | "deleted-under-job";
   /** Empty for a worker-offline, job-check-failed or went-back problem, which is about a whole Mac. */
   vm: string;
   pool?: string;

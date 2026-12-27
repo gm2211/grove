@@ -37,6 +37,13 @@ step "gofmt" formatted
 step "ui build and types" ui # first: the Go build embeds it
 step "go build" go build ./...
 step "go vet" go vet ./...
+# .golangci.yml's rules (F7: VMs are deleted only through fleet.RemoveVM), pinned; the rule's own
+# test in internal/lintrules runs the same binary.
+lintdir=$(mktemp -d)
+trap 'rm -rf "$lintdir"' EXIT
+lint() { GOBIN="$lintdir" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 && "$lintdir/golangci-lint" run ./...; }
+step "lint" lint
+export GROVE_GOLANGCI_LINT="$lintdir/golangci-lint"
 step "go test" go test ./...
 step "previous release reads what this one saves" scripts/check-old-reads-new.sh
 
