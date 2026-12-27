@@ -1,0 +1,75 @@
+{
+  "Attributes": {
+    "cpu.arch": "arm64",
+    "kernel.name": "linux",
+    "nomad.version": "1.10.5",
+    "os.name": "ubuntu"
+  },
+  "CreateIndex": 11,
+  "Datacenter": "dc1",
+  "Drain": false,
+  "DrainStrategy": null,
+  "Drivers": {
+    "docker": {
+      "Attributes": {
+        "driver.docker": "true",
+        "driver.docker.version": "28.0.1"
+      },
+      "Detected": true,
+      "HealthDescription": "Healthy",
+      "Healthy": true,
+      "UpdateTime": "2026-12-26T10:00:05.762716458Z"
+    }
+  },
+  "Events": [
+    {
+      "CreateIndex": 11,
+      "Details": null,
+      "Message": "Node registered",
+      "Subsystem": "Cluster",
+      "Timestamp": "2026-12-26T10:00:00Z"
+    }
+  ],
+  "HTTPAddr": "10.0.0.1:4646",
+  "HostNetworks": null,
+  "HostVolumes": null,
+  "ID": "00000001-4d6e-c0de-26d0-e383c49be941",
+  "LastDrain": null,
+  "Links": {},
+  "Meta": {
+    "vm": "linux-studio-0"
+  },
+  "ModifyIndex": 2501,
+  "Name": "grove-linux-studio-0",
+  "NodeClass": "",
+  "NodePool": "linux",
+  "NodeResources": {
+    "Cpu": {
+      "CpuShares": 16000
+    },
+    "Disk": {
+      "DiskMB": 80000
+    },
+    "Memory": {
+      "MemoryMB": 16000
+    },
+    "Devices": null,
+    "Networks": null
+  },
+  "ReservedResources": {
+    "Cpu": {
+      "CpuShares": 0
+    },
+    "Disk": {
+      "DiskMB": 0
+    },
+    "Memory": {
+      "MemoryMB": 0
+    }
+  },
+  "SchedulingEligibility": "eligible",
+  "Status": "ready",
+  "StatusDescription": "",
+  "StatusUpdatedAt": 1798279200,
+  "TLSEnabled": true
+}

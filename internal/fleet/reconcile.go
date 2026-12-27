@@ -90,6 +90,9 @@ type Options struct {
 	// VMDisks, when set, rebuilds, only while idle, a shared VM that holds more of its worker
 	// Mac's disk than its pool allows (see VMDisks). Nil never does.
 	VMDisks VMDisks
+	// Allocs, when set, is the tripwire's view of Nomad: RemoveVM asks it right before deleting a
+	// VM it took for idle, and logs and lists a problem when a job is still on it. Nil: no tripwire.
+	Allocs LiveAllocs
 	// Now returns the current time; defaults to time.Now. Overridable for tests.
 	Now func() time.Time
 	// Logger receives Run's per-tick errors without stopping the loop. Defaults to log.Default().
@@ -140,6 +143,9 @@ type PlannedDelete struct {
 	Reason string
 	// Swap marks a VM removed to make room for another pool's (see SwapCooldown).
 	Swap bool
+	// Exception, when set, lets Apply delete the VM whatever Plan.Busy says (see RemoveVM); else
+	// Apply deletes it only if Plan.Busy shows it idle.
+	Exception DeleteException
 }
 
 // PlannedBlock is a pool the Reconciler refused to build VMs for, and why.
@@ -159,6 +165,9 @@ type Plan struct {
 	Resume []PlannedResume
 	// Unchecked, when set, says why VMs are replaced without knowing whether they run a job.
 	Unchecked string
+	// Busy is which VMs ran a job as Plan saw it, set when there are Deletes: Apply hands it to
+	// RemoveVM, which deletes a VM with no Exception only if it shows that VM idle.
+	Busy BusyView
 	// Blocked lists pools whose VMs can't be built with the current configuration (see
 	// isolationProblem). A blocked pool gets no new VMs; its already-isolated VMs keep
 	// running, and any other VM of it is deleted, so a pool asked to be isolated never keeps an
@@ -323,6 +332,10 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				spec := r.vmSpec(pool, worker, name)
 
 				existing, ok := findVM(vms, name)
+				exc := NotExcepted
+				if pool.Isolated() {
+					exc = ExceptSealed
+				}
 				reason := "spec changed"
 				if ok {
 					if why := driftReason(spec, existing); why != "" {
@@ -331,6 +344,9 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				}
 				if ok && !specDrifted(spec, existing) {
 					why, due := r.unhealthyVMDue(existing)
+					if why != "" && exc == NotExcepted {
+						exc = ExceptDead
+					}
 					if why == "" {
 						why, due = r.staleBrokerCA(pool, worker.Name, existing), true
 					}
@@ -351,21 +367,26 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 							continue
 						}
 						why = "nearing its TTL"
-						if replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, why, existing) {
+						var wait bool
+						if wait, exc = replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, why, existing); wait {
 							continue
 						}
 					}
 					reason = why
-				} else if ok && !pool.Isolated() && replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, reason, existing) {
-					continue
+				} else if ok && !pool.Isolated() {
+					var wait bool
+					if wait, exc = replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, reason, existing); wait {
+						continue
+					}
 				}
 
 				if ok {
 					plan.Deletes = append(plan.Deletes, PlannedDelete{
-						Name:   name,
-						Pool:   pool.Name,
-						Worker: worker.Name,
-						Reason: reason,
+						Name:      name,
+						Pool:      pool.Name,
+						Worker:    worker.Name,
+						Reason:    reason,
+						Exception: exc,
 					})
 				}
 
@@ -427,18 +448,33 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 		_, unsafeHost := unsafeHosts[pool+"/"+worker]
 		_, unfenced := noFirewall[pool+"/"+worker]
 		_, blockedPool := blocked[pool]
-		if !unsafeHost && !unfenced && !blockedPool && listed[worker] && !IsolatedVM(vm) &&
-			replace.waitsForJob(ctx, &plan, pool, hostOf(vm, worker), reason, vm) {
-			continue
+		var exc DeleteException
+		switch {
+		case unsafeHost || unfenced || blockedPool:
+			exc = ExceptSafety
+		case !listed[worker]:
+			exc = ExceptCutoff
+		case IsolatedVM(vm):
+			exc = ExceptSealed
+		default:
+			var wait bool
+			if wait, exc = replace.waitsForJob(ctx, &plan, pool, hostOf(vm, worker), reason, vm); wait {
+				continue
+			}
 		}
 
 		plan.Deletes = append(plan.Deletes, PlannedDelete{
-			Name:   vm.Name,
-			Pool:   pool,
-			Worker: hostOf(vm, worker),
-			Reason: reason,
-			Swap:   scaled.swaps[vm.Name],
+			Name:      vm.Name,
+			Pool:      pool,
+			Worker:    hostOf(vm, worker),
+			Reason:    reason,
+			Swap:      scaled.swaps[vm.Name],
+			Exception: exc,
 		})
+	}
+	if len(plan.Deletes) > 0 {
+		busy, known, _ := replace.load(ctx)
+		plan.Busy = BusyView{Known: known, Busy: busy}
 	}
 
 	sort.Slice(plan.Creates, func(i, j int) bool { return plan.Creates[i].Spec.Name < plan.Creates[j].Spec.Name })
@@ -506,13 +542,26 @@ func (r *Reconciler) unhealthyVMDue(vm orchard.VM) (why string, due bool) {
 func (r *Reconciler) Apply(ctx context.Context, plan Plan) error {
 	r.drainAndResume(ctx, plan)
 	r.drainBeforeDelete(ctx, plan.Deletes)
+	refused := map[string]bool{}
 	for _, d := range plan.Deletes {
-		if err := r.Client.DeleteVM(ctx, d.Name); err != nil {
+		err := RemoveVM(ctx, Remover{Orchard: r.Client, Allocs: r.Options.Allocs}, VMRemoval{
+			Name: d.Name, Reason: d.Reason, Exception: d.Exception, Busy: plan.Busy,
+		})
+		if errors.Is(err, ErrVMBusy) {
+			// Kept until a tick sees it idle; its replacement waits with it.
+			r.Options.logger().Printf("fleet: %v", err)
+			refused[d.Name] = true
+			continue
+		}
+		if err != nil {
 			return fmt.Errorf("delete vm %s: %w", d.Name, err)
 		}
 	}
 
 	for _, c := range plan.Creates {
+		if refused[c.Spec.Name] {
+			continue
+		}
 		spec, err := withGuestPassword(c.Spec)
 		if err != nil {
 			return fmt.Errorf("create vm %s: %w", c.Spec.Name, err)

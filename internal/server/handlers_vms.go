@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gm2211/grove/internal/fleet"
+	"github.com/gm2211/grove/internal/nomad"
 )
 
 const recycleDrainDeadline = 2 * time.Hour
@@ -42,7 +43,7 @@ func (s *Server) handleRecycleVM(w http.ResponseWriter, r *http.Request) {
 		// shutdown script instead, which stops new jobs landing in it and waits for the running
 		// ones to finish (see internal/fleet's sealed shutdown script).
 		if vm, verr := s.orchard.GetVM(ctx, name); verr == nil && vm != nil && fleet.IsolatedVM(*vm) {
-			go s.deleteVM(name)
+			go s.deleteVM(name, fleet.VMRemoval{Reason: "recycle", Exception: fleet.ExceptSealed})
 			s.writeJSON(w, http.StatusAccepted, map[string]any{"drainStarted": true})
 			return
 		}
@@ -71,7 +72,7 @@ func (s *Server) finishRecycle(vmName, nodeID string) {
 		select {
 		case <-ctx.Done():
 			s.log.Warn("recycle: drain deadline reached, deleting vm anyway", "vm", vmName, "node", nodeID)
-			s.deleteVM(vmName)
+			s.deleteVM(vmName, fleet.VMRemoval{Reason: "recycle: drain deadline reached", Exception: fleet.ExceptDrainDeadline})
 			return
 		case <-ticker.C:
 			nodes, err := s.nomad.ListNodes(ctx)
@@ -84,7 +85,17 @@ func (s *Server) finishRecycle(vmName, nodeID string) {
 					continue
 				}
 				if n.RunningAllocs == 0 {
-					s.deleteVM(vmName)
+					busy := fleet.BusyView{Known: true, Busy: map[string]bool{}}
+					// Running is not the whole story: a job still being set up is pending (#331).
+					if l, ok := nomad.AsNodeLoads(s.nomad); ok {
+						if loads, err := l.VMLoads(ctx); err == nil {
+							busy.Busy = loads
+						}
+					}
+					if !busy.Idle(vmName) {
+						break
+					}
+					s.deleteVM(vmName, fleet.VMRemoval{Reason: "recycle", Busy: busy})
 					return
 				}
 				break
@@ -93,10 +104,11 @@ func (s *Server) finishRecycle(vmName, nodeID string) {
 	}
 }
 
-func (s *Server) deleteVM(name string) {
+func (s *Server) deleteVM(name string, v fleet.VMRemoval) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := s.orchard.DeleteVM(ctx, name); err != nil {
+	v.Name = name
+	if err := fleet.RemoveVM(ctx, fleet.Remover{Orchard: s.orchard, Allocs: fleet.NomadLiveAllocs(s.nomad), Log: s.log}, v); err != nil {
 		s.log.Error("recycle: delete vm failed", "vm", name, "err", err)
 	} else {
 		s.log.Info("recycle: vm deleted", "vm", name)
