@@ -224,6 +224,18 @@ exec env COPYFILE_DISABLE=1 tar -c -f - -C %[1]s artifacts`, ws, shQuote(macNoAr
 
 func (macBackend) noArtifacts(stderr string) bool { return strings.Contains(stderr, macNoArtifacts) }
 
+// macEndJobUser ends everything the job user runs. launchd restarts its agents for that user
+// (distnoted, once a program such as Python asks for it) for as long as the user's domain exists, and
+// the VM's shutdown script waits for this user to run nothing, so the domain goes first. The
+// bootout runs in the background and is waited for at most five seconds, so it can't hold up the rest.
+const macEndJobUser = `grove_uid=$(id -u ` + macJobUser + ` 2>/dev/null)
+if [ -n "$grove_uid" ]; then
+  launchctl bootout "user/$grove_uid" >/dev/null 2>&1 &
+  grove_i=0
+  while [ "$grove_i" -lt 10 ] && launchctl print "user/$grove_uid" >/dev/null 2>&1; do sleep 0.5; grove_i=$((grove_i+1)); done
+fi
+pkill -9 -U ` + macJobUser + ` 2>/dev/null`
+
 // remove marks the VM draining (no other runner may place a job in it from now on), kills what is
 // left of the job, deletes its directories, and then deletes the VM itself through Orchard: a
 // sealed macOS VM runs one job, and the fleet reconciler recreates it fresh from the image.
@@ -233,8 +245,8 @@ func (macBackend) remove(j *job) {
 		deleteVM(j)
 		return
 	}
-	cmd := asRoot(fmt.Sprintf("touch %s; pkill -9 -U %s 2>/dev/null; rm -rf %s %s; exit 0",
-		fleet.SealedDrainingMarkerMacOS, macJobUser, runDir(j), controlDir(j)))
+	cmd := asRoot(fmt.Sprintf("touch %s; %s; rm -rf %s %s; exit 0",
+		fleet.SealedDrainingMarkerMacOS, macEndJobUser, runDir(j), controlDir(j)))
 	if _, err := j.exec(context.Background(), commandTimeout, cmd, nil, nil, nil); err != nil {
 		j.r.say("could not clean up after the job in %s: %v", j.vm, err)
 	}

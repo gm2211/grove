@@ -65,6 +65,18 @@ done
 exec "$@"
 `,
 		"pkill": "#!/bin/sh\nexit 0\n",
+		"id": `#!/bin/sh
+[ "$*" = "-u _grovejob" ] && { echo 7460; exit 0; }
+PATH=${PATH#*:} exec id "$@"
+`,
+		// The job user's launchd domain exists until it is booted out.
+		"launchctl": `#!/bin/sh
+printf '%s\n' "$*" >> "$GROVE_TEST_SUDO_LOG.launchctl"
+case "$1" in
+  bootout) touch "$GROVE_TEST_SUDO_LOG.gone" ;;
+  print) [ ! -e "$GROVE_TEST_SUDO_LOG.gone" ] ;;
+esac
+`,
 	} {
 		if err := os.WriteFile(filepath.Join(f.bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -95,6 +107,13 @@ func (f *fakeMacVM) path(p string) string { return filepath.Join(f.root, p) }
 func (f *fakeMacVM) sudoLog() string {
 	data, _ := os.ReadFile(filepath.Join(f.bin, "sudo.log"))
 	return string(data)
+}
+
+// endedJobUser says whether the job user's launchd domain was booted out, so that launchd can't
+// restart that user's agents and keep the VM's shutdown script waiting.
+func (f *fakeMacVM) endedJobUser() bool {
+	data, _ := os.ReadFile(filepath.Join(f.bin, "sudo.log.launchctl"))
+	return strings.Contains(string(data), "bootout user/7460\n")
 }
 
 func (f *fakeMacVM) ran(fragment string) bool {
