@@ -1720,9 +1720,10 @@
       "models": []
     },
     "private-jobs/F7 A private pool shares only its models, read-only": {
-      "intent": "3fbd8f398a2a6831",
+      "intent": "e275ef5df4af0904",
       "tests": [
         "TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels",
+        "TestControllerHealLoop_LooksAgainSoonWhileBusy",
         "TestHealOrchardController_AllowsThePrivatePoolsModelFolder",
         "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
         "TestPoolConfigs_PrivateModels",
@@ -1737,6 +1738,7 @@
         "Implementation internal/install/controllerheal.go",
         "Implementation internal/install/controlplane.go",
         "Implementation internal/install/orchardunit.go",
+        "Test-source internal/cli/serve_controller_heal_test.go",
         "Test-source internal/fleet/privatemodels_test.go",
         "Test-source internal/install/controllerheal_test.go",
         "Test-source internal/install/orchardunit_test.go"
