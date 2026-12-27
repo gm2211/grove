@@ -34,10 +34,11 @@ const (
 	HomebrewInstallSHA256 = "5f333bbe53bc490e51e7ccb1df8779b3dd6ee73a1a7379efda216edb08ccb148"
 	// OrchardForkCommit pins the github.com/gm2211/orchard commit the control plane and workers
 	// build their Orchard from, so a push to the fork's main reaches neither until this pin moves.
-	// It must carry the guest password fallback on every login path (gm2211/orchard#7, #8).
+	// It must carry the guest password fallback on every login path (gm2211/orchard#7, #8) and the
+	// controller's --host-dir-policies (#15).
 	// grove's release workflow reads this constant to build the Orchard assets it attaches to every
 	// release (orchardAssetName), so bumping the pin here is the whole change.
-	OrchardForkCommit = "b4bf00aea5b68e95ed58841e410ada32b9896540"
+	OrchardForkCommit = "2fd15d3ec4ed336ec780aaf331c434cfc2daca54"
 )
 
 // nomadZipSHA256 is the SHA-256 of nomad_<NomadVersion>_<os>_<arch>.zip, keyed "os/arch".

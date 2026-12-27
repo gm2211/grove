@@ -1580,18 +1580,26 @@
       "models": []
     },
     "private-jobs/F7 A private pool shares only its models, read-only": {
-      "intent": "7f576fb521f56074",
+      "intent": "3fbd8f398a2a6831",
       "tests": [
+        "TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels",
+        "TestHealOrchardController_AllowsThePrivatePoolsModelFolder",
         "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
         "TestPoolConfigs_PrivateModels",
         "TestSpecValidate_PrivateModels",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/cli/serve_controller_heal.go",
         "Implementation internal/fleet/load.go",
         "Implementation internal/fleet/reconcile.go",
         "Implementation internal/fleet/types.go",
-        "Test-source internal/fleet/privatemodels_test.go"
+        "Implementation internal/install/controllerheal.go",
+        "Implementation internal/install/controlplane.go",
+        "Implementation internal/install/orchardunit.go",
+        "Test-source internal/fleet/privatemodels_test.go",
+        "Test-source internal/install/controllerheal_test.go",
+        "Test-source internal/install/orchardunit_test.go"
       ],
       "bounds": [],
       "models": []
