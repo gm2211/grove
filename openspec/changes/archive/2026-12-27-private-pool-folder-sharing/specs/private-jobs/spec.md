@@ -1,0 +1,36 @@
+## MODIFIED Requirements
+
+### Requirement: F7 A private pool shares only its models, read-only
+
+A pool's privateModels SHALL be accepted only on a network: offline macOS pool, with plain model
+names and a server path inside the share, and its VMs SHALL share exactly /Users/Shared/grove-models,
+read-only, so no home directory or other host file reaches a private job's guest. The Orchard controller
+grove runs SHALL allow that folder, read-only, only when fleet.yaml has such a pool, and SHALL never be
+started with that rule on an Orchard that does not know it.
+
+- Formal: none (a fixed host path and validation, checked by the fleet and serve tests)
+- Verify: test TestSpecValidate_PrivateModels
+- Verify: test TestPlan_PrivateModelsShareIsReadOnlyAndFixed
+- Verify: test TestPoolConfigs_PrivateModels
+- Verify: test TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels
+- Verify: test TestHealOrchardController_AllowsThePrivatePoolsModelFolder
+- Implementation: internal/fleet/types.go
+- Implementation: internal/fleet/load.go
+- Implementation: internal/fleet/reconcile.go
+- Implementation: internal/install/orchardunit.go
+- Implementation: internal/install/controlplane.go
+- Implementation: internal/install/controllerheal.go
+- Implementation: internal/cli/serve_controller_heal.go
+- Test-source: internal/fleet/privatemodels_test.go
+- Test-source: internal/install/orchardunit_test.go
+- Test-source: internal/install/controllerheal_test.go
+
+#### Scenario: privateModels on a shared pool
+
+- **WHEN** fleet.yaml gives a shared or isolated pool privateModels
+- **THEN** fleet.yaml does not load
+
+#### Scenario: A private pool is the only pool that shares a folder
+
+- **WHEN** fleet.yaml has a private pool and no hostXcode pool
+- **THEN** the controller allows /Users/Shared/grove-models read-only, and no other folder
