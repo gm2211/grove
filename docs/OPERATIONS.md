@@ -1622,7 +1622,8 @@ until the job is reloaded. `grove doctor` (`orchard-controller-unit`) and `grove
 running controller that differs from the rendered unit; install never restarts it.
 
 On macOS, `grove serve` does the steps below by itself (`install.HealOrchardController`, checked
-every 30 minutes, only while no job is pending or running): it rewrites a plist that differs from
+every 30 minutes, or every minute while a job keeps it from acting; only while no job is pending or
+running): it rewrites a plist that differs from
 the rendered one, reloads a controller that runs other flags or holds
 `ORCHARD_BOOTSTRAP_ADMIN_TOKEN`, waits up to two minutes for the controller to answer, and
 otherwise puts back a plist with the arguments that were running (never the token) and reloads
