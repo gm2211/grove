@@ -18,7 +18,7 @@ read the stored token, and it SHALL send the token in the Authorization header.
 - Implementation: internal/server/auth.go
 - Implementation: ui/eslint.config.js
 - Test-source: internal/server/auth_header_only_test.go
-- Test-source: ui/scripts/lint-rules.mjs
+- Implementation: ui/scripts/lint-rules.mjs
 
 #### Scenario: A page streams a job's log
 
@@ -100,3 +100,21 @@ the data on screen was fetched, so a re-render alone never changes them.
 
 - **WHEN** the fleet stops answering and the page re-renders
 - **THEN** the times stay those of the last data shown rather than advancing as if it were fresh
+
+### Requirement: U6 grove serves its own UI build with only its own scripts allowed
+
+grove SHALL serve the UI that ui/'s Vite build writes into internal/server/dist and embeds, and every
+UI response SHALL carry a Content Security Policy that lets only same-origin scripts and styles run,
+because the UI keeps its bearer token in localStorage.
+
+- Formal: none (HTTP headers on static responses; the handler tests read them)
+- Verify: test TestUIHandler_SetsSecurityHeaders
+- Verify: test TestUINotBuiltPage_HasNoInlineStyleOrScript
+- Implementation: internal/server/ui.go
+- Implementation: ui/vite.config.ts
+- Test-source: internal/server/ui_test.go
+
+#### Scenario: A fresh clone without a UI build
+
+- **WHEN** grove is built before `make ui` ran
+- **THEN** it serves a placeholder page with no inline script or style, under the same policy
