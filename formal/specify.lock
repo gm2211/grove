@@ -1721,13 +1721,15 @@
       "models": []
     },
     "private-jobs/F7 A private pool shares only its models, read-only": {
-      "intent": "3475d1511469670d",
+      "intent": "2189102a5dafc991",
       "tests": [
         "TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels",
         "TestControllerHealGate_StopsWaitingForAQuietMoment",
         "TestControllerHealLoop_LooksAgainSoonWhileBusy",
         "TestControllerUse",
         "TestHealOrchardController_AllowsThePrivatePoolsModelFolder",
+        "TestHealOrchardController_PutsBackWhatRanWhenLaunchdRefusesTheNewPlist",
+        "TestHealOrchardController_ReloadsInTheUserDomain",
         "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
         "TestPoolConfigs_PrivateModels",
         "TestSpecValidate_PrivateModels",

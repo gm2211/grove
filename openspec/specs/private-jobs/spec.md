@@ -121,6 +121,8 @@ grove runs SHALL allow that folder, read-only, only when fleet.yaml has such a p
 started with that rule on an Orchard that does not know it. When a job keeps grove from reloading that
 controller, grove SHALL look again within a minute, SHALL stop waiting for a moment without jobs after
 half an hour, and SHALL never reload it while a job of an isolated or unknown pool is pending or running.
+It SHALL find and reload the controller in the launchd domain it runs in, with or without a screen
+session, and SHALL put back what was running when launchd refuses the new one.
 
 - Formal: none (a fixed host path and validation, checked by the fleet and serve tests)
 - Verify: test TestSpecValidate_PrivateModels
@@ -128,6 +130,8 @@ half an hour, and SHALL never reload it while a job of an isolated or unknown po
 - Verify: test TestPoolConfigs_PrivateModels
 - Verify: test TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels
 - Verify: test TestHealOrchardController_AllowsThePrivatePoolsModelFolder
+- Verify: test TestHealOrchardController_ReloadsInTheUserDomain
+- Verify: test TestHealOrchardController_PutsBackWhatRanWhenLaunchdRefusesTheNewPlist
 - Verify: test TestControllerHealLoop_LooksAgainSoonWhileBusy
 - Verify: test TestControllerHealGate_StopsWaitingForAQuietMoment
 - Verify: test TestControllerUse
@@ -158,6 +162,11 @@ half an hour, and SHALL never reload it while a job of an isolated or unknown po
 - **WHEN** a job is running each time grove would reload the controller
 - **THEN** grove looks again every minute, and reloads it at the first look that finds no job, or after
   half an hour at the first one where every job runs in a shared pool
+
+#### Scenario: The control plane's account has no screen session
+
+- **WHEN** launchd runs the controller in user/<uid> and answers an error for gui/<uid>
+- **THEN** grove still sees that its arguments differ, and reloads it in user/<uid>
 
 ### Requirement: F8 A private VM goes only to a Mac that has the models
 

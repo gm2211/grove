@@ -162,3 +162,66 @@ func TestHealOrchardController_AllowsThePrivatePoolsModelFolder(t *testing.T) {
 		})
 	}
 }
+
+// The Studio's case: the control plane's account has no screen session, so launchd runs its agents
+// in user/<uid> and answers 125 for gui/<uid>. The drift is still seen, and the reload stays there.
+func TestHealOrchardController_ReloadsInTheUserDomain(t *testing.T) {
+	opts, cfgDir, plist, r := controllerHealFixture(t)
+	inUserDomain(r)
+	heal, err := HealOrchardController(context.Background(), r, opts, cfgDir, func(context.Context) error { return nil })
+	if err != nil || !heal.Restarted || heal.RolledBack {
+		t.Fatalf("heal = %+v, err = %v; want a reload", heal, err)
+	}
+	domain := fmt.Sprintf("user/%d", os.Getuid())
+	if !r.CalledWith("launchctl bootout "+domain+"/"+orchardControllerLabel) || !r.CalledWith("launchctl bootstrap "+domain+" "+plist) {
+		t.Fatalf("controller not reloaded in %s: %+v", domain, r.Calls)
+	}
+	for _, c := range r.Calls {
+		if c.Name == "launchctl" && c.Args[0] != "print" && strings.Contains(c.String(), "gui/") {
+			t.Fatalf("ran %s for a job in %s", c.String(), domain)
+		}
+	}
+	if len(checkOrchardControllerDrift(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})) == 0 {
+		t.Fatal("grove doctor doesn't see the controller in the user domain")
+	}
+}
+
+// A plist launchd refuses is swapped for what was running, never left with no controller loaded.
+func TestHealOrchardController_PutsBackWhatRanWhenLaunchdRefusesTheNewPlist(t *testing.T) {
+	opts, cfgDir, plist, r := controllerHealFixture(t)
+	inUserDomain(r)
+	program, args, _ := expectedControllerUnit(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
+	want, _ := renderControllerPlist(opts, cfgDir, program, args)
+	refusing := &refusingLaunchd{FakeRunner: r, plist: plist, refuse: want}
+	heal, err := HealOrchardController(context.Background(), refusing, opts, cfgDir, func(context.Context) error { return nil })
+	if err == nil || !heal.RolledBack || heal.Restarted {
+		t.Fatalf("heal = %+v, err = %v; want a rollback", heal, err)
+	}
+	got, _ := os.ReadFile(plist)
+	if refusing.loaded != string(got) || !strings.Contains(refusing.loaded, "<string>--insecure-allow-host-dirs</string>") {
+		t.Fatalf("launchd holds\n%s\nwant the arguments that were running", refusing.loaded)
+	}
+}
+
+func inUserDomain(r *FakeRunner) {
+	r.Script(fmt.Sprintf("launchctl print gui/%d/com.grove.orchard-controller", os.Getuid()),
+		FakeResult{Stderr: "Could not print domain: 125: Domain does not support specified action", Err: errors.New("exit status 125")})
+	r.Script(fmt.Sprintf("launchctl print user/%d/com.grove.orchard-controller", os.Getuid()), FakeResult{Stdout: driftLaunchctlPrint})
+}
+
+// refusingLaunchd refuses to bootstrap one plist text and remembers what it last loaded.
+type refusingLaunchd struct {
+	*FakeRunner
+	plist, refuse, loaded string
+}
+
+func (l *refusingLaunchd) Run(ctx context.Context, name string, args ...string) (string, string, error) {
+	if name == "launchctl" && args[0] == "bootstrap" {
+		text, _ := os.ReadFile(l.plist)
+		if string(text) == l.refuse {
+			return "", "Bootstrap failed: 5: Input/output error", errors.New("exit status 5")
+		}
+		l.loaded = string(text)
+	}
+	return l.FakeRunner.Run(ctx, name, args...)
+}

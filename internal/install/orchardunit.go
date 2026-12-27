@@ -227,12 +227,26 @@ func controllerUnitInstalled(opts Options) bool {
 	return err == nil
 }
 
+// loadedController finds the launchd domain that holds the controller's job, and what launchd says
+// about it. A LaunchAgent runs in gui/<uid> when its user logged in on the screen, but in user/<uid>
+// when the account has no screen session (`su`, ssh), where asking gui/<uid> only answers "Domain
+// does not support specified action".
+func loadedController(ctx context.Context, r Runner) (domain, printed string, ok bool) {
+	for _, kind := range []string{"gui", "user"} {
+		domain = fmt.Sprintf("%s/%d", kind, os.Getuid())
+		if out, _, err := r.Run(ctx, "launchctl", "print", domain+"/"+orchardControllerLabel); err == nil {
+			return domain, out, true
+		}
+	}
+	return "", "", false
+}
+
 // inspectRunningController asks the supervisor how the controller is running. ok is false when
 // it is not loaded or not running (nothing to compare).
 func inspectRunningController(ctx context.Context, r Runner, opts Options) (u runningUnit, ok bool) {
 	if opts.goos() == "darwin" {
-		out, _, err := r.Run(ctx, "launchctl", "print", fmt.Sprintf("gui/%d/%s", os.Getuid(), orchardControllerLabel))
-		if err != nil {
+		_, out, loaded := loadedController(ctx, r)
+		if !loaded {
 			return u, false
 		}
 		u = parseLaunchctlPrint(out)
