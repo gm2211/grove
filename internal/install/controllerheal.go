@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -64,7 +65,8 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 		return heal, nil // nothing to render from: the doctor says so
 	}
 	plistPath := filepath.Join(opts.LaunchAgentsDir(), orchardControllerLabel+".plist")
-	want, err := renderControllerPlist(opts, cfgDir, program, args)
+	background := controllerInBackground(ctx, r, plistPath)
+	want, err := renderControllerPlist(opts, cfgDir, program, args, background)
 	if err != nil {
 		return heal, err
 	}
@@ -92,16 +94,15 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 	}
 
 	// What to go back to: the arguments that were running, with the rendered environment (so
-	// never a bootstrap token). Without them, the old plist on disk.
-	rollback := string(onDisk)
-	if run, ok := inspectRunningController(ctx, r, opts); ok && len(run.Argv) > 0 {
-		if s, err := renderControllerPlist(opts, cfgDir, run.Argv[0], run.Argv[1:]); err == nil {
-			rollback = s
-		}
+	// never a bootstrap token). Without them there is no way back, so nothing is reloaded.
+	domain, _, loaded := loadedController(ctx, r)
+	run, ok := inspectRunningController(ctx, r, opts)
+	if !loaded || !ok || len(run.Argv) == 0 {
+		return heal, errors.New("could not read the running controller's arguments, so it was not reloaded")
 	}
-	domain, _, ok := loadedController(ctx, r)
-	if !ok {
-		return heal, fmt.Errorf("the controller left launchd before it could be reloaded")
+	rollback, err := renderControllerPlist(opts, cfgDir, run.Argv[0], run.Argv[1:], background)
+	if err != nil {
+		return heal, err
 	}
 	if err := reloadController(ctx, r, domain, plistPath); err != nil {
 		// The job is out of launchd now: never leave the fleet without a controller.
@@ -152,12 +153,12 @@ func updateControllerOrchard(ctx context.Context, r Runner, opts Options, cfgDir
 }
 
 // renderControllerPlist renders the controller's LaunchAgent as the control-plane install does.
-func renderControllerPlist(opts Options, cfgDir, program string, args []string) (string, error) {
+func renderControllerPlist(opts Options, cfgDir, program string, args []string, background bool) (string, error) {
 	logDir := opts.LogDir()
 	return RenderLaunchAgent(LaunchAgentSpec{
 		Label: orchardControllerLabel, Program: program, Args: args,
 		Env:       map[string]string{"ORCHARD_HOME": controlPlaneOrchardHome(cfgDir)},
-		KeepAlive: true, RunAtLoad: true,
+		KeepAlive: true, RunAtLoad: true, Background: background,
 		StdoutPath: filepath.Join(logDir, "orchard-controller.log"),
 		StderrPath: filepath.Join(logDir, "orchard-controller.err.log"),
 	})

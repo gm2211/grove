@@ -241,6 +241,16 @@ func loadedController(ctx context.Context, r Runner) (domain, printed string, ok
 	return "", "", false
 }
 
+// controllerInBackground says whether the controller's plist at path must be loadable without a
+// screen session: its job runs in user/<uid> now, or, while it isn't loaded, its plist already says so.
+func controllerInBackground(ctx context.Context, r Runner, path string) bool {
+	if domain, _, ok := loadedController(ctx, r); ok {
+		return strings.HasPrefix(domain, "user/")
+	}
+	onDisk, err := os.ReadFile(path)
+	return err == nil && strings.Contains(string(onDisk), "<key>LimitLoadToSessionType</key>")
+}
+
 // inspectRunningController asks the supervisor how the controller is running. ok is false when
 // it is not loaded or not running (nothing to compare).
 func inspectRunningController(ctx context.Context, r Runner, opts Options) (u runningUnit, ok bool) {

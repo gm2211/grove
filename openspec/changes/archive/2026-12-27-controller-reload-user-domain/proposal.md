@@ -10,10 +10,13 @@ got its folder rule. `grove doctor` left its controller check out for the same r
 ## What Changes
 
 - The controller is looked up in gui/<uid>, then user/<uid>, and reloaded where it was found.
+- A controller that runs in user/<uid> gets `LimitLoadToSessionType: [Background]` in its plist.
+  Without it launchd takes the agent for the screen session's only and refuses to load it there (error
+  5, tried on a live Mac with a dummy job). `grove install` renders the same plist.
 - If launchd refuses the new plist, grove loads the arguments that were running again, instead of
   leaving the fleet with no controller.
 
 ## Impact
 
-- `internal/install/orchardunit.go`, `internal/install/controllerheal.go`; requirement F7 in
+- `orchardunit.go`, `controllerheal.go`, `controlplane.go` and `render.go` in `internal/install`; requirement F7 in
   `private-jobs`.

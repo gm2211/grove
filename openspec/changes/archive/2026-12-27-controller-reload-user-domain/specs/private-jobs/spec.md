@@ -20,6 +20,7 @@ session, and SHALL put back what was running when launchd refuses the new one.
 - Verify: test TestHealOrchardController_AllowsThePrivatePoolsModelFolder
 - Verify: test TestHealOrchardController_ReloadsInTheUserDomain
 - Verify: test TestHealOrchardController_PutsBackWhatRanWhenLaunchdRefusesTheNewPlist
+- Verify: test TestControlPlanePlan_ControllerPlistInTheUserDomain
 - Verify: test TestControllerHealLoop_LooksAgainSoonWhileBusy
 - Verify: test TestControllerHealGate_StopsWaitingForAQuietMoment
 - Verify: test TestControllerUse
@@ -29,6 +30,7 @@ session, and SHALL put back what was running when launchd refuses the new one.
 - Implementation: internal/install/orchardunit.go
 - Implementation: internal/install/controlplane.go
 - Implementation: internal/install/controllerheal.go
+- Implementation: internal/install/render.go
 - Implementation: internal/cli/serve_controller_heal.go
 - Test-source: internal/fleet/privatemodels_test.go
 - Test-source: internal/install/orchardunit_test.go
@@ -54,4 +56,5 @@ session, and SHALL put back what was running when launchd refuses the new one.
 #### Scenario: The control plane's account has no screen session
 
 - **WHEN** launchd runs the controller in user/<uid> and answers an error for gui/<uid>
-- **THEN** grove still sees that its arguments differ, and reloads it in user/<uid>
+- **THEN** grove still sees that its arguments differ, and reloads it in user/<uid> from a plist that names
+  the Background session, without which launchd refuses to load it there
