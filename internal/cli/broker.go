@@ -345,6 +345,9 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		}
 		resp, err := c.BrokerSyncRequest(ctx, caMade, report, tsReport, req.HeaderValue())
 		if err != nil {
+			if selfUpdate != nil && ctx.Err() == nil {
+				selfUpdate.unreached(time.Now())
+			}
 			return nil, err
 		}
 		mu.Lock()

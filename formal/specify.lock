@@ -1164,11 +1164,12 @@
       "models": []
     },
     "fleet/F3 A worker goes back to what worked": {
-      "intent": "31a4dbf20e5a3122",
+      "intent": "ff47986b7fd40cec",
       "tests": [
         "TestAVersionAWorkerWentBackFromIsOver",
         "TestGoBack_OneStepToTheRecordedCopy",
         "TestRollout_EachWorkerHearsItsOwnTurn",
+        "TestWorkerGuard_ANetworkOutageIsNotTheReleasesFault",
         "report: reports/junit.xml"
       ],
       "bindings": [
