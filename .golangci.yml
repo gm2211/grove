@@ -1,5 +1,5 @@
-# golangci-lint v2. Run by CI's go job and scripts/check.sh: `go run
-# github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run`.
+# golangci-lint v2, built from tools/golangci-lint (pinned by its go.sum). Run by CI's go job and
+# scripts/check.sh.
 #
 # Only rules that hold an invariant are on; the linters golangci enables by default are off, so a
 # finding here always means one of these rules broke.
