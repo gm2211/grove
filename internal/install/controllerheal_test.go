@@ -49,7 +49,7 @@ func TestHealOrchardController_ReloadsADriftedController(t *testing.T) {
 		t.Fatalf("heal = %+v", heal)
 	}
 	got, _ := os.ReadFile(plist)
-	program, args, _ := expectedControllerUnit(opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
+	program, args, _ := expectedControllerUnit(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
 	want, _ := renderControllerPlist(opts, cfgDir, program, args)
 	if string(got) != want {
 		t.Fatalf("plist =\n%s\nwant the rendered one:\n%s", got, want)
@@ -96,7 +96,7 @@ func TestHealOrchardController_RollsBackWhenTheControllerNeverAnswers(t *testing
 // A controller that runs the rendered unit, from the rendered plist, is left alone.
 func TestHealOrchardController_LeavesAMatchingControllerAlone(t *testing.T) {
 	opts, cfgDir, plist, r := controllerHealFixture(t)
-	program, args, _ := expectedControllerUnit(opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
+	program, args, _ := expectedControllerUnit(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
 	want, _ := renderControllerPlist(opts, cfgDir, program, args)
 	if err := os.WriteFile(plist, []byte(want), 0o644); err != nil {
 		t.Fatal(err)
@@ -111,5 +111,54 @@ func TestHealOrchardController_LeavesAMatchingControllerAlone(t *testing.T) {
 		if c.Name == "launchctl" && c.Args[0] != "print" {
 			t.Fatalf("ran %s on a matching controller", c.String())
 		}
+	}
+}
+
+// With a private pool in fleet.yaml, the controller is reloaded with the model folder's read-only
+// rule, but only onto an Orchard that knows the flag: an older one is replaced first, and never
+// started with it.
+func TestHealOrchardController_AllowsThePrivatePoolsModelFolder(t *testing.T) {
+	const rule = "<string>--host-dir-policies=/Users/Shared/grove-models:ro</string>"
+	for name, tc := range map[string]struct {
+		help, version    string
+		regular          bool
+		want, downloaded bool
+	}{
+		"knows the flag":             {help: "--host-dir-policies strings", version: "0.1.200", regular: true, want: true},
+		"older, updated by a worker": {help: "--listen string", version: "0.1.200"},
+		"older, its own binary":      {help: "--listen string", version: "0.1.200", regular: true, downloaded: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts, cfgDir, plist, r := controllerHealFixture(t)
+			opts.GroveVersion = tc.version
+			opts.LookPath = func(string) (string, error) { return "", errors.New("not found") }
+			if err := os.WriteFile(filepath.Join(cfgDir, "fleet.yaml"), []byte(privateModelsFleet), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			program := filepath.Join(orchardBinDir(opts), orchardBinName)
+			if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.regular {
+				if err := os.WriteFile(program, []byte("orchard"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Symlink("/nowhere/orchard", program); err != nil {
+				t.Fatal(err)
+			}
+			r.Script(program+" controller run --help", FakeResult{Stdout: tc.help})
+			_, err := HealOrchardController(context.Background(), r, opts, cfgDir, func(context.Context) error { return nil })
+			got, _ := os.ReadFile(plist)
+			if strings.Contains(string(got), rule) != tc.want {
+				t.Errorf("rule in the plist = %v, want %v (err %v):\n%s", !tc.want, tc.want, err, got)
+			}
+			fetched := false
+			for _, c := range r.Calls {
+				fetched = fetched || strings.Contains(c.String(), "/releases/download/v"+tc.version+"/")
+			}
+			if fetched != tc.downloaded {
+				t.Errorf("fetched the release's Orchard = %v, want %v (err %v)", fetched, tc.downloaded, err)
+			}
+		})
 	}
 }
