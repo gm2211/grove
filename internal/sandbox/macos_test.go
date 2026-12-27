@@ -204,16 +204,18 @@ func TestRunMacOS_Timeout(t *testing.T) {
 
 func TestRunMacOS_Cancel(t *testing.T) {
 	h := newMacHarness(t)
+	var out lockedBuffer
+	h.runner.Stdout = &out
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		for !h.vm.ran("nohup /bin/bash -c ") {
+		// The script says when its trap is set: on a slow machine no fixed wait is long enough.
+		for !strings.Contains(out.String(), "ready") {
 			time.Sleep(time.Millisecond)
 		}
-		time.Sleep(200 * time.Millisecond)
 		cancel()
 	}()
 
-	if code := h.runner.Run(ctx, macRequest("trap 'exit 130' TERM\nwhile :; do sleep 0.05; done\n")); code != 130 {
+	if code := h.runner.Run(ctx, macRequest("trap 'exit 130' TERM\necho ready\nwhile :; do sleep 0.05; done\n")); code != 130 {
 		t.Fatalf("Run = %d, want the job's own 130 from its TERM trap; stderr:\n%s", code, h.stderr.String())
 	}
 	if !h.orchard.wasDeleted("macos-mac1-0") {

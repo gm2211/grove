@@ -348,6 +348,7 @@ function WorkerNode({ w, on, dim, onPick }: { w: WorkerView; on: boolean; dim: b
   if (status === "snoozed" && e?.snoozedUntil) parts.push(`snoozed until ${formatClock(e.snoozedUntil)}`);
   else if (status === "offline") parts.push("not checking in");
   else if (status === "paused") parts.push(`paused · ${(e?.pauseReasons ?? ["operator"]).join(", ")}`);
+  else if (status === "overloaded") parts.push("Mac overloaded · no new jobs");
   else {
     if (e?.capacity?.cpu) parts.push(`${e.capacity.cpu} cores`);
     if (e?.capacity?.memoryMiB) parts.push(`${Math.round(e.capacity.memoryMiB / 1024)} GB`);
