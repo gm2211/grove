@@ -130,12 +130,12 @@
         {
           "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchRunForever",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         }
       ]
     },
@@ -144,37 +144,42 @@
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchClockRuns",
+          "expect": "fails",
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchFixed",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchOperator",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         }
       ]
     },
@@ -876,7 +881,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
+        "spec/quint/dispatch.qnt 05a865f84c7cfe35b9306a16f2fcc1c49c0dcff8d2f51e972fbce46b8495a377"
       ]
     },
     "dispatch/L4 A snooze never fails a job": {
@@ -892,7 +897,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
+        "spec/quint/dispatch.qnt 05a865f84c7cfe35b9306a16f2fcc1c49c0dcff8d2f51e972fbce46b8495a377"
       ]
     },
     "dispatch/L5 Sealed-pool jobs terminate": {

@@ -49,6 +49,7 @@ check L3  dispatch.qnt dispatchFixed            temporal  terminates            
 check L3  dispatch.qnt dispatchRunForever       temporal  terminates                   fails
 check L4  dispatch.qnt dispatchFixed            invariant neverFailedForSnooze         holds
 check L4  dispatch.qnt dispatchFixed            invariant neverLost                    holds
+check L4  dispatch.qnt dispatchClockRuns        invariant neverLost                    fails
 check L4  dispatch.qnt dispatchFixed            temporal  runsAfterSnooze              holds
 check L4  dispatch.qnt dispatchBuggy            invariant neverFailedForSnooze         fails
 check L4  dispatch.qnt dispatchBuggy            temporal  runsAfterSnooze              fails

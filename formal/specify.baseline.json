@@ -230,8 +230,6 @@
     "ui/src/components/MapDetail.tsx": "269bb4ef86be7ce2f37c083504fcfee438a983ee4320a5177dc0ed078f2b8ca4",
     "ui/src/components/PendingJoins.tsx": "b229498583ae4ea1ad0e80477acdc6753a01d9295d64b49dc372927512b845ba",
     "ui/src/components/PrivateRepoSourcing.tsx": "9cd7292addfca2896ba021279c7457b62f461eb063fd4a1210ca1d58cff9e5fe",
-    "ui/src/components/StatusPill.tsx": "cf13d6c558b005440d9b83a60773115a66b8722cc644421c7a0b5834f71166f0",
-    "ui/src/lib/fleetModel.ts": "2adb24fb76543bb5901d91dcd99e97adeb66e23789f9a755e7acf5d30ef868c2",
     "ui/src/lib/format.ts": "0111ee30db32426ec57bc8b7d892ee49e2ef326842359773ed3a8779cd40bb49",
     "ui/src/lib/settings.ts": "a243167698fb3dad25aec3334ccf122703166fe6496cf7d2cf042913528d11ea",
     "ui/src/main.tsx": "638abc1edda081dead002396448a3967c5aaf59756e5f26bccc1f67f9557bf53",
@@ -239,13 +237,11 @@
     "ui/src/pages/Dispatch.tsx": "ef5047e132ebb479bb20acd1229e79fac7775d943f5325dd3c048741d890eee7",
     "ui/src/pages/JobDetail.tsx": "3adc8634f01c2857cd097527580cb16aee2a0d1639f2771da055f0ec645f447f",
     "ui/src/pages/Jobs.tsx": "fc969d303c2373fcfb8421bf7840eec04153d25cd4f34310caf878d4e7e12e0a",
-    "ui/src/pages/Map.tsx": "1703b7dae3585c9c17db0fff97604ea99e7c430b3b47ddfa7c4b9c5b88317af8",
     "ui/src/pages/Settings.tsx": "8087efe8ff2652724f23be4522e832dde5dfe42d60e2c2079752f1664b97b705",
     "ui/src/vite-env.d.ts": "dbfbc29592f7a4f9984179211cc3c13fdc1a2c91a31cffd99e0132a80373be87",
     "ui/vite.config.ts": "6966b25386e08749161c42cbe62fccefe0122723ee929dd9f3505f825ca99a52"
   },
   "findings": {
-    "[\"dispatch/L4 A snooze never fails a job\",\"no-before\",\"neverLost has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "b71c62fb32362a7e6ae32d05c6eb0c004c4b3df599f2404b2f970e72c5461a63",
     "[\"dispatch/S2 Attempt accounting is fair\",\"no-before\",\"accounting has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "0935d177ebe2720a7e96a99fcfb9e1b4dabcd2f9b6e9fdf03761ae297e6c6ad9",
     "[\"dispatch/L11 Shared-pool jobs terminate\",\"no-before\",\"terminates has no expect=fails link, so nothing shows it can fail; link a before model or mutation\"]": "fd60b5d5ca1f7ce96cb96b986a7f64d9f191d63d291b3db1040b487870baf6ad",
     "[\"dispatch/L11 Shared-pool jobs terminate\",\"no-verify\",\"no Verify line ties its checks to a test; add \\\"Verify: test <test name>\\\"\"]": "fd60b5d5ca1f7ce96cb96b986a7f64d9f191d63d291b3db1040b487870baf6ad"
