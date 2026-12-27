@@ -105,7 +105,14 @@ jobs:
 
       - run: spec/check.sh
 
-      # The Go test results the requirements' `Verify: test` lines name, for the gate.
+      # The UI's unit tests (Vitest), named by ui/U2-U5. Their report joins the Go one in
+      # reports/junit.xml, the one report the gate reads.
+      - name: UI unit tests
+        run: |
+          (cd ui && npm ci && npm test)
+          python3 -B spec/merge-junit.py reports/junit.xml reports/ui-junit.xml
+
+      # The Go and UI test results the requirements' `Verify: test` lines name, for the gate.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -163,15 +170,20 @@ jobs:
         working-directory: ui
         run: |
           npm ci
+          npm run lint
           npm run build
 
-  # Linters for the scripts around the Go code: Ruff (ruff.toml) and RuboCop on the generated
-  # Homebrew formula (.rubocop.yml). golangci-lint (.golangci.yml: forbidigo for F7, depguard on the
-  # import boundaries .ael declares) and go vet run in the go job.
+  # Linters for the scripts around the Go code: ShellCheck, Ruff (ruff.toml), RuboCop on the
+  # generated Homebrew formula (.rubocop.yml) and PSScriptAnalyzer on the Windows installer. The
+  # UI's ESLint runs in the ui job above; golangci-lint (.golangci.yml: forbidigo for F7, depguard
+  # on the import boundaries .ael declares) and go vet run in the go job.
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
       - name: Ruff
         run: |
@@ -183,3 +195,10 @@ jobs:
         run: |
           gem install --user-install --no-document rubocop -v 1.93.0
           "$(ruby -e 'print Gem.user_dir')/bin/rubocop"
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $found = Invoke-ScriptAnalyzer -Path scripts -Recurse
+          $found | Format-Table -AutoSize -Wrap
+          if ($found) { exit 1 }

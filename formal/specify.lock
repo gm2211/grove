@@ -84,6 +84,9 @@
         }
       ]
     },
+    "cli/C1 A failed command exits non-zero and says why once": {
+      "waived": "a process exit path with no state to model; the tests run the binary"
+    },
     "dispatch/H1 The job history is bounded": {
       "waived": "an age and count filter over terminal records, taken under each job's lock; S24's model covers the records that stay"
     },
@@ -560,6 +563,9 @@
     "install/I8 An operator unlocks a worker's keychain from the command line": {
       "waived": "one request and a bounded poll of a status word; the tests drive the reader, the wait and the report"
     },
+    "install/I9 The Windows GPU-node installer never stores a login password": {
+      "waived": "a PowerShell script; the test reads the embedded copy that grove ships"
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -739,6 +745,9 @@
     "release/R1 The Homebrew formula installs only this repository's releases": {
       "waived": "the formula is generated text with no state to model; the test reads the committed file"
     },
+    "release/R10 A macOS image is accepted only after its Nomad ran a job": {
+      "waived": "a build-time script over Nomad's API; the test runs it against stubbed nomad and curl"
+    },
     "release/R2 A release from one Mac pushes only a tag": {
       "waived": "a shell script over git and two other scripts, with no state to model; the tests run it against a throwaway origin"
     },
@@ -754,8 +763,35 @@
     "release/R6 A macOS image is built with its pinned Go and scanned whole": {
       "waived": "host scripts around go and hdiutil; the tests run the first and read the mount options of the others"
     },
+    "release/R7 Autorelease cuts a release only for shipped changes at main's tip": {
+      "waived": "a shell script over git history and one GitHub API read, with no state to model; the tests run it against a throwaway origin"
+    },
+    "release/R8 The docs show only images that exist and screenshots of the mock UI": {
+      "waived": "static files; the tests read them"
+    },
+    "release/R9 A Linux worker runs x86_64 binaries through Rosetta when the VM has it": {
+      "waived": "a boot script over mount and binfmt_misc; the test runs it with those paths in a temporary directory"
+    },
     "secrets/S10 Secrets reach one place": {
       "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
+    },
+    "ui/U1 The operator token travels only in the Authorization header": {
+      "waived": "a structural property of the UI's imports and calls, enforced by ESLint rules in ui/eslint.config.js with fixtures in ui/scripts/lint-rules.mjs; the server side is a request test"
+    },
+    "ui/U2 One status has one tone everywhere": {
+      "waived": "a lookup table; the unit tests read every entry"
+    },
+    "ui/U3 The map says when grove or Tailscale trails the latest": {
+      "waived": "string formatting over reported versions; the unit tests cover each case"
+    },
+    "ui/U4 A job's log shows only that job's lines": {
+      "waived": "React state over one stream; the hook tests drive the stream's callbacks"
+    },
+    "ui/U5 Times on screen are measured to when their data was fetched": {
+      "waived": "arithmetic over timestamps; the unit test pins the clock elsewhere"
+    },
+    "ui/U6 grove serves its own UI build with only its own scripts allowed": {
+      "waived": "HTTP headers on static responses; the handler tests read them"
     }
   },
   "review": {
@@ -899,6 +935,20 @@
         "Implementation internal/broker/sync.go",
         "Test-source internal/broker/proxy_test.go",
         "Test-source internal/broker/sync_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "cli/C1 A failed command exits non-zero and says why once": {
+      "intent": "420d0e15e15e3c46",
+      "tests": [
+        "TestMain_ExitErrorExitsWithItsCodeAndNoGroveLine",
+        "TestMain_FailedCommandPrintsOneGroveLineAndExitsOne",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation cmd/grove/main.go",
+        "Test-source cmd/grove/main_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1601,6 +1651,20 @@
       "bounds": [],
       "models": []
     },
+    "install/I9 The Windows GPU-node installer never stores a login password": {
+      "intent": "2edf62edee08dfd3",
+      "tests": [
+        "TestInstallWindowsEmbedded",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation scripts/embed.go",
+        "Implementation scripts/install-windows.ps1",
+        "Test-source scripts/embed_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "intent": "b1564a87d2866147",
       "tests": [
@@ -1893,6 +1957,19 @@
       "bounds": [],
       "models": []
     },
+    "release/R10 A macOS image is accepted only after its Nomad ran a job": {
+      "intent": "f4f168d1a7dc8b23",
+      "tests": [
+        "TestVerifyNomad_AcceptsOnlyAJobThatRanAndPrintedTheMarker",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/macos-worker/scripts/verify-nomad.sh",
+        "Test-source scripts/worker_image_scripts_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "release/R2 A release from one Mac pushes only a tag": {
       "intent": "78ab02170adad54a",
       "tests": [
@@ -1992,6 +2069,52 @@
       "bounds": [],
       "models": []
     },
+    "release/R7 Autorelease cuts a release only for shipped changes at main's tip": {
+      "intent": "6617477c758ad679",
+      "tests": [
+        "TestAutorelease_CommitBehindMainsTipCutsNoRelease",
+        "TestAutorelease_DocsOnlyChangeCutsNoRelease",
+        "TestAutorelease_ShippedChangeAtMainsTipRaisesThePatch",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation .github/scripts/next-release-tag.sh",
+        "Test-source scripts/autorelease_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R8 The docs show only images that exist and screenshots of the mock UI": {
+      "intent": "38b6d30d33b603c8",
+      "tests": [
+        "TestDocs_EveryDiagramHasItsSceneAndRenders",
+        "TestDocs_EveryLinkedImageExists",
+        "TestDocs_ScreenshotsAreOnlyWhatTheCaptureScriptWrites",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation docs/diagrams/architecture.excalidraw",
+        "Implementation docs/diagrams/credential-broker.excalidraw",
+        "Implementation docs/screenshots/walkthrough.gif",
+        "Implementation ui/scripts/screenshots.mjs",
+        "Test-source internal/conformance/docs_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R9 A Linux worker runs x86_64 binaries through Rosetta when the VM has it": {
+      "intent": "0fc5b41384444836",
+      "tests": [
+        "TestRosettaBinfmt_RegistersTheDocumentedMagicOnlyWithTheShare",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/linux-worker/files/rosetta-binfmt.sh",
+        "Test-source scripts/worker_image_scripts_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "secrets/S10 Secrets reach one place": {
       "intent": "364a51f5c23ad04b",
       "tests": [
@@ -2006,6 +2129,100 @@
         "Implementation internal/gitauth/gitauth.go",
         "Implementation internal/secrets/secrets.go",
         "Test-source internal/dispatch/secrets_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U1 The operator token travels only in the Authorization header": {
+      "intent": "72be90db67fd89ce",
+      "tests": [
+        "TestAuth_TokenInTheURLIsNeverAccepted",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/auth.go",
+        "Implementation ui/eslint.config.js",
+        "Implementation ui/scripts/lint-rules.mjs",
+        "Implementation ui/src/api/client.ts",
+        "Test-source internal/server/auth_header_only_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U2 One status has one tone everywhere": {
+      "intent": "9c522d4106004749",
+      "tests": [
+        "U2 an unknown or missing status is grey",
+        "U2 every job, worker and VM status maps to its documented tone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/StatusPill.tsx",
+        "Implementation ui/src/lib/tone.ts",
+        "Implementation ui/src/pages/JobDetail.tsx",
+        "Implementation ui/src/pages/Jobs.tsx",
+        "Test-source ui/src/lib/tone.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U3 The map says when grove or Tailscale trails the latest": {
+      "intent": "4476ecf3bbf5c7f7",
+      "tests": [
+        "U3 groveFact says a worker is behind the control plane",
+        "U3 olderVersion compares release versions numerically",
+        "U3 tailscaleFact names an available update and a failed one",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/MapDetail.tsx",
+        "Implementation ui/src/lib/facts.ts",
+        "Test-source ui/src/lib/facts.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U4 A job's log shows only that job's lines": {
+      "intent": "d3078bc538e903eb",
+      "tests": [
+        "U4 a disabled log opens no stream",
+        "U4 switching jobs clears the log and ignores lines from the previous stream",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/LogViewer.tsx",
+        "Implementation ui/src/lib/useJobLog.ts",
+        "Test-source ui/src/lib/useJobLog.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U5 Times on screen are measured to when their data was fetched": {
+      "intent": "0c3dadfff3d313c6",
+      "tests": [
+        "U5 elapsed, waiting and expiry times are measured to the fetch time",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/PendingJoins.tsx",
+        "Implementation ui/src/lib/format.ts",
+        "Implementation ui/src/pages/Map.tsx",
+        "Test-source ui/src/lib/format.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U6 grove serves its own UI build with only its own scripts allowed": {
+      "intent": "f43b817ca8114c45",
+      "tests": [
+        "TestUIHandler_SetsSecurityHeaders",
+        "TestUINotBuiltPage_HasNoInlineStyleOrScript",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/ui.go",
+        "Implementation ui/vite.config.ts",
+        "Test-source internal/server/ui_test.go"
       ],
       "bounds": [],
       "models": []

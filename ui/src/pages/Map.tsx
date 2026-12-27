@@ -5,12 +5,12 @@ import { api } from "../api/client";
 import type { Job } from "../api/types";
 import { View, ViewHead } from "../components/Layout";
 import { RefreshIcon } from "../components/Icons";
-import { TONES, toneOf, type Tone } from "../components/StatusPill";
+import { TONES, toneOf, type Tone } from "../lib/tone";
 import { StuckVMs } from "../components/StuckVMs";
 import { PendingJoins } from "../components/PendingJoins";
 import { MapDetail } from "../components/MapDetail";
 import { buildFleetModel, workerStatus, type FleetModel, type VMView, type WorkerView } from "../lib/fleetModel";
-import { formatClock, formatShort, parseGoDurationMs, shortRepo } from "../lib/format";
+import { formatClock, formatShort, parseGoDurationMs, shortRepo, msSince } from "../lib/format";
 
 /**
  * The live map, after Argos's, laid out the way a job travels: the per-pool queue, then the
@@ -99,7 +99,7 @@ export function MapPage() {
       {view === "graph" ? (
         <>
           <Crumbs sel={sel} />
-          <Graph model={model} sel={sel} pick={pick} />
+          <Graph model={model} sel={sel} pick={pick} now={updated} />
         </>
       ) : (
         <VMTable model={model} onPick={(w, v) => { pick({ w, v }); setView("graph"); }} />
@@ -174,10 +174,13 @@ function Graph({
   model,
   sel,
   pick,
+  now,
 }: {
   model: FleetModel;
   sel: Selection;
   pick: (s: { w?: string; v?: string; j?: string }) => void;
+  /** When the data on screen was fetched; elapsed and waiting times are measured to it. */
+  now: number;
 }) {
   // A queued job hasn't been placed yet: light up the workers and VMs its pool could land on.
   const queuedPool = sel.job?.status === "pending" ? sel.job.request.pool : undefined;
@@ -195,6 +198,7 @@ function Graph({
           <QueuedNode
             key={j.id}
             job={j}
+            now={now}
             on={sel.job?.id === j.id}
             dim={queuedPool ? sel.job?.id !== j.id : !!sel.worker && !workerPools.has(j.request.pool)}
             onPick={() => pick({ j: j.id })}
@@ -245,6 +249,7 @@ function Graph({
           <JobNode
             key={j.id}
             job={j}
+            now={now}
             on={sel.job?.id === j.id}
             dim={!!sel.job && sel.job.id !== j.id}
             onPick={() => pick({ w: sel.worker?.name, v: sel.vm?.vm.name, j: j.id })}
@@ -406,9 +411,9 @@ function jobSub(j: Job): string {
   return j.request.script.split("\n")[0];
 }
 
-function JobNode({ job, on, dim, onPick }: { job: Job; on: boolean; dim: boolean; onPick: () => void }) {
+function JobNode({ job, now, on, dim, onPick }: { job: Job; now: number; on: boolean; dim: boolean; onPick: () => void }) {
   const started = job.startedAt ? Date.parse(job.startedAt) : undefined;
-  const end = job.finishedAt ? Date.parse(job.finishedAt) : Date.now();
+  const end = job.finishedAt ? Date.parse(job.finishedAt) : now;
   const elapsed = started ? end - started : 0;
   const limit = parseGoDurationMs(job.request.timeout);
   const running = job.status === "running";
@@ -434,14 +439,14 @@ function JobNode({ job, on, dim, onPick }: { job: Job; on: boolean; dim: boolean
   );
 }
 
-function QueuedNode({ job, on, dim, onPick }: { job: Job; on: boolean; dim: boolean; onPick: () => void }) {
+function QueuedNode({ job, now, on, dim, onPick }: { job: Job; now: number; on: boolean; dim: boolean; onPick: () => void }) {
   return (
     <Node
       tone="blue"
       name={job.id}
       badge={job.request.pool}
       sub={job.pendingReason ?? jobSub(job)}
-      metric={`waiting ${formatShort(Date.now() - Date.parse(job.submittedAt))}`}
+      metric={`waiting ${formatShort(msSince(job.submittedAt, now))}`}
       pct={0}
       on={on}
       dim={dim}

@@ -197,3 +197,20 @@ failed unlock as an error, or still waiting.
 
 - **WHEN** the operator runs `grove worker unlock-keychain studio` and types the password
 - **THEN** the command waits for studio's broker and prints Unlocked once it reports the keychain unlocked
+
+### Requirement: I9 The Windows GPU-node installer never stores a login password
+
+scripts/install-windows.ps1, which `grove setup --remote` uploads and runs on a Windows machine
+byte for byte, SHALL never store a Windows login password, enable automatic logon or build a secure
+string from one.
+
+- Formal: none (a PowerShell script; the test reads the embedded copy that grove ships)
+- Verify: test TestInstallWindowsEmbedded
+- Implementation: scripts/install-windows.ps1
+- Implementation: scripts/embed.go
+- Test-source: scripts/embed_test.go
+
+#### Scenario: The PC is not logged in
+
+- **WHEN** the scheduled task is registered while nobody is logged in at the PC
+- **THEN** it starts at the next logon, and no password is saved for an automatic one
