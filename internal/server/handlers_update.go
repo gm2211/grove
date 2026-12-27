@@ -3,6 +3,8 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -59,7 +61,69 @@ const (
 	// GroveSitesHeader lists the sites beyond the base list that jobs reached through the worker's
 	// broker (broker.Sites), comma-separated.
 	GroveSitesHeader = "Grove-Other-Sites"
+	// GroveVMDisksHeader carries how many GB of the worker Mac's disk each of its running VMs
+	// holds ("name=gb,name=gb"), so the fleet reconciler can rebuild an idle one that grew past
+	// its pool's limit (fleet.VMDisks). Names and numbers only.
+	GroveVMDisksHeader = "Grove-Vm-Disks"
 )
+
+// maxVMDisks bounds the VMs one report names.
+const maxVMDisks = 32
+
+// FormatVMDisks writes sizes as the GroveVMDisksHeader value, by name, for a stable header.
+func FormatVMDisks(sizes map[string]int) string {
+	names := make([]string, 0, len(sizes))
+	for n := range sizes {
+		if validVMDiskName(n) && sizes[n] >= 0 {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	if len(names) > maxVMDisks {
+		names = names[:maxVMDisks]
+	}
+	parts := make([]string, len(names))
+	for i, n := range names {
+		parts[i] = n + "=" + strconv.Itoa(sizes[n])
+	}
+	return strings.Join(parts, ",")
+}
+
+// ParseVMDisks reads a GroveVMDisksHeader value strictly: a malformed pair is left out, never
+// guessed at.
+func ParseVMDisks(v string) map[string]int {
+	out := map[string]int{}
+	if v == "" {
+		return nil
+	}
+	for _, pair := range strings.Split(v, ",") {
+		if len(out) >= maxVMDisks {
+			break
+		}
+		name, gb, ok := strings.Cut(pair, "=")
+		n, err := strconv.Atoi(gb)
+		if !ok || err != nil || n < 0 || n > 1_000_000 || !validVMDiskName(name) {
+			continue
+		}
+		out[name] = n
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func validVMDiskName(n string) bool {
+	if n == "" || len(n) > 63 {
+		return false
+	}
+	for _, c := range n {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
 
 // Update modes: how a grove keeps itself current.
 const (
@@ -107,6 +171,8 @@ type GroveReport struct {
 	// OtherSites are the sites beyond the base list that jobs reached from this worker since its
 	// broker started. For an operator's eyes: a site's name can say what a job works on.
 	OtherSites []string `json:"otherSites,omitempty"`
+	// VMDisks is how many GB of this worker Mac's disk each running VM holds, by VM name.
+	VMDisks map[string]int `json:"vmDisks,omitempty"`
 }
 
 // SetHeaders writes r into h as the report headers.
@@ -130,6 +196,9 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	if len(r.OtherSites) > 0 {
 		h.Set(GroveSitesHeader, strings.Join(r.OtherSites, ","))
 	}
+	if v := FormatVMDisks(r.VMDisks); v != "" {
+		h.Set(GroveVMDisksHeader, v)
+	}
 	if !r.CheckedAt.IsZero() {
 		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
 	}
@@ -147,6 +216,7 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 		Refused:     cleanReportField(h.Get(GroveRefusedHeader)),
 	}
 	r.OtherSites = broker.ParseSites(h.Get(GroveSitesHeader))
+	r.VMDisks = ParseVMDisks(h.Get(GroveVMDisksHeader))
 	if l, ok := fleet.ParseHostLoad(h.Get(GroveHostLoadHeader)); ok {
 		r.HostLoad = &l
 	}

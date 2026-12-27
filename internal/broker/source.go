@@ -69,6 +69,42 @@ type tartVM struct {
 	Name    string `json:"Name"`
 	Source  string `json:"Source"`
 	Running bool   `json:"Running"`
+	// Size is the VM's disk on the host in GB, as Tart counts it; SizeOnDisk, from a Tart that
+	// reports it, is what the host really holds (a sparse disk image holds less than it says).
+	Size       int  `json:"Size"`
+	SizeOnDisk *int `json:"SizeOnDisk"`
+}
+
+// DiskGB says how many GB of this Mac's disk each running Orchard VM holds, by Orchard name (the
+// largest when Orchard runs two under one name). The control plane rebuilds an idle VM that grew
+// past its pool's limit (fleet.VMDisks): a macOS VM grows by tens of GB in a day of jobs.
+func (t *TartSources) DiskGB(ctx context.Context) (map[string]int, error) {
+	out, err := t.run(ctx, "list", "--format", "json")
+	if err != nil {
+		return nil, fmt.Errorf("tart list: %w", err)
+	}
+	var vms []tartVM
+	if err := json.Unmarshal([]byte(out), &vms); err != nil {
+		return nil, fmt.Errorf("tart list: %w", err)
+	}
+	sizes := map[string]int{}
+	for _, vm := range vms {
+		if vm.Source != "local" || !vm.Running {
+			continue
+		}
+		name, ok := orchardVMName(vm.Name)
+		if !ok {
+			continue
+		}
+		gb := vm.Size
+		if vm.SizeOnDisk != nil {
+			gb = *vm.SizeOnDisk
+		}
+		if gb > sizes[name] {
+			sizes[name] = gb
+		}
+	}
+	return sizes, nil
 }
 
 // orchardVMName returns the Orchard VM name inside a local Tart VM's name, as Orchard's

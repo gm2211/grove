@@ -449,6 +449,9 @@
         }
       ]
     },
+    "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
+      "waived": "one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests"
+    },
     "fleet/F9 grove holds back from an overloaded Mac": {
       "waived": "a debounce over reported numbers, feeding the wait that F6 pins; no model yet; pinned by the host load tests"
     },
@@ -1317,6 +1320,30 @@
       "models": [
         "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
       ]
+    },
+    "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
+      "intent": "2d6d0d5274eae8e8",
+      "tests": [
+        "TestGroveReportCarriesVMDisks",
+        "TestPlan_RebuildsAnIdleVMThatOutgrewItsDisk",
+        "TestRecycleDiskGiB_DefaultsToMacOSOnly",
+        "TestTartSourcesDiskGB",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/source.go",
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/types.go",
+        "Implementation internal/fleet/vmdisk.go",
+        "Implementation internal/server/handlers_update.go",
+        "Test-source internal/broker/source_test.go",
+        "Test-source internal/fleet/vmdisk_test.go",
+        "Test-source internal/server/vm_disks_report_test.go"
+      ],
+      "bounds": [],
+      "models": []
     },
     "fleet/F9 grove holds back from an overloaded Mac": {
       "intent": "463f120b851861ad",

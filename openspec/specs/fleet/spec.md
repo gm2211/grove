@@ -75,6 +75,34 @@ and only while idle.
 - **WHEN** a VM keeps restarting
 - **THEN** the next Plan deletes and recreates it
 
+### Requirement: F8 A VM that outgrew its disk is rebuilt when idle
+
+A shared VM whose worker's broker reports that it holds at least its pool's `recycleDiskGiB` GB of
+the worker Mac's disk (60 GB for a macOS pool by default, off for Linux unless set) SHALL be rebuilt
+by Plan, only while idle and never while the tick can't tell; the report SHALL carry VM names and
+whole GB only, read strictly.
+
+- Formal: none (one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests)
+- Verify: test TestPlan_RebuildsAnIdleVMThatOutgrewItsDisk
+- Verify: test TestRecycleDiskGiB_DefaultsToMacOSOnly
+- Verify: test TestTartSourcesDiskGB
+- Verify: test TestGroveReportCarriesVMDisks
+- Implementation: internal/fleet/vmdisk.go
+- Implementation: internal/fleet/types.go
+- Implementation: internal/fleet/reconcile.go
+- Implementation: internal/broker/source.go
+- Implementation: internal/server/handlers_update.go
+- Implementation: internal/cli/broker.go
+- Implementation: internal/cli/serve.go
+- Test-source: internal/fleet/vmdisk_test.go
+- Test-source: internal/broker/source_test.go
+- Test-source: internal/server/vm_disks_report_test.go
+
+#### Scenario: A macOS VM grows through a day of jobs
+
+- **WHEN** the Studio's macOS VM has grown from 30 GB to 85 GB and its job ends
+- **THEN** the next Plan deletes and recreates it, and a fresh VM gives the disk back
+
 ### Requirement: F6 A changed spec waits for the job
 
 A shared pool's VM that no longer matches fleet.yaml, or is no longer wanted, while it runs a job

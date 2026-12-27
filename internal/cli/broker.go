@@ -163,9 +163,11 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	selfUpdate := newSelfUpdateState()
 	selfUpdate.Turn(server.GroveHold) // until the control plane has answered
 	tailscale := newTailscaleState()
+	sources := brokerSources(install.ExecRunner{})
+	brokerVMDisks = cachedVMDisks(5*time.Minute, sources.DiskGB)
 	syncer := &broker.Syncer{
 		Fetch:    brokerFetch(serverURL, ca.MadeAt(), config.ResolveBrokerToken, unlocks.offer, selfUpdate, tailscale),
-		Sources:  brokerSources(install.ExecRunner{}),
+		Sources:  sources,
 		Store:    store,
 		Interval: brokerSyncInterval,
 	}
@@ -274,6 +276,29 @@ func cachedVMFirewall(ttl time.Duration, check func(context.Context) string) fun
 	}
 }
 
+// brokerVMDisks is how many GB each of this Mac's running VMs holds, for the broker's report;
+// nil when unknown. runBroker points it at the worker's Tart; tests replace it.
+var brokerVMDisks = func(context.Context) map[string]int { return nil }
+
+// cachedVMDisks asks Tart at most once per ttl and keeps the last answer through a failure.
+func cachedVMDisks(ttl time.Duration, ask func(context.Context) (map[string]int, error)) func(context.Context) map[string]int {
+	var mu sync.Mutex
+	var at time.Time
+	var last map[string]int
+	return func(ctx context.Context) map[string]int {
+		mu.Lock()
+		defer mu.Unlock()
+		if !at.IsZero() && time.Since(at) < ttl {
+			return last
+		}
+		at = time.Now()
+		if sizes, err := ask(ctx); err == nil {
+			last = sizes
+		}
+		return last
+	}
+}
+
 // brokerKeychain is this Mac's login keychain state as the worker wrapper last wrote it
 // (install.KeychainStateFileName), for the broker's report; "" when there is none. Tests replace it.
 var brokerKeychain = func() string {
@@ -327,6 +352,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 			r.Keychain = brokerKeychain()
 			r.HostLoad = brokerHostLoad(ctx)
 			r.OtherSites = brokerSites.Others()
+			r.VMDisks = brokerVMDisks(ctx)
 			report = &r
 		}
 		var tsReport *server.TailscaleReport
