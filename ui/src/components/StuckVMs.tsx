@@ -13,6 +13,7 @@ const label: Record<FleetProblem["kind"], string> = {
   "worker-offline": "worker offline",
   "job-check-failed": "runs no job",
   "went-back": "update undone",
+  "deleted-under-job": "deleted under a job",
 };
 
 /** What the section's heading calls the problems: VMs, workers, or both. */

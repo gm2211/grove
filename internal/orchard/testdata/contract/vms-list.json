@@ -1,0 +1,128 @@
+[
+  {
+    "name": "linux-studio-0",
+    "createdAt": "2026-12-26T10:00:00.123456Z",
+    "version": 7,
+    "image": "ghcr.io/cirruslabs/ubuntu:latest",
+    "cpu": 4,
+    "memory": 8192,
+    "diskSize": 80,
+    "headless": true,
+    "os": "linux",
+    "arch": "arm64",
+    "runtime": "tart",
+    "netSoftnet": true,
+    "netSoftnetBlock": [
+      "10.0.0.0/8"
+    ],
+    "status": "running",
+    "username": "admin",
+    "password": "admin",
+    "startup_script": {
+      "script_content": "#!/bin/sh\necho start\n"
+    },
+    "shutdown_script": {
+      "script_content": "#!/bin/sh\necho stop\n"
+    },
+    "shutdown_script_timeout_seconds": 120,
+    "restart_policy": "OnFailure",
+    "uid": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "resources": {
+      "org.cirruslabs.tart-vms": 1
+    },
+    "labels": {
+      "org.cirruslabs.orchard.worker-name": "studio"
+    },
+    "ttl_seconds": 86400,
+    "generation": 1,
+    "observedGeneration": 1,
+    "worker": "studio",
+    "assignedCPU": 4,
+    "assignedMemory": 8192,
+    "scheduled_at": "2026-12-26T10:00:02Z",
+    "started_at": "2026-12-26T10:01:00Z"
+  },
+  {
+    "name": "linux-studio-1",
+    "createdAt": "2026-12-26T10:00:00.123456Z",
+    "version": 7,
+    "image": "ghcr.io/cirruslabs/ubuntu:latest",
+    "cpu": 4,
+    "memory": 8192,
+    "diskSize": 80,
+    "headless": true,
+    "os": "linux",
+    "arch": "arm64",
+    "runtime": "tart",
+    "netSoftnet": true,
+    "netSoftnetBlock": [
+      "10.0.0.0/8"
+    ],
+    "status": "pending",
+    "username": "admin",
+    "password": "admin",
+    "startup_script": {
+      "script_content": "#!/bin/sh\necho start\n"
+    },
+    "shutdown_script": {
+      "script_content": "#!/bin/sh\necho stop\n"
+    },
+    "shutdown_script_timeout_seconds": 120,
+    "restart_policy": "OnFailure",
+    "uid": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "resources": {
+      "org.cirruslabs.tart-vms": 1
+    },
+    "labels": {
+      "org.cirruslabs.orchard.worker-name": "studio"
+    },
+    "ttl_seconds": 86400,
+    "generation": 1,
+    "observedGeneration": 0
+  },
+  {
+    "name": "linux-studio-2",
+    "createdAt": "2026-12-26T10:00:00.123456Z",
+    "version": 7,
+    "image": "ghcr.io/cirruslabs/ubuntu:latest",
+    "cpu": 4,
+    "memory": 8192,
+    "diskSize": 80,
+    "headless": true,
+    "os": "linux",
+    "arch": "arm64",
+    "runtime": "tart",
+    "netSoftnet": true,
+    "netSoftnetBlock": [
+      "10.0.0.0/8"
+    ],
+    "status": "failed",
+    "username": "admin",
+    "password": "admin",
+    "startup_script": {
+      "script_content": "#!/bin/sh\necho start\n"
+    },
+    "shutdown_script": {
+      "script_content": "#!/bin/sh\necho stop\n"
+    },
+    "shutdown_script_timeout_seconds": 120,
+    "restart_policy": "OnFailure",
+    "uid": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "resources": {
+      "org.cirruslabs.tart-vms": 1
+    },
+    "labels": {
+      "org.cirruslabs.orchard.worker-name": "studio"
+    },
+    "ttl_seconds": 86400,
+    "generation": 1,
+    "observedGeneration": 0,
+    "worker": "studio",
+    "assignedCPU": 4,
+    "assignedMemory": 8192,
+    "restart_count": 3,
+    "status_message": "VM exited unexpectedly",
+    "restarted_at": "2026-12-26T10:20:00Z",
+    "scheduled_at": "2026-12-26T10:00:02Z"
+  }
+]

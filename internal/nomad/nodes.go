@@ -223,3 +223,29 @@ func hasLiveAlloc(allocs []*nomadapi.Allocation) bool {
 	}
 	return false
 }
+
+// LiveAllocs counts the allocations that hold a job (hasJob's test, one by one) on every node named
+// vm, whatever its status: the fleet's tripwire asks it right before deleting a VM it took for idle
+// (fleet.RemoveVM). The concrete Client returned by New implements it.
+func (c *client) LiveAllocs(ctx context.Context, vm string) (int, error) {
+	stubs, _, err := c.raw.Nodes().List(qOpts(ctx))
+	if err != nil {
+		return 0, fmt.Errorf("nomad: list nodes: %w", wrapDenied(err))
+	}
+	n := 0
+	for _, stub := range stubs {
+		if stub == nil || stub.Name != vm {
+			continue
+		}
+		allocs, _, err := c.raw.Nodes().Allocations(stub.ID, qOpts(ctx))
+		if err != nil {
+			return 0, fmt.Errorf("nomad: list allocations for node %s: %w", stub.ID, err)
+		}
+		for _, a := range allocs {
+			if hasJob([]*nomadapi.Allocation{a}) {
+				n++
+			}
+		}
+	}
+	return n, nil
+}

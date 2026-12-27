@@ -188,15 +188,16 @@ func (p *replacing) load(ctx context.Context) (busy map[string]bool, known bool,
 
 // waitsForJob reports whether vm, a shared pool's VM to be replaced or removed for reason, must wait for the
 // job it runs. When it must, the VM is added to plan.Waiting; when grove can't tell and replaces it
-// anyway, plan.Unchecked says so.
-func (p *replacing) waitsForJob(ctx context.Context, plan *Plan, pool, worker, reason string, vm orchard.VM) bool {
+// anyway, plan.Unchecked says so. When it need not wait, exc names the exception that lets it go
+// busy or not (RemoveVM), or is NotExcepted when it goes only because it is idle.
+func (p *replacing) waitsForJob(ctx context.Context, plan *Plan, pool, worker, reason string, vm orchard.VM) (bool, DeleteException) {
 	r := p.r
 	// Only a VM Orchard runs, and that isn't broken, can be running a job.
 	if vm.Status != "running" {
-		return false
+		return false, ExceptDead
 	}
 	if why, _ := r.unhealthyVMDue(vm); why != "" {
-		return false
+		return false, ExceptDead
 	}
 	busy, known, err := p.load(ctx)
 	if !known && !r.Options.HoldWhenLoadUnknown {
@@ -204,16 +205,18 @@ func (p *replacing) waitsForJob(ctx context.Context, plan *Plan, pool, worker, r
 		if err != nil {
 			plan.Unchecked += ": " + err.Error()
 		}
-		return false
+		return false, ExceptUnchecked
 	}
 	if !p.canDrain() {
-		return false
+		// Nothing would keep new jobs off a waiting VM: it goes now if idle, and RemoveVM refuses
+		// it while busy, so it goes on the first tick that sees it idle.
+		return false, NotExcepted
 	}
 	wait := PlannedWait{Name: vm.Name, Pool: pool, Worker: worker, Reason: reason}
 	nodes, err := p.nodesOf(ctx, vm.Name)
 	if err != nil {
 		plan.Waiting = append(plan.Waiting, wait)
-		return true
+		return true, NotExcepted
 	}
 
 	var reachable, disconnected bool
@@ -237,24 +240,24 @@ func (p *replacing) waitsForJob(ctx context.Context, plan *Plan, pool, worker, r
 	now := r.Options.now()
 	// A node still to be drained starts a new deadline, so an older mark says nothing.
 	if len(wait.Drain) == 0 && !drained.IsZero() && now.Sub(drained) >= drainDeadline+drainOverrun {
-		return false
+		return false, ExceptDrainDeadline
 	}
 	if known {
 		switch {
 		case !busy[vm.Name]:
-			return false
+			return false, NotExcepted
 		case reachable:
 			r.Options.Replacements.reached(vm.Name)
 		case !disconnected: // every node is down, or gone: Nomad has given up on it
-			return false
+			return false, ExceptDrainDeadline
 		case now.Sub(r.Options.Replacements.lostSince(vm.Name, now)) >= disconnectedGrace:
-			return false
+			return false, ExceptDrainDeadline
 		}
 	} else {
 		wait.Drain = nil // nothing is known to be running: leave the node as it is
 	}
 	plan.Waiting = append(plan.Waiting, wait)
-	return true
+	return true, NotExcepted
 }
 
 // resume adds to plan the nodes of vm, which is wanted and matches its spec, that are still

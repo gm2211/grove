@@ -84,7 +84,9 @@ again. A VM deleted for safety, or of a worker grove no longer sees, SHALL NOT w
 count as running a job from the moment Nomad places one on it, while the job is still being set up,
 until Nomad is told to stop a job that never started.
 
-- Formal: none (one decision per tick over what Orchard and Nomad report, the drain mark kept in Nomad; pinned by the replace tests)
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteFixed
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardSpec expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeletePendingIdle expect=fails
 - Verify: test TestReplace_ABusyVMWaitsForItsJob
 - Verify: test TestVMLoads_DownNodeWithLiveAllocIsBusy
 - Verify: test TestReplace_WaitIsBounded
@@ -123,6 +125,79 @@ until Nomad is told to stop a job that never started.
 
 - **WHEN** Nomad has placed a job on a VM and it has not started yet
 - **THEN** the VM is not taken for idle
+
+### Requirement: F7 No VM is deleted under a job
+
+No VM SHALL be deleted while an allocation on it is pending or running, whatever asks for the
+delete: a changed spec, a paused or snoozed Mac, a smaller perWorker, a changed selector, a removed
+pool, the TTL, the autoscaler, a recycle or a rebuild. The only exceptions SHALL be named: a delete
+for safety, a removed or cut-off Mac (the emergency cutoff), a drain whose deadline has passed (or a
+node Nomad gave up on), a VM Orchard does not run, a sealed VM after its one job, an operator's own
+`grove vm delete`, and a one-off run that says it could not tell which VMs are busy. Every delete
+SHALL go through one function that takes the busy view or the exception, and a lint rule SHALL
+refuse any other call to Orchard's delete. A delete with no exception of a VM Nomad still reports a
+live allocation on SHALL be logged as an error and listed as a fleet problem.
+
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteFixed
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeletePendingIdle expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardSpec expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardPause expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardShrink expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardSelector expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardRemoval expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardTTL expect=fails
+- Formal: quint spec/quint/fleet.qnt noDeleteUnderJob main=vmDeleteNoGuardAutoscale expect=fails
+- Verify: test TestF7_NoTriggerDeletesABusyVM
+- Verify: test TestRemoveVM_OnlyAnIdleVMGoesWithoutAnException
+- Verify: test TestRemoveVM_NamedExceptionsDeleteABusyVM
+- Verify: test TestRemoveVM_TripwireFiresWhenNomadStillHasAJob
+- Verify: test TestApply_ARefusedDeleteKeepsTheVMAndSkipsItsReplacement
+- Verify: test TestLintRule_ForbidsDeleteVMOutsideRemoveVM
+- Verify: test TestContract_VMLoadsAndRunningVMs
+- Verify: test TestContract_ListNodeSummaries
+- Verify: test TestContract_FieldsBusyDetectionReadsExist
+- Verify: test TestContract_FixturesMatchAPIStructs
+- Verify: test TestContract_NodeStatusHasNoAllocations
+- Verify: test TestContract_LiveAllocsCountsJobsOnTheVMsNodes
+- Verify: test TestContract_ListVMs
+- Verify: test TestContract_FieldsFleetReadsExist
+- Verify: test TestContract_FixtureMatchesV1VM
+- Verify: test TestContract_ShutdownScriptReadsNoFieldNomadOmits
+- Implementation: internal/fleet/vmdelete.go
+- Implementation: internal/fleet/reconcile.go
+- Implementation: internal/fleet/replace.go
+- Implementation: internal/fleet/rollcall.go
+- Implementation: internal/nomad/nodes.go
+- Implementation: internal/health/health.go
+- Implementation: internal/sandbox/macos.go
+- Implementation: internal/server/handlers_vms.go
+- Implementation: internal/server/handlers_cutoff.go
+- Implementation: internal/server/handlers_keychain.go
+- Implementation: internal/server/handlers_fleet.go
+- Implementation: internal/cli/vm.go
+- Implementation: internal/cli/fleet.go
+- Implementation: internal/lintrules/testdata/forbidden/forbidden.go
+- Implementation: internal/lintrules/testdata/allowed/allowed.go
+- Test-source: internal/fleet/vmdelete_test.go
+- Test-source: internal/fleet/contract_test.go
+- Test-source: internal/nomad/contract_test.go
+- Test-source: internal/orchard/contract_test.go
+- Test-source: internal/lintrules/lintrules_test.go
+
+#### Scenario: Any trigger, a job still running
+
+- **WHEN** a VM's spec changes, its Mac is paused, its pool shrinks, changes selector or is removed, or its TTL nears, while a job runs on it
+- **THEN** the VM is drained and deleted only once Nomad reports it idle
+
+#### Scenario: A new delete path
+
+- **WHEN** code calls an Orchard client's DeleteVM anywhere but fleet.RemoveVM
+- **THEN** golangci-lint fails
+
+#### Scenario: The busy view is wrong
+
+- **WHEN** a VM taken for idle is deleted while Nomad still reports a pending or running allocation on it
+- **THEN** grove logs an error and lists a deleted-under-job problem on the fleet
 
 ### Requirement: F1 Each worker is proven to run jobs
 

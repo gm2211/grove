@@ -533,6 +533,7 @@ func TestApply_DeletesThenCreates(t *testing.T) {
 	plan := Plan{
 		Deletes: []PlannedDelete{{Name: "old-vm"}},
 		Creates: []PlannedCreate{{Spec: orchard.VMSpec{Name: "new-vm"}}},
+		Busy:    BusyView{Known: true},
 	}
 
 	if err := r.Apply(context.Background(), plan); err != nil {

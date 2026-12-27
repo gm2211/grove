@@ -1,0 +1,120 @@
+[
+  {
+    "AllocModifyIndex": 2555,
+    "ClientDescription": "Failed tasks",
+    "ClientStatus": "failed",
+    "CreateIndex": 2555,
+    "CreateTime": 1798279200000000000,
+    "DeploymentID": "",
+    "DeploymentStatus": null,
+    "DesiredDescription": "",
+    "DesiredStatus": "run",
+    "DesiredTransition": {
+      "Migrate": null,
+      "Reschedule": null,
+      "ForceReschedule": null
+    },
+    "EvalID": "5129bc74-9785-c39a-08da-bddc8aa778b1",
+    "FollowupEvalID": "",
+    "ID": "00000009-08b2-4eca-fae6-6560cde46d31",
+    "Job": {
+      "ID": "ci-job",
+      "Name": "ci-job",
+      "Type": "batch",
+      "Datacenters": [
+        "dc1"
+      ],
+      "Priority": 50,
+      "Status": "running"
+    },
+    "JobID": "ci-job",
+    "ModifyIndex": 2560,
+    "ModifyTime": 1798279201000000000,
+    "Name": "ci-job.build[0]",
+    "Namespace": "default",
+    "NodeID": "00000001-4d6e-c0de-26d0-e383c49be941",
+    "NodeName": "grove-linux-studio-0",
+    "PreviousAllocation": "",
+    "NextAllocation": "",
+    "RescheduleTracker": null,
+    "TaskGroup": "build",
+    "TaskStates": {
+      "job": {
+        "State": "dead",
+        "Failed": true,
+        "Restarts": 0,
+        "LastRestart": "0001-01-01T00:00:00Z",
+        "StartedAt": "2026-12-26T10:00:10Z",
+        "FinishedAt": "2026-12-26T10:30:00Z",
+        "Events": [
+          {
+            "Type": "Received",
+            "Time": 1798279200000000000,
+            "DisplayMessage": "Task received by client",
+            "Details": {},
+            "Message": ""
+          }
+        ]
+      }
+    }
+  },
+  {
+    "AllocModifyIndex": 2555,
+    "ClientDescription": "",
+    "ClientStatus": "lost",
+    "CreateIndex": 2555,
+    "CreateTime": 1798279200000000000,
+    "DeploymentID": "",
+    "DeploymentStatus": null,
+    "DesiredDescription": "alloc is lost since its node is down",
+    "DesiredStatus": "stop",
+    "DesiredTransition": {
+      "Migrate": null,
+      "Reschedule": null,
+      "ForceReschedule": null
+    },
+    "EvalID": "5129bc74-9785-c39a-08da-bddc8aa778b1",
+    "FollowupEvalID": "",
+    "ID": "00000010-08b2-4eca-fae6-6560cde46d31",
+    "Job": {
+      "ID": "ci-job",
+      "Name": "ci-job",
+      "Type": "batch",
+      "Datacenters": [
+        "dc1"
+      ],
+      "Priority": 50,
+      "Status": "running"
+    },
+    "JobID": "ci-job",
+    "ModifyIndex": 2560,
+    "ModifyTime": 1798279201000000000,
+    "Name": "ci-job.build[0]",
+    "Namespace": "default",
+    "NodeID": "00000001-4d6e-c0de-26d0-e383c49be941",
+    "NodeName": "grove-linux-studio-0",
+    "PreviousAllocation": "",
+    "NextAllocation": "",
+    "RescheduleTracker": null,
+    "TaskGroup": "build",
+    "TaskStates": {
+      "job": {
+        "State": "dead",
+        "Failed": false,
+        "Restarts": 0,
+        "LastRestart": "0001-01-01T00:00:00Z",
+        "StartedAt": "2026-12-26T10:00:10Z",
+        "FinishedAt": "2026-12-26T10:30:00Z",
+        "Events": [
+          {
+            "Type": "Received",
+            "Time": 1798279200000000000,
+            "DisplayMessage": "Task received by client",
+            "Details": {},
+            "Message": ""
+          }
+        ]
+      }
+    }
+  }
+]

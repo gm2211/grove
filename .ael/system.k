@@ -126,6 +126,7 @@ impl.Bind(ref.component("fleet")) {
     owns = [
         impl.glob("internal/fleet/**"),
         impl.glob("internal/health/**"),
+        impl.glob("internal/lintrules/**"),
         impl.glob("internal/snooze/**"),
         impl.glob("internal/cutoff/**"),
         impl.glob("internal/cloudnode/**"),
