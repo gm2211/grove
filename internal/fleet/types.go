@@ -20,6 +20,10 @@ type Pool struct {
 	Memory    uint64   `yaml:"memory" json:"memory"` // MiB
 	DiskSize  uint64   `yaml:"disk,omitempty" json:"disk,omitempty"`
 	TTL       Duration `yaml:"ttl,omitempty" json:"ttl,omitempty"`
+	// RecycleDiskGiB rebuilds an idle VM of this pool once it holds this many GB of its worker
+	// Mac's disk (VMDisks). Unset: DefaultMacOSRecycleDiskGiB for a macOS pool, off for Linux;
+	// negative turns it off.
+	RecycleDiskGiB int `yaml:"recycleDiskGiB,omitempty" json:"recycleDiskGiB,omitempty"`
 	// Labels are sent to Orchard as the created VM's labels, in addition to the
 	// org.cirruslabs.orchard.worker-name pin grove always sets (see internal/orchard/client.go
 	// vmToV1). Orchard's scheduler treats a VM's labels as a hard selector — it only ever places

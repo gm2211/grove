@@ -379,6 +379,9 @@
     "fleet/F6 A changed spec waits for the job": {
       "waived": "one decision per tick over what Orchard and Nomad report, the drain mark kept in Nomad; pinned by the replace tests"
     },
+    "fleet/F7 A VM that outgrew its disk is rebuilt when idle": {
+      "waived": "one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests"
+    },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
@@ -1190,6 +1193,30 @@
         "Test-source internal/nomad/client_test.go",
         "Test-source internal/nomad/vmloads_test.go",
         "Test-source internal/server/fleet_wait_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F7 A VM that outgrew its disk is rebuilt when idle": {
+      "intent": "2d6d0d5274eae8e8",
+      "tests": [
+        "TestGroveReportCarriesVMDisks",
+        "TestPlan_RebuildsAnIdleVMThatOutgrewItsDisk",
+        "TestRecycleDiskGiB_DefaultsToMacOSOnly",
+        "TestTartSourcesDiskGB",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/source.go",
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/types.go",
+        "Implementation internal/fleet/vmdisk.go",
+        "Implementation internal/server/handlers_update.go",
+        "Test-source internal/broker/source_test.go",
+        "Test-source internal/fleet/vmdisk_test.go",
+        "Test-source internal/server/vm_disks_report_test.go"
       ],
       "bounds": [],
       "models": []

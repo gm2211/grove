@@ -87,6 +87,9 @@ type Options struct {
 	// Rejoins, when set, rebuilds, once and only while idle, a VM its worker asked to have rebuilt
 	// because it never joined Nomad (see RejoinRequests). Nil never does.
 	Rejoins *RejoinRequests
+	// VMDisks, when set, rebuilds, only while idle, a shared VM that holds more of its worker
+	// Mac's disk than its pool allows (see VMDisks). Nil never does.
+	VMDisks VMDisks
 	// Now returns the current time; defaults to time.Now. Overridable for tests.
 	Now func() time.Time
 	// Logger receives Run's per-tick errors without stopping the loop. Defaults to log.Default().
@@ -333,6 +336,9 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 					}
 					if why == "" {
 						why, due = r.rejoinRebuild(pool, worker.Name, existing), true
+					}
+					if why == "" {
+						why, due = r.diskFull(pool, worker.Name, existing), true
 					}
 					if why == "" || !due {
 						// Already up to date, or unhealthy too recently to rebuild yet, unless its TTL
