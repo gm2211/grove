@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gm2211/grove/internal/install"
 	"github.com/gm2211/grove/internal/nomadprobe"
@@ -99,5 +100,29 @@ func TestUpdaterGoBack_RedoesTheEarlierGrovesInstall(t *testing.T) {
 	}
 	if err := u.update(context.Background(), "v0.2.9", io.Discard); err == nil || !strings.Contains(err.Error(), "did not work on this machine") {
 		t.Fatalf("the refused version came back: %v", err)
+	}
+}
+
+// 2026-12-26: g-macbook-m5 lost the control plane for hours just after installing 0.1.123. Its
+// test job failed as it would on any grove, and the guard refused a good release.
+func TestWorkerGuard_ANetworkOutageIsNotTheReleasesFault(t *testing.T) {
+	var back int
+	now := time.Unix(1_800_000_000, 0)
+	g := &workerGuard{st: newSelfUpdateState(), idle: func() bool { return true }, now: func() time.Time { return now },
+		keep:    func(context.Context) error { return nil },
+		goBack:  func(context.Context) (string, error) { back++; return "0.2.8", nil },
+		restart: func() {}}
+	g.st.unreached(now.Add(-time.Minute))
+	g.st.heard(nomadprobe.VerdictFailing)
+	if g.step(context.Background()) || back != 0 {
+		t.Fatal("went back from a grove while the control plane was out of reach")
+	}
+	now = now.Add(outageWindow - 2*time.Minute)
+	if g.step(context.Background()) || back != 0 {
+		t.Fatal("went back too soon after the outage")
+	}
+	now = now.Add(2 * time.Minute)
+	if !g.step(context.Background()) || back != 1 {
+		t.Fatal("a failure long after the network came back must still go back")
 	}
 }

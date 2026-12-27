@@ -196,12 +196,14 @@ A worker on which no job has run for 30 minutes since an update SHALL go back by
 grove it ran jobs on, and that version's setup files with it, in one step, only to this machine's own
 copy whose digest still matches, and only while idle. The version it left SHALL be installed on no
 other machine by the rollout, and not again on this one. The control plane SHALL say only whether
-its test job runs there, never which version to run.
+its test job runs there, never which version to run. A worker that could not reach the control plane
+in that window SHALL NOT go back, since its test job would fail on any version.
 
 - Formal: none (one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests)
 - Verify: test TestGoBack_OneStepToTheRecordedCopy
 - Verify: test TestAVersionAWorkerWentBackFromIsOver
 - Verify: test TestRollout_EachWorkerHearsItsOwnTurn
+- Verify: test TestWorkerGuard_ANetworkOutageIsNotTheReleasesFault
 - Implementation: internal/install/serverguard.go
 - Implementation: internal/cli/worker_guard.go
 - Implementation: internal/cli/self_update.go

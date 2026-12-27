@@ -49,6 +49,8 @@ type selfUpdateState struct {
 	jobCheck string
 	// ownerOrder is an order passed on as the fleet owner's, not checked yet.
 	ownerOrder *ownerkey.Signed
+	// unreachedAt is when this broker last failed to reach the control plane (worker_guard.go).
+	unreachedAt time.Time
 }
 
 func newSelfUpdateState() *selfUpdateState {
