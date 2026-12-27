@@ -75,7 +75,7 @@ and only while idle.
 - **WHEN** a VM keeps restarting
 - **THEN** the next Plan deletes and recreates it
 
-### Requirement: F7 A VM that outgrew its disk is rebuilt when idle
+### Requirement: F8 A VM that outgrew its disk is rebuilt when idle
 
 A shared VM whose worker's broker reports that it holds at least its pool's `recycleDiskGiB` GB of
 the worker Mac's disk (60 GB for a macOS pool by default, off for Linux unless set) SHALL be rebuilt

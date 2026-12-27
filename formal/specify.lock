@@ -379,7 +379,7 @@
     "fleet/F6 A changed spec waits for the job": {
       "waived": "one decision per tick over what Orchard and Nomad report, the drain mark kept in Nomad; pinned by the replace tests"
     },
-    "fleet/F7 A VM that outgrew its disk is rebuilt when idle": {
+    "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
       "waived": "one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests"
     },
     "fleet/L10 A broken VM is rebuilt": {
@@ -1197,7 +1197,7 @@
       "bounds": [],
       "models": []
     },
-    "fleet/F7 A VM that outgrew its disk is rebuilt when idle": {
+    "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
       "intent": "2d6d0d5274eae8e8",
       "tests": [
         "TestGroveReportCarriesVMDisks",
