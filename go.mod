@@ -139,4 +139,4 @@ require (
 	k8s.io/klog/v2 v2.140.0 // indirect
 )
 
-replace github.com/cirruslabs/orchard => github.com/gm2211/orchard v0.0.0-20261227064341-2fd15d3ec4ed
+replace github.com/cirruslabs/orchard => github.com/gm2211/orchard v0.0.0-20261227141801-18ff488467b0
