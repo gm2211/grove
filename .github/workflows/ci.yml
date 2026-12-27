@@ -159,13 +159,26 @@ jobs:
           npm run lint
           npm run build
 
-  # Linters for the scripts around the Go code: ShellCheck, Ruff (ruff.toml), RuboCop on the
-  # generated Homebrew formula (.rubocop.yml) and PSScriptAnalyzer on the Windows installer. The UI's
-  # ESLint runs in the ui job above, Go's vet in the go job.
+  # Linters: depguard (golangci-lint, .golangci.yml) on the import boundaries .ael declares, then
+  # the scripts around the Go code: ShellCheck, Ruff (ruff.toml), RuboCop on the generated Homebrew
+  # formula (.rubocop.yml) and PSScriptAnalyzer on the Windows installer. The UI's ESLint runs in
+  # the ui job above, Go's vet in the go job.
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: depguard (golangci-lint)
+        run: |
+          v=2.16.0
+          curl -fsSL -o "$RUNNER_TEMP/gcl.tar.gz" "https://github.com/golangci/golangci-lint/releases/download/v$v/golangci-lint-$v-linux-amd64.tar.gz"
+          echo "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  $RUNNER_TEMP/gcl.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gcl.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/golangci-lint-$v-linux-amd64/golangci-lint" run ./...
 
       - name: ShellCheck
         run: git ls-files -z '*.sh' | xargs -0 shellcheck
