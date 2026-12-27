@@ -116,6 +116,9 @@ func TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk(t *testing.T) {
 	if !strings.Contains(string(mounts), "-t hfs -o nobrowse,nodev,nosuid /dev/disk9") || !strings.Contains(string(mounts), "umount -f") {
 		t.Errorf("mounts: %s", mounts)
 	}
+	if !h.vm.endedJobUser() {
+		t.Error("the job user's launchd domain was left: its agents would hold up the VM's deletion")
+	}
 	if !h.orchard.wasDeleted("macos-mac1-0") {
 		t.Error("the private job's VM was not deleted")
 	}

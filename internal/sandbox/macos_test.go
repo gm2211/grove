@@ -151,6 +151,9 @@ exit 7
 			t.Errorf("%s left behind (%v)", dir, err)
 		}
 	}
+	if !h.vm.endedJobUser() {
+		t.Error("the job user's launchd domain was left: its agents would hold up the VM's deletion")
+	}
 	if !h.orchard.wasDeleted("macos-mac1-0") || h.orchard.wasDeleted("macos-mac1-1") {
 		t.Errorf("deleted %v, want only the job's VM", h.orchard.deleted)
 	}

@@ -134,11 +134,11 @@ chown -R %[8]s %[7]s
 // removePrivate kills what is left of the job, unmounts its RAM disk and gives the memory back.
 // The VM is deleted right after.
 func removePrivate(j *job) {
-	cmd := asRoot(fmt.Sprintf(`touch %[1]s; pkill -9 -U %[2]s 2>/dev/null
+	cmd := asRoot(fmt.Sprintf(`touch %[1]s; %[2]s
 grove_dev=$(cat %[3]s/.device 2>/dev/null)
 umount -f %[3]s 2>/dev/null
 case "$grove_dev" in /dev/disk[0-9]*) hdiutil detach -force "$grove_dev" >/dev/null 2>&1;; esac
-exit 0`, fleet.SealedDrainingMarkerMacOS, macJobUser, privateRoot))
+exit 0`, fleet.SealedDrainingMarkerMacOS, macEndJobUser, privateRoot))
 	if _, err := j.exec(context.Background(), commandTimeout, cmd, nil, nil, nil); err != nil {
 		j.r.say("could not unmount the private job's RAM disk in %s: %v; deleting the VM", j.vm, err)
 	}
