@@ -124,7 +124,6 @@
     "internal/install/notjoined.go": "5b831158cb7fdaa730c76d478434aa011ac6fdfc9efae78d58bf3f3245cbaf01",
     "internal/install/options.go": "765b06a8eba398567d95ebcc58bb1626d4390d3eea8cbb7765d40ead4c1539d4",
     "internal/install/pfgrammar.go": "bd6e3ea27ddbccfe86218f7b2b38267c135f763921a5d3747e35a2a71af22a25",
-    "internal/install/render.go": "41a911d06c4ffc77af3232aa7fb04954b35833c844d7cb85220f4560a1a2264c",
     "internal/install/root.go": "bafde678989f6ae7b8fd609eca1f32c07197878490d629564af1721956c73c70",
     "internal/install/roothelper.go": "221078f5adc78f1f2656891218bd83adc4f117c4150232c3e12649f3616c00bd",
     "internal/install/roothelperv2.go": "e06387d3ecb44539c0cc904f0eb2c7915698c0838ebfbc83d00b728704825b53",

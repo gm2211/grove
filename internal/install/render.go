@@ -19,7 +19,11 @@ type LaunchAgentSpec struct {
 	// SessionCreate gives a LaunchDaemon its own security (audit) session instead of none. Without
 	// one, a GUI-ish child (tart run) gets attached to the console user's login session and checks
 	// in there as a foreground app: it flashed in that user's Dock and ran inside their session.
-	SessionCreate               bool
+	SessionCreate bool
+	// Background makes a LaunchAgent loadable in the user/<uid> domain of an account with no screen
+	// session. Without it launchd takes an agent for the screen session's only, and refuses to
+	// bootstrap it there ("5: Input/output error").
+	Background                  bool
 	Program                     string
 	Args                        []string
 	WorkingDir                  string
@@ -51,6 +55,12 @@ var launchAgentTemplate = template.Must(template.New("launchagent").Parse(`<?xml
 {{- if .SessionCreate}}
 	<key>SessionCreate</key>
 	<true/>
+{{- end}}
+{{- if .Background}}
+	<key>LimitLoadToSessionType</key>
+	<array>
+		<string>Background</string>
+	</array>
 {{- end}}
 {{- if .WorkingDir}}
 	<key>WorkingDirectory</key>

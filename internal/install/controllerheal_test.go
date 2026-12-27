@@ -26,7 +26,7 @@ func controllerHealFixture(t *testing.T) (Options, string, string, *FakeRunner) 
 	}
 	// The plist an older grove rendered: a bare `controller run`.
 	plist := filepath.Join(opts.LaunchAgentsDir(), orchardControllerLabel+".plist")
-	old, err := renderControllerPlist(opts, cfgDir, "/Users/argos/.local/bin/orchard", []string{"controller", "run"})
+	old, err := renderControllerPlist(opts, cfgDir, "/Users/argos/.local/bin/orchard", []string{"controller", "run"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestHealOrchardController_ReloadsADriftedController(t *testing.T) {
 	}
 	got, _ := os.ReadFile(plist)
 	program, args, _ := expectedControllerUnit(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
-	want, _ := renderControllerPlist(opts, cfgDir, program, args)
+	want, _ := renderControllerPlist(opts, cfgDir, program, args, false)
 	if string(got) != want {
 		t.Fatalf("plist =\n%s\nwant the rendered one:\n%s", got, want)
 	}
@@ -97,7 +97,7 @@ func TestHealOrchardController_RollsBackWhenTheControllerNeverAnswers(t *testing
 func TestHealOrchardController_LeavesAMatchingControllerAlone(t *testing.T) {
 	opts, cfgDir, plist, r := controllerHealFixture(t)
 	program, args, _ := expectedControllerUnit(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
-	want, _ := renderControllerPlist(opts, cfgDir, program, args)
+	want, _ := renderControllerPlist(opts, cfgDir, program, args, false)
 	if err := os.WriteFile(plist, []byte(want), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +181,10 @@ func TestHealOrchardController_ReloadsInTheUserDomain(t *testing.T) {
 			t.Fatalf("ran %s for a job in %s", c.String(), domain)
 		}
 	}
+	// Without the session type launchd refuses the plist in that domain.
+	if got, _ := os.ReadFile(plist); !strings.Contains(string(got), "<key>LimitLoadToSessionType</key>\n\t<array>\n\t\t<string>Background</string>") {
+		t.Fatalf("the reloaded plist can't be loaded in %s:\n%s", domain, got)
+	}
 	if len(checkOrchardControllerDrift(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})) == 0 {
 		t.Fatal("grove doctor doesn't see the controller in the user domain")
 	}
@@ -191,15 +195,41 @@ func TestHealOrchardController_PutsBackWhatRanWhenLaunchdRefusesTheNewPlist(t *t
 	opts, cfgDir, plist, r := controllerHealFixture(t)
 	inUserDomain(r)
 	program, args, _ := expectedControllerUnit(context.Background(), r, opts, &config.Config{Orchard: config.Endpoint{URL: "http://100.101.229.60:6120"}})
-	want, _ := renderControllerPlist(opts, cfgDir, program, args)
+	want, _ := renderControllerPlist(opts, cfgDir, program, args, true)
 	refusing := &refusingLaunchd{FakeRunner: r, plist: plist, refuse: want}
 	heal, err := HealOrchardController(context.Background(), refusing, opts, cfgDir, func(context.Context) error { return nil })
 	if err == nil || !heal.RolledBack || heal.Restarted {
 		t.Fatalf("heal = %+v, err = %v; want a rollback", heal, err)
 	}
 	got, _ := os.ReadFile(plist)
-	if refusing.loaded != string(got) || !strings.Contains(refusing.loaded, "<string>--insecure-allow-host-dirs</string>") {
+	if refusing.loaded != string(got) || !strings.Contains(refusing.loaded, "<string>Background</string>") || !strings.Contains(refusing.loaded, "<string>--insecure-allow-host-dirs</string>") {
 		t.Fatalf("launchd holds\n%s\nwant the arguments that were running", refusing.loaded)
+	}
+}
+
+// `grove install` and grove serve render the same plist there, so neither undoes the other.
+func TestControlPlanePlan_ControllerPlistInTheUserDomain(t *testing.T) {
+	opts, cfgDir, plist, r := controllerHealFixture(t)
+	inUserDomain(r)
+	render := func() string {
+		t.Helper()
+		for _, s := range controlPlaneServiceSteps(r, opts, cfgDir, "/Users/argos/.local/bin/orchard", true) {
+			if s.Name == "launchagent:orchard-controller" {
+				if err := s.Apply(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		got, _ := os.ReadFile(plist)
+		return string(got)
+	}
+	if got := render(); !strings.Contains(got, "<string>Background</string>") {
+		t.Fatalf("install rendered a plist launchd can't load in user/<uid>:\n%s", got)
+	}
+	// Stopped, the plist on disk still says where it belongs.
+	r.Script(fmt.Sprintf("launchctl print user/%d/com.grove.orchard-controller", os.Getuid()), FakeResult{Err: errors.New("exit status 113")})
+	if got := render(); !strings.Contains(got, "<string>Background</string>") {
+		t.Fatalf("install dropped the session type of a stopped controller:\n%s", got)
 	}
 }
 
