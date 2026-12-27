@@ -369,8 +369,18 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	go install.ServeDiskGuard(install.ExecRunner{}, install.Options{}).Run(ctx)
 	// Restarting this machine's tailscaled cuts every worker off the control plane for a moment.
 	go runTailscaleUpdates(ctx, idle, tailscaleSelf)
-	// The controller reload pauses scheduling for seconds, so it waits for idle too.
-	go runControllerHeal(ctx, filepath.Dir(cfgPath), oc, idle)
+	// The controller reload pauses scheduling for seconds, so it waits for idle too, but not
+	// forever: on a fleet that always has a job it settles for one no job reaches its VM through.
+	go runControllerHeal(ctx, filepath.Dir(cfgPath), oc, func(ctx context.Context) controllerBusy {
+		if srv.ActiveJoins() > 0 {
+			return controllerInUse
+		}
+		jobs, err := ds.List(ctx)
+		if err != nil {
+			return controllerInUse
+		}
+		return controllerUse(jobs, pools)
+	})
 
 	// Recreate TTL-recycled VMs: ARCHITECTURE.md's "Recycling / hygiene" step 3 says grove's fleet
 	// reconciler notices a deleted VM and recreates it, but until now `grove serve` never actually
