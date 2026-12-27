@@ -3,9 +3,12 @@ package install
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/gm2211/grove/internal/config"
 )
 
 // Waits of HealOrchardController, variables so tests don't sleep.
@@ -53,7 +56,10 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 	if err != nil {
 		return heal, err
 	}
-	program, args, ok := expectedControllerUnit(opts, cfg)
+	if err := updateControllerOrchard(ctx, r, opts, cfgDir, cfg, &heal); err != nil {
+		return heal, err
+	}
+	program, args, ok := expectedControllerUnit(ctx, r, opts, cfg)
 	if !ok {
 		return heal, nil // nothing to render from: the doctor says so
 	}
@@ -109,6 +115,28 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 		}
 		return heal, fmt.Errorf("the reloaded controller never answered (%v); put back what was running", err)
 	}
+}
+
+// updateControllerOrchard puts the pinned Orchard in place when fleet.yaml has a private pool and the
+// installed one can't be told to allow its model folder, so the reload that follows can. A symlink
+// is the worker app's binary, which this Mac's worker install updates.
+func updateControllerOrchard(ctx context.Context, r Runner, opts Options, cfgDir string, cfg *config.Config, heal *ControllerHeal) error {
+	fleetPath := cfg.Fleet
+	if fleetPath == "" {
+		fleetPath = filepath.Join(cfgDir, "fleet.yaml")
+	}
+	program := filepath.Join(orchardBinDir(opts), orchardBinName)
+	if _, models := fleetHostDirs(fleetPath); !models || orchardTakesHostDirPolicies(ctx, r, program) {
+		return nil
+	}
+	if info, err := os.Lstat(program); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	if err := ensureOrchardBinary(ctx, r, opts, program, io.Discard); err != nil {
+		return fmt.Errorf("update the controller's Orchard for the private pool: %w", err)
+	}
+	heal.Why = append(heal.Why, "the controller's Orchard could not allow the private pool's model folder")
+	return os.WriteFile(orchardCommitPath(program), []byte(OrchardForkCommit+"\n"), 0o644)
 }
 
 // renderControllerPlist renders the controller's LaunchAgent as the control-plane install does.

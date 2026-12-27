@@ -490,7 +490,9 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 			description: "Orchard controller",
 			program:     destOrchard,
 			argsFn: func() []string {
-				return OrchardControllerArgs(orchardAddr, fleetNeedsHostDirs(fleetPath))
+				hostDirs, models := fleetHostDirs(fleetPath)
+				// The orchard-binary step before this one put the pinned Orchard here, which knows the flag.
+				return OrchardControllerArgs(orchardAddr, hostDirs, models)
 			},
 			env: map[string]string{"ORCHARD_HOME": orchardHome},
 		},
