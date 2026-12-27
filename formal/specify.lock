@@ -1290,6 +1290,8 @@
         "Implementation internal/fleet/rollcall.go",
         "Implementation internal/fleet/vmdelete.go",
         "Implementation internal/health/health.go",
+        "Implementation internal/lintrules/testdata/allowed/allowed.go",
+        "Implementation internal/lintrules/testdata/forbidden/forbidden.go",
         "Implementation internal/nomad/nodes.go",
         "Implementation internal/sandbox/macos.go",
         "Implementation internal/server/handlers_cutoff.go",

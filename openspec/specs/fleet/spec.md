@@ -176,6 +176,8 @@ live allocation on SHALL be logged as an error and listed as a fleet problem.
 - Implementation: internal/server/handlers_fleet.go
 - Implementation: internal/cli/vm.go
 - Implementation: internal/cli/fleet.go
+- Implementation: internal/lintrules/testdata/forbidden/forbidden.go
+- Implementation: internal/lintrules/testdata/allowed/allowed.go
 - Test-source: internal/fleet/vmdelete_test.go
 - Test-source: internal/fleet/contract_test.go
 - Test-source: internal/nomad/contract_test.go
