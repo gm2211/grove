@@ -16,6 +16,8 @@ module dispatch {
   const timeout: int          // pending timeout, in rounds (30m / 30s = 60; any value > settle time)
   const runEnds: bool         // the job's run ends (its own exit, or the timeout grove and the
                               // runner enforce); false only in L3's negative control
+  const holdsClock: bool      // a snooze pushes the job's pendingFrom past its Until (PendingSince);
+                              // false only in L4's negative control for neverLost
 
   var sn: str           // snooze entry: "active" | "lapsed" (Until passed, still recorded) | "none"
   var bit: bool         // Orchard SchedulingPaused
@@ -107,7 +109,7 @@ module dispatch {
   val unplaceable = vm != "ready" and obsPaused
   action reconcile = all {
     job == "pending",
-    val a = if (waits and sn == "active") 0 else age        // PendingSince = Until, in the future
+    val a = if (holdsClock and waits and sn == "active") 0 else age        // PendingSince = Until, in the future
     all {
       age' = a,
       job' = if (a > timeout) "lost" else if (unplaceable and not(waits)) "failed" else job,
@@ -155,8 +157,11 @@ module dispatch {
   temporal operatorPauseFailsFast = fairness implies eventually(job == "failed")
 }
 
-module dispatchFixed { import dispatch(fixed = true, operatorPause = false, timeout = 6, runEnds = true).* }
-module dispatchBuggy { import dispatch(fixed = false, operatorPause = false, timeout = 6, runEnds = true).* }
-module dispatchOperator { import dispatch(fixed = true, operatorPause = true, timeout = 6, runEnds = true).* }
+module dispatchFixed { import dispatch(fixed = true, operatorPause = false, timeout = 6, runEnds = true, holdsClock = true).* }
+module dispatchBuggy { import dispatch(fixed = false, operatorPause = false, timeout = 6, runEnds = true, holdsClock = true).* }
+module dispatchOperator { import dispatch(fixed = true, operatorPause = true, timeout = 6, runEnds = true, holdsClock = true).* }
 // L3's negative control: a run with no time limit that never exits keeps its job running forever.
-module dispatchRunForever { import dispatch(fixed = true, operatorPause = false, timeout = 6, runEnds = false).* }
+module dispatchRunForever { import dispatch(fixed = true, operatorPause = false, timeout = 6, runEnds = false, holdsClock = true).* }
+// L4's negative control for neverLost: with the queue clock left running through a snooze, a job
+// that only waits on the snooze outlives its pending timeout and is called lost.
+module dispatchClockRuns { import dispatch(fixed = true, operatorPause = false, timeout = 6, runEnds = true, holdsClock = false).* }

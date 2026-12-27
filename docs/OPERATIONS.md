@@ -480,6 +480,33 @@ Pause and resume go through the control plane's API when `server.url` and `serve
 on the machine, which records why the worker is paused (see below); otherwise `grove worker`
 talks to Orchard directly and warns that no reason is on record.
 
+## An overloaded Mac
+
+A worker Mac often does other work too: the control plane, an agent's own builds, someone's desktop.
+Its broker reports every 30 seconds how loaded the whole Mac is, and grove holds back from one that
+has too much to do:
+
+| | Overloaded, for 2 minutes | Calm, for 10 minutes |
+|---|---|---|
+| 5-minute load average | 2.5 or more per core | under 1.5 per core |
+| Memory | pressure critical, or pressure at warning with as much swapped out as the Mac has memory | pressure normal |
+
+Any one of the left column is enough; coming back needs all of the right one. For example, a 10-core,
+32 GB Mac at load 50 with 50 GB swapped out is overloaded on both counts.
+
+While a Mac is overloaded it is treated like a snoozed one: no new job lands there, its idle shared
+VMs are removed (which gives their memory back), and a busy VM goes once its job is done, after 2
+hours at the latest. It takes jobs again by itself. If it is overloaded again within 2 hours of
+coming back, it must stay calm twice as long, up to 40 minutes. Sealed pools are left alone, and a
+Mac that reports nothing (an older grove, or the first minutes after the control plane restarts) is
+not held back.
+
+The pool runs on its other Macs. A job that has to wait shows why (`waiting for a free macos worker
+(overloaded: studio: load 51 on 10 cores)`), and its 30 minute pending timeout starts when the overload
+ends, or 2 hours after it was submitted if that comes first. The Map shows the Mac as overloaded, and
+`GET /fleet` carries `overloaded` (since when, and why) on the worker, so another scheduler on that Mac
+can hold back as well: grove can only stop its own work.
+
 ## Snoozing your own Mac
 
 When the Mac you work on is also a worker, snooze it to protect its CPU and GPU for a while:
@@ -1623,7 +1650,8 @@ until the job is reloaded. `grove doctor` (`orchard-controller-unit`) and `grove
 running controller that differs from the rendered unit; install never restarts it.
 
 On macOS, `grove serve` does the steps below by itself (`install.HealOrchardController`, checked
-every 30 minutes, only while no job is pending or running): it rewrites a plist that differs from
+every 30 minutes, or every minute while a job keeps it from acting; only while no job is pending or
+running): it rewrites a plist that differs from
 the rendered one, reloads a controller that runs other flags or holds
 `ORCHARD_BOOTSTRAP_ADMIN_TOKEN`, waits up to two minutes for the controller to answer, and
 otherwise puts back a plist with the arguments that were running (never the token) and reloads

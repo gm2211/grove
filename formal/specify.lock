@@ -130,12 +130,12 @@
         {
           "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchRunForever",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         }
       ]
     },
@@ -144,37 +144,42 @@
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchClockRuns",
+          "expect": "fails",
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchFixed",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchOperator",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:397f78dd78da42cf"
+          "definition": "file:05a865f84c7cfe35"
         }
       ]
     },
@@ -444,8 +449,13 @@
         }
       ]
     },
+<<<<<<< HEAD
     "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
       "waived": "one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests"
+=======
+    "fleet/F9 grove holds back from an overloaded Mac": {
+      "waived": "a debounce over reported numbers, feeding the wait that F6 pins; no model yet; pinned by the host load tests"
+>>>>>>> 60056451e3c80e41ec3cacb94b2000edb21fa327
     },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
@@ -941,7 +951,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
+        "spec/quint/dispatch.qnt 05a865f84c7cfe35b9306a16f2fcc1c49c0dcff8d2f51e972fbce46b8495a377"
       ]
     },
     "dispatch/L4 A snooze never fails a job": {
@@ -957,7 +967,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 397f78dd78da42cf61ad399de505da1e11fd813a9672028df92736bb3043e211"
+        "spec/quint/dispatch.qnt 05a865f84c7cfe35b9306a16f2fcc1c49c0dcff8d2f51e972fbce46b8495a377"
       ]
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
@@ -1312,6 +1322,7 @@
         "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
       ]
     },
+<<<<<<< HEAD
     "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
       "intent": "2d6d0d5274eae8e8",
       "tests": [
@@ -1332,6 +1343,48 @@
         "Test-source internal/broker/source_test.go",
         "Test-source internal/fleet/vmdisk_test.go",
         "Test-source internal/server/vm_disks_report_test.go"
+=======
+    "fleet/F9 grove holds back from an overloaded Mac": {
+      "intent": "463f120b851861ad",
+      "tests": [
+        "TestBrokerSyncReportsTheHostLoad",
+        "TestFleet_ShowsAnOverloadedWorker",
+        "TestHostLoad_WhatCountsAsOverloaded",
+        "TestHostLoads_AWorkerThatSaysNothingIsNotHeldBack",
+        "TestHostLoads_BacksOffAndComesBackWithoutFlapping",
+        "TestOverload_JobsWaitButNotForever",
+        "TestParseHostLoad_ReadsSysctl",
+        "TestPlan_EveryMacOverloadedIsNotUnmatched",
+        "TestPlan_HoldsBackFromAnOverloadedMac",
+        "TestPlan_ScalesUpBesideAnOverloadedMac",
+        "TestPoolHealth_WaitReasonNamesAnOverloadedMac",
+        "TestWorkersWithVMs_AnOverloadedOneIsLeftAlone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/fleet/hostload.go",
+        "Implementation internal/fleet/poolhealth.go",
+        "Implementation internal/fleet/problems.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/install/hostload.go",
+        "Implementation internal/server/handlers_broker.go",
+        "Implementation internal/server/handlers_fleet.go",
+        "Implementation internal/server/handlers_update.go",
+        "Implementation internal/server/server.go",
+        "Implementation ui/src/api/types.ts",
+        "Implementation ui/src/components/StatusPill.tsx",
+        "Implementation ui/src/components/StuckVMs.tsx",
+        "Implementation ui/src/lib/fleetModel.ts",
+        "Implementation ui/src/pages/Map.tsx",
+        "Test-source internal/cli/serve_overload_test.go",
+        "Test-source internal/dispatch/overload_wait_test.go",
+        "Test-source internal/fleet/hostload_test.go",
+        "Test-source internal/install/hostload_test.go",
+        "Test-source internal/server/broker_hostload_test.go"
+>>>>>>> 60056451e3c80e41ec3cacb94b2000edb21fa327
       ],
       "bounds": [],
       "models": []
@@ -1695,9 +1748,10 @@
       "models": []
     },
     "private-jobs/F7 A private pool shares only its models, read-only": {
-      "intent": "3fbd8f398a2a6831",
+      "intent": "e275ef5df4af0904",
       "tests": [
         "TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels",
+        "TestControllerHealLoop_LooksAgainSoonWhileBusy",
         "TestHealOrchardController_AllowsThePrivatePoolsModelFolder",
         "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
         "TestPoolConfigs_PrivateModels",
@@ -1712,6 +1766,7 @@
         "Implementation internal/install/controllerheal.go",
         "Implementation internal/install/controlplane.go",
         "Implementation internal/install/orchardunit.go",
+        "Test-source internal/cli/serve_controller_heal_test.go",
         "Test-source internal/fleet/privatemodels_test.go",
         "Test-source internal/install/controllerheal_test.go",
         "Test-source internal/install/orchardunit_test.go"

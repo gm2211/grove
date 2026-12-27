@@ -32,6 +32,7 @@ once the snooze ends. A job whose only workers an operator paused SHALL fail fas
 - Formal: quint spec/quint/dispatch.qnt neverFailedForSnooze main=dispatchFixed
 - Formal: quint spec/quint/dispatch.qnt neverFailedForSnooze main=dispatchBuggy expect=fails
 - Formal: quint spec/quint/dispatch.qnt neverLost main=dispatchFixed
+- Formal: quint spec/quint/dispatch.qnt neverLost main=dispatchClockRuns expect=fails
 - Formal: quint spec/quint/dispatch.qnt runsAfterSnooze temporal main=dispatchFixed
 - Formal: quint spec/quint/dispatch.qnt runsAfterSnooze temporal main=dispatchBuggy expect=fails
 - Formal: quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal main=dispatchOperator

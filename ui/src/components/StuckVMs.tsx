@@ -13,6 +13,7 @@ const label: Record<FleetProblem["kind"], string> = {
   "worker-offline": "worker offline",
   "job-check-failed": "runs no job",
   "went-back": "update undone",
+  overloaded: "Mac overloaded",
   "deleted-under-job": "deleted under a job",
 };
 
