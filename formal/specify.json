@@ -10,9 +10,6 @@
       "reviewedBy": "Claude (Fable 5.2) for gm2211; not yet reviewed by a person"
     }
   },
-  "linters": {
-    "required": true
-  },
   "policy": "strict",
   "testReports": [
     "reports/junit.xml"

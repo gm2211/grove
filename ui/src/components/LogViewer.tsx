@@ -1,6 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import type { LogLine } from "../api/client";
-import { useJobLog } from "../lib/useJobLog";
+import { streamJobLogs, type LogLine } from "../api/client";
+import { isTerminal } from "../lib/fleetModel";
+
+/** Streams a job's log while `enabled`, reconnecting until the job is terminal. */
+export function useJobLog(jobId: string, jobStatus: string, enabled = true) {
+  const [lines, setLines] = useState<LogLine[]>([]);
+  const [connected, setConnected] = useState(false);
+  const statusRef = useRef(jobStatus);
+  statusRef.current = jobStatus;
+
+  useEffect(() => {
+    setLines([]);
+    setConnected(false);
+    if (!enabled) return;
+    return streamJobLogs(jobId, {
+      onOpen: () => setConnected(true),
+      onError: () => setConnected(false),
+      onLine: (entry) => setLines((prev) => [...prev, entry]),
+      isTerminal: () => isTerminal(statusRef.current),
+    });
+  }, [jobId, enabled]);
+
+  return { lines, connected };
+}
 
 function clock(ts: string): string {
   const d = new Date(ts);

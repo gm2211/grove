@@ -4,16 +4,6 @@ export function formatRelativeAge(iso: string | null | undefined): string {
   return formatDurationMs(ms) + " ago";
 }
 
-/** Milliseconds from `iso` to `now` (usually the time the data was fetched). */
-export function msSince(iso: string, now: number): number {
-  return now - Date.parse(iso);
-}
-
-/** Milliseconds from `now` until `iso`. */
-export function msUntil(iso: string, now: number): number {
-  return Date.parse(iso) - now;
-}
-
 export function formatDurationMs(ms: number): string {
   if (ms < 0) ms = 0;
   const s = Math.floor(ms / 1000);

@@ -90,19 +90,24 @@
     "dispatch/L11 Shared-pool jobs terminate": {
       "links": [
         {
+          "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleNoBudget",
+          "expect": "fails",
+          "definition": "file:99f75e1275e8a147"
+        },
+        {
           "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleNoRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=reschedulePoisoned",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         }
       ]
     },
@@ -208,6 +213,11 @@
     "dispatch/S2 Attempt accounting is fair": {
       "links": [
         {
+          "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsNoBudget",
+          "expect": "fails",
+          "definition": "file:1518a5f523d5eefd"
+        },
+        {
           "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsNoRetry",
           "expect": "holds",
           "definition": "file:1518a5f523d5eefd"
@@ -227,57 +237,57 @@
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleBefore",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleNoRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=reschedulePoisoned",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleBefore",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleNomadReplaces",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt endedMeansStopped invariant tlc main=rescheduleBeforeNoRetry",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt endedMeansStopped invariant tlc main=rescheduleNoRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt noUnwatchedRun invariant tlc main=rescheduleBefore",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt noUnwatchedRun invariant tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         }
       ]
     },
@@ -911,13 +921,17 @@
     },
     "dispatch/L11 Shared-pool jobs terminate": {
       "intent": "c3e39e2aeca0e6fe",
-      "tests": [],
+      "tests": [
+        "TestReschedule_BudgetEndsItLostAfterMaxAttempts",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
-        "Implementation internal/dispatch/reschedule.go"
+        "Implementation internal/dispatch/reschedule.go",
+        "Test-source internal/dispatch/reschedule_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/reschedule.qnt 3bb04aa2de8f40a341d008fba379685cb97534255b0619de1f6a26ce26c4ac5d"
+        "spec/quint/reschedule.qnt 99f75e1275e8a147311ebb1664ae87d597b2db0c0453a3ba6e2a918ea151fb63"
       ]
     },
     "dispatch/L12 Every submit settles": {
@@ -1062,7 +1076,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/reschedule.qnt 3bb04aa2de8f40a341d008fba379685cb97534255b0619de1f6a26ce26c4ac5d"
+        "spec/quint/reschedule.qnt 99f75e1275e8a147311ebb1664ae87d597b2db0c0453a3ba6e2a918ea151fb63"
       ]
     },
     "dispatch/S24 One job has one watched copy": {

@@ -3,8 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api } from "../api/client";
 import { View, ViewHead } from "../components/Layout";
-import { StatusPill } from "../components/StatusPill";
-import { TONES, toneOf } from "../lib/tone";
+import { StatusPill, TONES, toneOf } from "../components/StatusPill";
 import { formatJobDuration, formatRelativeAge, shortRepo } from "../lib/format";
 import type { Job, JobStatus } from "../api/types";
 

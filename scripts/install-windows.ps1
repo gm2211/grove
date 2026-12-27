@@ -41,19 +41,8 @@ $Home_ = Join-Path $env:ProgramData 'grove'
 $TaskName = 'grove GPU node'
 $ResumeTask = 'grove GPU node setup (resume)'
 
-# Write-Host on purpose: this runs as `irm | iex` and from functions whose output is their result
-# (Write-WslConfig's), so progress must go to the console, never to the pipeline.
-function Say {
-  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console progress, kept out of function results')]
-  param($msg)
-  Write-Host "==> $msg" -ForegroundColor Cyan
-}
-function Die {
-  [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console error before throwing')]
-  param($msg)
-  Write-Host "error: $msg" -ForegroundColor Red
-  throw $msg
-}
+function Say($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
+function Die($msg) { Write-Host "error: $msg" -ForegroundColor Red; throw $msg }
 
 function Test-Admin {
   $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -67,7 +56,7 @@ function Invoke-Wsl {
 }
 
 # wsl.exe prints UTF-16; this reads its distro list as plain names.
-function Get-WslDistro {
+function Get-WslDistros {
   $old = [Console]::OutputEncoding
   try {
     [Console]::OutputEncoding = [Text.Encoding]::Unicode
@@ -103,7 +92,7 @@ function Find-Grove($status) {
           }
           $found += [pscustomobject]@{ Url = $base; Name = $peer.HostName }
         }
-      } catch { Write-Verbose "no grove answers at $($base): $_" }
+      } catch { }
     }
   }
   if ($found.Count -eq 0) { Die 'found no grove control plane on your tailnet (is it online? set $GroveServer to its join URL)' }
@@ -111,7 +100,7 @@ function Find-Grove($status) {
   $found[0].Url
 }
 
-function Write-WslConfig {
+function Set-WslConfig {
   $path = Join-Path $env:UserProfile '.wslconfig'
   $lines = @()
   if (Test-Path $path) { $lines = @(Get-Content $path) }
@@ -157,18 +146,18 @@ function Register-KeepAlive {
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
   # Starts now only if you are logged in at the PC; otherwise at your next logon.
-  try { Start-ScheduledTask -TaskName $TaskName } catch { Write-Verbose "not started now, so it starts at the next logon: $_" }
+  try { Start-ScheduledTask -TaskName $TaskName } catch { }
 }
 
 # C:\ProgramData\grove holds a script that runs elevated: only Administrators and SYSTEM may
 # change it (ProgramData lets any user create files in a new folder by default).
-function Initialize-GroveHome {
+function New-GroveHome {
   New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
   & icacls.exe $Home_ /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' | Out-Null
 }
 
 function Register-Resume {
-  Initialize-GroveHome
+  New-GroveHome
   $saved = Join-Path $Home_ 'install-windows.ps1'
   Invoke-WebRequest -UseBasicParsing -Uri $ScriptUrl -OutFile $saved
   $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -185,7 +174,7 @@ function Register-Resume {
 function Uninstall-GroveNode {
   Say 'removing the grove GPU node'
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-  if ((Get-WslDistro) -contains $Distro) { Invoke-Wsl --unregister $Distro }
+  if ((Get-WslDistros) -contains $Distro) { Invoke-Wsl --unregister $Distro }
   Say 'done. The control plane forgets the node when you revoke it on the Map (Access).'
 }
 
@@ -227,12 +216,12 @@ function Install-GroveNode {
   }
   & wsl.exe --update *> $null
 
-  $restartWsl = Write-WslConfig
+  $restartWsl = Set-WslConfig
   if ($restartWsl) { Say 'set networkingMode=mirrored in .wslconfig' }
 
-  if ((Get-WslDistro) -notcontains $Distro) {
+  if ((Get-WslDistros) -notcontains $Distro) {
     Say 'downloading Ubuntu 24.04 for WSL (verified against Canonical''s SHA256SUMS)'
-    Initialize-GroveHome
+    New-GroveHome
     $dir = Join-Path $Home_ 'wsl'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $tar = Join-Path $Home_ $RootfsFile
@@ -243,7 +232,7 @@ function Install-GroveNode {
     $want = ($sums -split "`n" | Where-Object { $_ -match "\s\*?$([regex]::Escape($RootfsFile))\s*$" } | ForEach-Object { ($_ -split '\s+')[0] }) | Select-Object -First 1
     $got = (Get-FileHash -Algorithm SHA256 $tar).Hash.ToLower()
     if (-not $want -or $got -ne $want.ToLower()) { Remove-Item $tar; Die "Ubuntu image checksum mismatch (got $got, want $want)" }
-    Invoke-Wsl -WslArgs '--import', $Distro, $dir, $tar, '--version', '2'
+    Invoke-Wsl --import $Distro $dir $tar --version 2
     Remove-Item $tar
   }
 
