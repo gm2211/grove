@@ -1,0 +1,1 @@
+{"time":"2026-12-28T01:38:33.765Z","id":"8666dd6a71c0ffb6","commit":"2176bde98f2a78c442e52d7f88f74834c04afe19","branch":"argos/pr-conflict-fix-grove-359","host":"7cfea64e11dc","version":"0.15.3","policy":"strict","pass":false,"ms":1367,"hook":"stop","partial":["changed","skip-verify"],"ci":false,"failures":[{"code":"architecture"}]}
