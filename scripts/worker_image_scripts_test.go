@@ -95,7 +95,7 @@ func TestVerifyNomad_AcceptsOnlyAJobThatRanAndPrintedTheMarker(t *testing.T) {
 			script, fake, _ := stubbed(t, "../images/macos-worker/scripts/verify-nomad.sh",
 				map[string]string{
 					"export PATH=/usr/local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin": "export PATH=$ROOT/fake:$PATH",
-					"mktemp -d /tmp/grove-nomad-acceptance.XXXXXX":                                                    "mktemp -d $ROOT/acceptance.XXXXXX",
+					"mktemp -d /tmp/grove-nomad-acceptance.XXXXXX":                                                  "mktemp -d $ROOT/acceptance.XXXXXX",
 				},
 				map[string]string{
 					"sudo":   "#!/bin/sh\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n",
