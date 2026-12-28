@@ -10,6 +10,15 @@
       "reviewedBy": "Claude (Fable 5.2) for gm2211; not yet reviewed by a person"
     }
   },
-  "policy": "incremental",
-  "testReports": ["reports/junit.xml"]
+  "policy": "strict",
+  "testReports": [
+    "reports/junit.xml"
+  ],
+  "reviewRecords": "openspec/reviews",
+  "ratchet": {
+    "floor": "strict"
+  },
+  "gate": {
+    "pushRecords": true
+  }
 }

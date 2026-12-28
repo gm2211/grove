@@ -114,13 +114,20 @@ jobs:
 
   # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
   # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock
-  # against the pull request's base. Pinned to the commit that is Specify 0.13.11; keep both refs
-  # and formal/specify's version equal.
+  # against the pull request's base. Pinned to the release tag v0.15.3 (commit 001b66a), the form
+  # `specify doctor` checks; keep both refs, gate-comment's commit and formal/specify's version equal.
+  #
+  # contents: write is for the reusable workflow's separate `records` job only: it pushes the gate's
+  # run record (pass/fail, reason codes, timing; docs/gate-records.md in Specify) as a Git note to
+  # refs/notes/specify-gate, and runs no project code. The job that runs the gate keeps a read-only
+  # token. On a fork's pull request GitHub withholds write and the records job just logs a line.
   formal:
     needs: spec
-    uses: gm2211/specify/.github/workflows/formal.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    permissions:
+      contents: write
+    uses: gm2211/specify/.github/workflows/formal.yml@v0.15.3
     with:
-      specify-ref: 5405778a866cfce4fd5c63237da64e01e9d06313
+      specify-ref: v0.15.3
       test-reports-artifact: test-reports
 
   # One pull request comment with the requirement preview and the gate's table. It runs no code
@@ -130,7 +137,7 @@ jobs:
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       pull-requests: write
-    uses: gm2211/specify/.github/workflows/gate-comment.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    uses: gm2211/specify/.github/workflows/gate-comment.yml@001b66ae0fc887ab57aa9490dde1069f03da0873 # v0.15.3
 
   ui:
     runs-on: ubuntu-latest
@@ -157,3 +164,22 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  # Linters for the scripts around the Go code: Ruff (ruff.toml) and RuboCop on the generated
+  # Homebrew formula (.rubocop.yml). golangci-lint (.golangci.yml: forbidigo for F7, depguard on the
+  # import boundaries .ael declares) and go vet run in the go job.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Ruff
+        run: |
+          python3 -m pip install --user --only-binary :all: ruff==0.17.2
+          ruff check .
+          ruff format --check .
+
+      - name: RuboCop
+        run: |
+          gem install --user-install --no-document rubocop -v 1.93.0
+          "$(ruby -e 'print Gem.user_dir')/bin/rubocop"

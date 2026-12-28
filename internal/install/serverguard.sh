@@ -9,6 +9,7 @@ max_crashes=3
 
 child=
 stopping=
+# shellcheck disable=SC2329 # invoked by the trap below
 stop() { stopping=1; [ -z "$child" ] || kill -TERM "$child" 2>/dev/null; }
 trap stop TERM INT
 trap '[ -z "$child" ] || kill -HUP "$child" 2>/dev/null' HUP
@@ -55,7 +56,10 @@ if command -v shasum >/dev/null 2>&1; then sum=$(shasum -a 256 "$good"); else su
 
 # Recorded first, so the updater never brings the bad version back.
 echo "$bad" >"$dir/refused" || exit "$code"
-cp -p "$good" "$bin.guard" && mv -f "$bin.guard" "$bin" || { rm -f "$bin.guard"; exit "$code"; }
+if ! { cp -p "$good" "$bin.guard" && mv -f "$bin.guard" "$bin"; }; then
+	rm -f "$bin.guard"
+	exit "$code"
+fi
 rm -f "$dir/crashes"
 say "grove $bad crashed $max_crashes times in a row; went back to $old"
 exit "$code"

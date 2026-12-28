@@ -107,7 +107,9 @@ def update_npm(wanted, integrities):
         path.write_text(json.dumps(package, indent=2) + "\n")
         subprocess.run(
             ["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
-            cwd=HERE / "npm", check=True, stdout=sys.stderr,
+            cwd=HERE / "npm",
+            check=True,
+            stdout=sys.stderr,
         )
     lock = json.loads((HERE / "npm" / "package-lock.json").read_text())
     for name, integrity in integrities.items():
@@ -158,50 +160,77 @@ def main():
     v = workflow_input(workflow, "lean-version")
     lean = f"{GITHUB}/leanprover/lean4/releases/download/v{v}/lean-{v}"
     # Specify names the hash of this same linux archive.
-    repin("lean", v, {
-        "SHA256_linux_amd64": f"{lean}-linux.tar.zst",
-        "SHA256_linux_arm64": f"{lean}-linux_aarch64.tar.zst",
-        "SHA256_darwin_arm64": f"{lean}-darwin_aarch64.tar.zst",
-    }, ("SHA256_linux_amd64", workflow_input(workflow, "lean-sha256")))
+    repin(
+        "lean",
+        v,
+        {
+            "SHA256_linux_amd64": f"{lean}-linux.tar.zst",
+            "SHA256_linux_arm64": f"{lean}-linux_aarch64.tar.zst",
+            "SHA256_darwin_arm64": f"{lean}-darwin_aarch64.tar.zst",
+        },
+        ("SHA256_linux_amd64", workflow_input(workflow, "lean-sha256")),
+    )
 
     v = workflow_input(workflow, "apalache-version")
-    repin("apalache", v, {"SHA256": f"{GITHUB}/apalache-mc/apalache/releases/download/v{v}/apalache.tgz"},
-          ("SHA256", workflow_input(workflow, "apalache-sha256")))
+    repin(
+        "apalache",
+        v,
+        {"SHA256": f"{GITHUB}/apalache-mc/apalache/releases/download/v{v}/apalache.tgz"},
+        ("SHA256", workflow_input(workflow, "apalache-sha256")),
+    )
 
     v = workflow_input(workflow, "ael-version")
     ael = f"{GITHUB}/0xff-ai/ael/releases/download/v{v}/ael"
-    repin("ael", v, {f"SHA256_{p}": f"{ael}-{t}.tar.gz" for p, t in TRIPLES.items()},
-          ("SHA256_linux_amd64", workflow_input(workflow, "ael-sha256")))
+    repin(
+        "ael",
+        v,
+        {f"SHA256_{p}": f"{ael}-{t}.tar.gz" for p, t in TRIPLES.items()},
+        ("SHA256_linux_amd64", workflow_input(workflow, "ael-sha256")),
+    )
 
     v = workflow_input(workflow, "verus-version")
     verus = f"{GITHUB}/verus-lang/verus/releases/download/release/{v}/verus-{v}"
     rust = workflow_input(workflow, "verus-rust-toolchain")
-    repin("verus", v, {
-        "SHA256_linux_amd64": f"{verus}-x86-linux.zip",
-        "SHA256_linux_arm64": f"{verus}-arm64-linux.zip",
-        "SHA256_darwin_arm64": f"{verus}-arm64-macos.zip",
-    }, ("SHA256_linux_amd64", workflow_input(workflow, "verus-sha256")), {"RUST_TOOLCHAIN": rust})
+    repin(
+        "verus",
+        v,
+        {
+            "SHA256_linux_amd64": f"{verus}-x86-linux.zip",
+            "SHA256_linux_arm64": f"{verus}-arm64-linux.zip",
+            "SHA256_darwin_arm64": f"{verus}-arm64-macos.zip",
+        },
+        ("SHA256_linux_amd64", workflow_input(workflow, "verus-sha256")),
+        {"RUST_TOOLCHAIN": rust},
+    )
 
     v = one(r"^dafny_version=([0-9.]+)$", lemma, "Dafny's version")
     dafny = f"{GITHUB}/dafny-lang/dafny/releases/download/v{v}/dafny-{v}"
-    repin("dafny", v, {
-        "SHA256_linux_amd64": f"{dafny}-x64-ubuntu-22.04.zip",
-        "SHA256_linux_arm64": f"https://api.nuget.org/v3-flatcontainer/dafny/{v}/dafny.{v}.nupkg",
-        "SHA256_darwin_arm64": f"{dafny}-arm64-macos-13.zip",
-    }, ("SHA256_linux_amd64", one(r"^dafny_sha256=([0-9a-f]{64})$", lemma, "Dafny's SHA-256")))
+    repin(
+        "dafny",
+        v,
+        {
+            "SHA256_linux_amd64": f"{dafny}-x64-ubuntu-22.04.zip",
+            "SHA256_linux_arm64": f"https://api.nuget.org/v3-flatcontainer/dafny/{v}/dafny.{v}.nupkg",
+            "SHA256_darwin_arm64": f"{dafny}-arm64-macos-13.zip",
+        },
+        ("SHA256_linux_amd64", one(r"^dafny_sha256=([0-9a-f]{64})$", lemma, "Dafny's SHA-256")),
+    )
 
     quint = workflow_input(workflow, "quint-version")
     quint_integrity = workflow_input(workflow, "quint-integrity")
     npm_before = json.loads((HERE / "npm" / "package.json").read_text())["dependencies"]
     lemmascript = one(r"^lemmascript_version=([0-9.]+)$", lemma, "LemmaScript's version")
-    update_npm({
-        "@fission-ai/openspec": one(r"@fission-ai/openspec@([0-9.]+)", installer, "OpenSpec's version"),
-        "@informalsystems/quint": quint,
-        "lemmascript": lemmascript,
-    }, {
-        "@informalsystems/quint": quint_integrity,
-        "lemmascript": "sha512-" + one(r"^expected='([^']+)'$", lemma, "LemmaScript's integrity"),
-    })
+    update_npm(
+        {
+            "@fission-ai/openspec": one(r"@fission-ai/openspec@([0-9.]+)", installer, "OpenSpec's version"),
+            "@informalsystems/quint": quint,
+            "lemmascript": lemmascript,
+        },
+        {
+            "@informalsystems/quint": quint_integrity,
+            "lemmascript": "sha512-" + one(r"^expected='([^']+)'$", lemma, "LemmaScript's integrity"),
+        },
+    )
     if npm_before["@informalsystems/quint"] != quint:
         v = quint_evaluator_version(quint, quint_integrity)
         base = f"{GITHUB}/informalsystems/quint/releases/download/evaluator%2F{v}/quint_evaluator"

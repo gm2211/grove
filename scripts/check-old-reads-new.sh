@@ -40,4 +40,8 @@ if ! (cd "$tmp/old" && GROVE_STATECOMPAT_READ="$tmp/state" go test -count=1 -run
 	echo "grove $old can't read what this one saves, so going back to it would break (see this script's header)" >&2
 	exit 1
 fi
-echo "grove $old reads all $(ls "$tmp/state" | grep -vc '\.lock$') files this one saves"
+saved=0
+for f in "$tmp/state"/*; do
+	case $f in *.lock) ;; *) [ -e "$f" ] && saved=$((saved + 1)) ;; esac
+done
+echo "grove $old reads all $saved files this one saves"

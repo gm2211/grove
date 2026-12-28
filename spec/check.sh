@@ -56,6 +56,7 @@ check L4  dispatch.qnt dispatchBuggy            temporal  runsAfterSnooze       
 check L4  dispatch.qnt dispatchOperator         temporal  operatorPauseFailsFast       holds
 check S2  attempts.qnt attemptsRetry            invariant accounting                   holds
 check S2  attempts.qnt attemptsNoRetry          invariant accounting                   holds
+check S2  attempts.qnt attemptsNoBudget         invariant accounting                   fails
 check L5  attempts.qnt attemptsRetry            temporal  terminates                   holds
 check L5  attempts.qnt attemptsNoRetry          temporal  terminates                   holds
 check L5  attempts.qnt attemptsNoBudget         temporal  terminates                   fails
@@ -69,6 +70,7 @@ check S23 reschedule.qnt rescheduleBeforeNoRetry invariant endedMeansStopped    
 check L11 reschedule.qnt rescheduleRetry        temporal  terminates                   holds
 check L11 reschedule.qnt rescheduleNoRetry      temporal  terminates                   holds
 check L11 reschedule.qnt reschedulePoisoned     temporal  terminates                   holds
+check L11 reschedule.qnt rescheduleNoBudget     temporal  terminates                   fails
 check S24 lifecycle.qnt lifecycleFixed          invariant safe                         holds
 check S24 lifecycle.qnt lifecycleFixedNoRetry   invariant safe                         holds
 check S24 lifecycle.qnt lifecycleBefore         invariant oneLiveCopy                  fails
@@ -126,7 +128,8 @@ fi
 row S5-9,S26-27 lean "Grove.Auth/ArtifactPath/Broker/PrivateJob" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
 
 # The Lean decisions run as this binary; the Go tests below compare the real packages with it.
-export GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"
+GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"
+export GROVE_SPEC_BIN
 # Model-based conformance: sample traces of the fixed snooze model and replay each against the real
 # code (TestSnoozeConformsToModel); then put each old bug back and require that the tests catch it.
 traces=$(mktemp -d)

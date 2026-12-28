@@ -8,6 +8,7 @@ usage: spec/mutants.py REPO TRACES_DIR
 Each mutant replaces one exact snippet. If the snippet is gone (the code was rewritten), the
 script fails too: update the mutant to the new code rather than dropping it.
 """
+
 import os
 import shutil
 import subprocess
@@ -40,7 +41,7 @@ MUTANTS = [
     {
         "name": "the key route is open to any credential, not only the operator",
         "file": "internal/server/auth.go",
-        "old": " ||\n\t\tstrings.HasPrefix(path, \"/private/\") {",
+        "old": ' ||\n\t\tstrings.HasPrefix(path, "/private/") {',
         "new": " {",
         "test": "TestPrivateTake_OnceToTheOperatorOnly",
         "pkg": "./internal/server",
@@ -165,7 +166,7 @@ MUTANTS = [
     {
         "name": "two submits with one idempotency key both dispatch",
         "file": "internal/dispatch/service.go",
-        "old": "\t\tdefer s.lockJob(\"idempotency\\x00\" + req.SubmittedBy + \"\\x00\" + req.IdempotencyKey)()\n",
+        "old": '\t\tdefer s.lockJob("idempotency\\x00" + req.SubmittedBy + "\\x00" + req.IdempotencyKey)()\n',
         "new": "",
         "test": "TestS24_ConcurrentSubmitsWithOneKeyDispatchOnce",
     },
@@ -200,7 +201,9 @@ def main() -> int:
             with open(path) as f:
                 original = f.read()
             if original.count(m["old"]) != 1:
-                print(f"MUTANT GONE  {m['name']}: its snippet is no longer in {m['file']} exactly once; update spec/mutants.py")
+                print(
+                    f"MUTANT GONE  {m['name']}: its snippet is no longer in {m['file']} exactly once; update spec/mutants.py"
+                )
                 failed = True
                 continue
             with open(path, "w") as f:
@@ -208,7 +211,11 @@ def main() -> int:
             try:
                 r = subprocess.run(
                     ["go", "test", "-count=1", "-run", "^" + m["test"] + "$", m.get("pkg", "./internal/conformance")],
-                    cwd=work, env=env, capture_output=True, text=True, timeout=600,
+                    cwd=work,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=600,
                 )
             finally:
                 with open(path, "w") as f:
@@ -217,7 +224,9 @@ def main() -> int:
                 print(f"SURVIVED     {m['name']}: {m['test']} still passes with the bug back in")
                 failed = True
             elif "--- FAIL" not in r.stdout:
-                print(f"BROKE BUILD  {m['name']}: the mutant didn't compile or the test didn't run\n{r.stdout}{r.stderr}")
+                print(
+                    f"BROKE BUILD  {m['name']}: the mutant didn't compile or the test didn't run\n{r.stdout}{r.stderr}"
+                )
                 failed = True
             else:
                 print(f"killed       {m['name']} ({m['test']})")
