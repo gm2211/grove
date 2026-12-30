@@ -184,7 +184,6 @@
     "internal/server/handlers_github.go": "8466e3a6419dfd1f86570d34ef474fa378c6c6e009c6e5a84a2e8fd6a1b1c749",
     "internal/server/handlers_gpunode.go": "dc2c5b3c5a47691a047b82154cda3eb57c5f2f5a9a65d9153b43fbc9ed710c1c",
     "internal/server/handlers_health.go": "7d0c526849ce1ec1719164e41e2d5caaf0aa152f9875b780061d0dd54692b6e7",
-    "internal/server/handlers_jobs.go": "eea6efaec05f05834489ddf140542ecc051bd8214eff54f2c1ab97cef4ac00fe",
     "internal/server/handlers_join.go": "c77552f25d5930a330d8b558c2b22c0464d6158d3e11ee7390040dcad87addbd",
     "internal/server/handlers_join_page.go": "743409413d075fd991509e1df8f59d3758919c3eea672ca9d6e21d2cca1f9bcd",
     "internal/server/handlers_registry.go": "bb537ee65c3383d4d079774380dddf1d1280e0e1a2ec23f6ad5e80dd1469fd4d",

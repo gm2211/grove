@@ -117,6 +117,11 @@ check L8  enrol.qnt    certsTolerant            invariant neverExpires          
 check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires                 fails
 check L9  enrol.qnt    joinFixed                temporal  joins                        holds
 check L9  enrol.qnt    joinBefore               temporal  joins                        fails
+check I9  joblogs.qnt  joblogsFixed             invariant safe                         holds
+check I9  joblogs.qnt  joblogsBefore            invariant newestLogsAlwaysKept         fails
+check I9  joblogs.qnt  joblogsBefore            invariant neverCalledEmpty             fails
+check I9  joblogs.qnt  joblogsUngated           invariant noJobCut                     fails
+check I9  joblogs.qnt  joblogsUngated           invariant safe                         fails
 
 # S5-S9, S26-S27 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof
 # (a `sorry` would be an error here). Specify's gate audits the linked theorems' transitive axioms.

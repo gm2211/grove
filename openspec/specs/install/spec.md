@@ -197,3 +197,37 @@ failed unlock as an error, or still waiting.
 
 - **WHEN** the operator runs `grove worker unlock-keychain studio` and types the password
 - **THEN** the command waits for studio's broker and prints Unlocked once it reports the keychain unlocked
+
+### Requirement: I9 A finished sealed or private job's log can still be read
+
+The control plane's own Nomad client SHALL keep its newest finished jobs' logs whatever the disk use,
+bounded by their number. `grove serve` SHALL give a client an older grove set up the same settings while
+no sealed or private job runs, SHALL change nothing else in its config, and SHALL put the old config back
+when the client does not come up healthy. A log Nomad has deleted SHALL be reported as gone, never as an
+empty one.
+
+- Formal: quint spec/quint/joblogs.qnt safe main=joblogsFixed
+- Formal: quint spec/quint/joblogs.qnt safe main=joblogsUngated expect=fails
+- Formal: quint spec/quint/joblogs.qnt newestLogsAlwaysKept main=joblogsBefore expect=fails
+- Formal: quint spec/quint/joblogs.qnt neverCalledEmpty main=joblogsBefore expect=fails
+- Formal: quint spec/quint/joblogs.qnt noJobCut main=joblogsUngated expect=fails
+- Verify: test TestRenderNomadSandboxClientConfig
+- Verify: test TestHealNomadSandboxClient_KeepsFinishedJobsLogs
+- Verify: test TestHealNomadSandboxClient_PutsTheOldConfigBack
+- Verify: test TestHealNomadSandboxClient_LeavesOthersAlone
+- Verify: test TestLogs_ADeletedLogIsNotAnEmptyOne
+- Verify: test TestJobLogs_ADeletedLogIsGone
+- Implementation: internal/install/nomadclientheal.go
+- Implementation: internal/install/render.go
+- Implementation: internal/cli/serve_controller_heal.go
+- Implementation: internal/dispatch/service.go
+- Implementation: internal/server/handlers_jobs.go
+- Test-source: internal/install/nomadclientheal_test.go
+- Test-source: internal/install/render_test.go
+- Test-source: internal/dispatch/service_test.go
+- Test-source: internal/server/handlers_jobs_test.go
+
+#### Scenario: A private job ends on a Mac whose disk is 87% full
+
+- **WHEN** Nomad's default limit of 80% would delete the job's log 66 ms after it ended
+- **THEN** the log stays, and the caller reads the sealed answer from it
