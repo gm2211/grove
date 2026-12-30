@@ -990,8 +990,10 @@ Use `./formal/specify impact --base origin/main` with the project's target branc
 requirements. Link production callers with `Implementation:`, native harnesses with `Test-source:`,
 imported contracts with `Dependency:` and tests with `Verify: test`. Attach checked `Evidence:`
 for `conform`, `refine` or `mutate`. Include a matching OpenSpec delta in the same diff when
-changing intent, selectors, bounds or bindings. A `Formal: none` waiver still needs a named
-passing test. Never introduce a verification exemption to silence a finding.
+changing intent, selectors, bounds or bindings. A passing `Verify: test` covers a requirement
+under strict. Mark a requirement `Invariant: yes` when it must also have a `Formal:` model. Add
+`Formal: none (reason)` only to an invariant or a requirement with no test. Delete waivers that
+`converge` lists as redundant. Never introduce a verification exemption to silence a finding.
 For positive Quint properties include a negative case with `expect=fails`.
 Distinguish observed results from hypothetical counterexamples. Run native tests to refresh reports.
 Regenerate configured receipts with `./formal/specify receipt` after fresh runs.

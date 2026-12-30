@@ -121,7 +121,7 @@ jobs:
 
   # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
   # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock
-  # against the pull request's base. Pinned to the release tag v0.15.3 (commit 001b66a), the form
+  # against the pull request's base. Pinned to the release tag v0.16.0 (commit 2f8bcb6), the form
   # `specify doctor` checks; keep both refs, gate-comment's commit and formal/specify's version equal.
   #
   # contents: write is for the reusable workflow's separate `records` job only: it pushes the gate's
@@ -132,9 +132,9 @@ jobs:
     needs: spec
     permissions:
       contents: write
-    uses: gm2211/specify/.github/workflows/formal.yml@v0.15.3
+    uses: gm2211/specify/.github/workflows/formal.yml@v0.16.0
     with:
-      specify-ref: v0.15.3
+      specify-ref: v0.16.0
       test-reports-artifact: test-reports
 
   # One pull request comment with the requirement preview and the gate's table. It runs no code
@@ -144,7 +144,7 @@ jobs:
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       pull-requests: write
-    uses: gm2211/specify/.github/workflows/gate-comment.yml@001b66ae0fc887ab57aa9490dde1069f03da0873 # v0.15.3
+    uses: gm2211/specify/.github/workflows/gate-comment.yml@2f8bcb6e865576bf9e44725cdaee6dca7a3a65b1 # v0.16.0
 
   ui:
     runs-on: ubuntu-latest

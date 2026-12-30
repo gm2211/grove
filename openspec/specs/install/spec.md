@@ -12,7 +12,6 @@ Every binary the installer downloads from outside grove's own releases SHALL be 
 a SHA-256 pinned in code for the platform, and a download whose checksum differs SHALL be deleted
 and nothing installed from it. A platform with no pin SHALL be refused.
 
-- Formal: none (a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner)
 - Verify: test TestPinnedChecksumsCoverEverySupportedPlatform
 - Verify: test TestPinnedTartDownloadIsVersionedNotLatest
 - Verify: test TestPinnedNomadDownloadIsVersionedNotLatest
@@ -35,7 +34,6 @@ a needs-unlock problem of that worker so the Map offers Unlock keychain before a
 password typed in SHALL reach the keychain only through memory, the broker's poll and the FIFO, never
 a file, argv or log.
 
-- Formal: none (a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end)
 - Verify: test TestReadKeychainState
 - Verify: test TestWorkerWrapperWritesTheKeychainState
 - Verify: test TestBrokerSyncReportsTheKeychain
@@ -58,7 +56,6 @@ on a worker Mac Tart's cached images and IPSWs that no clone opened in 7 days SH
 through the Grove Tart shim, never a VM. Only regular files this user owns SHALL be touched, never
 through a symlink.
 
-- Formal: none (periodic housekeeping over files with no shared state to model; the tests drive each rule on real files and the fake runner)
 - Verify: test TestCapLogsTrimsOnlyBigOwnedLogsToTheirTail
 - Verify: test TestCapLogsAppendingWriterAcrossATrim
 - Verify: test TestCapLogMarkerNamesWhatWasKept
@@ -87,7 +84,6 @@ place. Of several installed Tarts the copy SHALL be made from the newest, and `g
 fail its tart check naming an older version. A Tart whose version can't be read SHALL not be
 reinstalled for that.
 
-- Formal: none (a version compare over installed bundles, with no state to model; the tests drive the step and the doctor through the fake runner)
 - Verify: test TestTartStep_UpdatesAnOldTartWhenHomebrewIsForeign
 - Verify: test TestTartStep_UpgradesTheUsersOwnHomebrewTart
 - Verify: test TestTartStep_LeavesACurrentTartAlone
@@ -110,7 +106,6 @@ clone from a registry, and SHALL hand it to that one tart in its environment onl
 argument, a file or a log. With no answer tart SHALL get the environment the shim was given. No
 other tart command SHALL ask.
 
-- Formal: none (a branch in a shell script; the test runs it with a fake tart and a fake grove)
 - Verify: test TestGroveTartShim_FetchesTheImageLoginForAPull
 - Verify: test TestGroveTartShim_KeepsTheLoginOffDisk
 - Implementation: internal/install/tartheadless.go
@@ -130,7 +125,6 @@ Tart copy or restarting the Orchard worker. A re-run with no `--server` SHALL ke
 the worker was installed with. The root script for its daemons SHALL reload only those that are not
 installed as rendered, loaded and current.
 
-- Formal: none (file and argument comparisons in one install run, with no state to model; the tests drive the steps through the fake runner)
 - Verify: test TestTartHeadlessStep_StaleShimRestartsNothing
 - Verify: test TestTartHeadlessStep_ANewTartStillRebuildsAndRestarts
 - Verify: test TestWorkerPlan_ReinstallKeepsTheInstalledServerURL
@@ -155,7 +149,6 @@ answer that leaves it out SHALL NOT replace an earlier word. With no word, or on
 minutes, the broker SHALL wait only until it holds no credential entry. An unattended re-install SHALL keep the grove program the
 broker was installed with, unless the user has their own copy.
 
-- Formal: none (a comparison of one report against a clock; the tests drive the gate with a fake clock and the handler with a fake queue)
 - Verify: test TestBrokerEntries_SayWhetherAJobRunsOnTheWorker
 - Verify: test TestIdleGateWaitsForJobsAtMostTwoHours
 - Verify: test TestIdleGateBelievesTheControlPlaneOverCredentials
@@ -186,7 +179,6 @@ flag value or the environment, SHALL send it only in the body of POST /workers/{
 and SHALL then report what that worker's broker said of its keychain after the send: unlocked, a
 failed unlock as an error, or still waiting.
 
-- Formal: none (one request and a bounded poll of a status word; the tests drive the reader, the wait and the report)
 - Verify: test TestReadUnlockPassword_StdinIsOneLineKeptExactly
 - Verify: test TestWaitForUnlock_StopsOnceTheBrokerReportsAfterTheSend
 - Verify: test TestReportUnlock_AWrongPasswordFails
@@ -204,7 +196,6 @@ scripts/install-windows.ps1, which `grove setup --remote` uploads and runs on a 
 byte for byte, SHALL never store a Windows login password, enable automatic logon or build a secure
 string from one.
 
-- Formal: none (a PowerShell script; the test reads the embedded copy that grove ships)
 - Verify: test TestInstallWindowsEmbedded
 - Implementation: scripts/install-windows.ps1
 - Implementation: scripts/embed.go

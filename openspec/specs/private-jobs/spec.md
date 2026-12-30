@@ -14,6 +14,7 @@ Under grove's rules, whatever the program in the VM does and whether or not the 
 private job SHALL send nothing over the VM's network, SHALL hold its plaintext and key only in
 memory while it runs, and once it is over no place SHALL hold its plaintext or its key.
 
+- Invariant: yes
 - Formal: lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.main_safe
 - Verify: test TestS26_AdmitIsTheLeanAdmit
 - Verify: test TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM
@@ -75,6 +76,7 @@ memory while it runs, and once it is over no place SHALL hold its plaintext or i
 The runner SHALL keep only frame lines (gpj1: then base64url) of a private job's output, so what
 the program prints by itself never reaches Nomad's logs.
 
+- Invariant: yes
 - Formal: lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.kept_is_frame
 - Verify: test TestS27_KeepOutputIsTheLeanKeepLine
 - Verify: test TestKeepOutputDropsWhatAModelServerPrints
@@ -99,7 +101,6 @@ A pool with network: offline SHALL run its VMs on Softnet with the host and ever
 blocked for connections the guest opens, and a macOS guest's job user SHALL reach only its
 loopback; a VM of an isolated pool SHALL count as drift in an offline pool.
 
-- Formal: none (a fixed block list and pf rule, checked by the fleet tests; that Softnet enforces them is assumption P3 in docs/PRIVATE-JOBS.md)
 - Verify: test TestPlan_OfflinePool_BlocksEveryAddress
 - Verify: test TestSpecDrifted_IsolatedVMInAnOfflinePool
 - Verify: test TestSpecValidate_Network
@@ -124,7 +125,6 @@ half an hour, and SHALL never reload it while a job of an isolated or unknown po
 It SHALL find and reload the controller in the launchd domain it runs in, with or without a screen
 session, and SHALL put back what was running when launchd refuses the new one.
 
-- Formal: none (a fixed host path and validation, checked by the fleet and serve tests)
 - Verify: test TestSpecValidate_PrivateModels
 - Verify: test TestPlan_PrivateModelsShareIsReadOnlyAndFixed
 - Verify: test TestPoolConfigs_PrivateModels
@@ -177,7 +177,6 @@ A pool with privateModels SHALL run only on workers labelled private-models=true
 SHALL carry that label, and offer a third VM slot for the private VM beside its shared ones, only
 while /Users/Shared/grove-models held something when its worker started.
 
-- Formal: none (a label comparison and a shell test of one folder; the tests drive the plan and the wrapper's own lines)
 - Verify: test TestPlan_PrivatePoolRunsOnlyWhereTheModelsAre
 - Verify: test TestWorkerWrapper_AMacWithModelsOffersAPrivateVM
 - Implementation: internal/fleet/types.go

@@ -12,7 +12,6 @@ The server SHALL authenticate an API request by the token in its Authorization h
 by a token in the URL. In the UI, only ui/src/api/client.ts SHALL make requests to the server and
 read the stored token, and it SHALL send the token in the Authorization header.
 
-- Formal: none (a structural property of the UI's imports and calls, enforced by ESLint rules in ui/eslint.config.js with fixtures in ui/scripts/lint-rules.mjs; the server side is a request test)
 - Verify: test TestAuth_TokenInTheURLIsNeverAccepted
 - Implementation: ui/src/api/client.ts
 - Implementation: internal/server/auth.go
@@ -35,7 +34,6 @@ read the stored token, and it SHALL send the token in the Authorization header.
 Every page and component SHALL colour a job, worker, VM or attempt status through ui/src/lib/tone.ts,
 which maps each known status to one tone and any other status to grey.
 
-- Formal: none (a lookup table; the unit tests read every entry)
 - Verify: test U2 every job, worker and VM status maps to its documented tone
 - Verify: test U2 an unknown or missing status is grey
 - Implementation: ui/src/lib/tone.ts
@@ -54,7 +52,6 @@ which maps each known status to one tone and any other status to grey.
 The map's detail panel SHALL say when a machine's Tailscale has a newer release or a failed update,
 and when a worker's grove is behind the control plane, comparing release versions numerically.
 
-- Formal: none (string formatting over reported versions; the unit tests cover each case)
 - Verify: test U3 olderVersion compares release versions numerically
 - Verify: test U3 tailscaleFact names an available update and a failed one
 - Verify: test U3 groveFact says a worker is behind the control plane
@@ -72,7 +69,6 @@ and when a worker's grove is behind the control plane, comparing release version
 The log viewer SHALL start over when it switches to another job, SHALL ignore anything a previous
 job's stream still delivers, and SHALL open no stream while disabled.
 
-- Formal: none (React state over one stream; the hook tests drive the stream's callbacks)
 - Verify: test U4 switching jobs clears the log and ignores lines from the previous stream
 - Verify: test U4 a disabled log opens no stream
 - Implementation: ui/src/lib/useJobLog.ts
@@ -89,7 +85,6 @@ job's stream still delivers, and SHALL open no stream while disabled.
 Elapsed, waiting and expiry times on the map and the pending joins list SHALL be measured to the time
 the data on screen was fetched, so a re-render alone never changes them.
 
-- Formal: none (arithmetic over timestamps; the unit test pins the clock elsewhere)
 - Verify: test U5 elapsed, waiting and expiry times are measured to the fetch time
 - Implementation: ui/src/lib/format.ts
 - Implementation: ui/src/pages/Map.tsx
@@ -107,7 +102,6 @@ grove SHALL serve the UI that ui/'s Vite build writes into internal/server/dist 
 UI response SHALL carry a Content Security Policy that lets only same-origin scripts and styles run,
 because the UI keeps its bearer token in localStorage.
 
-- Formal: none (HTTP headers on static responses; the handler tests read them)
 - Verify: test TestUIHandler_SetsSecurityHeaders
 - Verify: test TestUINotBuiltPage_HasNoInlineStyleOrScript
 - Implementation: internal/server/ui.go

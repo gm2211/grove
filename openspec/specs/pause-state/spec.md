@@ -14,6 +14,7 @@ spec/README.md.
 While a snooze is active on a worker, the worker SHALL be paused in Orchard, whatever resume, pause,
 health or expiry request races the snooze.
 
+- Invariant: yes
 - Formal: quint spec/quint/snooze.qnt snoozedMeansPaused main=snoozeAll
 - Formal: quint spec/quint/snooze.qnt snoozedMeansPaused main=snoozeAllBefore expect=fails
 - Formal: quint spec/quint/snooze.qnt snoozedMeansPaused main=snoozeMBT

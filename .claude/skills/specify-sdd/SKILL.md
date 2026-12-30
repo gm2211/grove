@@ -69,11 +69,14 @@ blocked, name the missing decision or evidence and the smallest useful next chec
    proposing a change. Use `drift` to review changed paths. For offline HTML walkthroughs, run
    `investigate --walkthrough --deep` and follow the brief.
 6. Use the installed CLI's `guide` for current syntax and topics. Start with one behavior, write the
-   requirement first, and link evidence from the production path. Run native tests locally, refresh
-   configured receipts and run `gate --base <ref> --no-cache` against the target before pushing.
-   Quick hooks skip reports. Report proof scope, tests, assumptions and gaps separately. Preserve
-   existing checks. Separate intended behavior, inferred hypotheses, observed executions and
-   verified results. Never promote a repeated observation into a requirement without review.
+   requirement first, and link evidence from the production path. Under strict a passing
+   `Verify: test` covers a requirement; mark one `Invariant: yes` when it must also have a `Formal:`
+   model. Add `Formal: none (reason)` only to an invariant or a requirement with no test, and delete
+   waivers that `converge` lists as redundant. Run native tests locally, refresh configured receipts
+   and run `gate --base <ref> --no-cache` against the target before pushing. Quick hooks skip
+   reports. Report proof scope, tests, assumptions and gaps separately. Preserve existing checks.
+   Separate intended behavior, inferred hypotheses, observed executions and verified results. Never
+   promote a repeated observation into a requirement without review.
 7. After committing, run `pr-spec --base origin/main --format markdown` with the fetched PR target.
    Include the marked output in the PR description even without CI. On updates, save the latest
    description and pass `--body current.md` to refresh the section. Review stdout before publishing

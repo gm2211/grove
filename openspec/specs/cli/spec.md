@@ -12,7 +12,6 @@ When a grove command fails, the binary SHALL exit 1 and print one `grove: <error
 When the command already printed its own summary and asks for a specific exit code (cli.ExitError),
 the binary SHALL exit with that code and print no `grove:` line.
 
-- Formal: none (a process exit path with no state to model; the tests run the binary)
 - Verify: test TestMain_FailedCommandPrintsOneGroveLineAndExitsOne
 - Verify: test TestMain_ExitErrorExitsWithItsCodeAndNoGroveLine
 - Implementation: cmd/grove/main.go

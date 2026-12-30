@@ -13,6 +13,7 @@ The broker SHALL write a real token only into Authorization or X-Api-Key, only f
 only from a live entry and only for the job's own VM. Every other header SHALL leave exactly as the
 job sent it.
 
+- Invariant: yes
 - Formal: lean spec/lean/Grove/Broker.lean Grove.Broker.S8_inject_sound
 - Formal: lean spec/lean/Grove/Broker.lean Grove.Broker.S8_other_headers_untouched
 - Verify: test TestProxyInjectsAndMasks
@@ -43,7 +44,6 @@ A worker's broker SHALL record the names of the sites that jobs reached beyond t
 SHALL refuse none of them for it. Only an operator SHALL see them, as plain host names, never a
 path, a job or a count, and the list SHALL be bounded.
 
-- Formal: none (a bounded set of names and one scope check, with no state worth a model; pinned by the broker's and the server's tests)
 - Verify: test TestProxyRecordsOtherSites
 - Verify: test TestSites_NamesOnlyAndBounded
 - Verify: test TestFleet_OtherSitesAreForOperators
@@ -67,7 +67,6 @@ fetch from the control plane that started after the request arrived, waiting out
 two-second gap between fetches and never skipping it. Requests that arrive before a fetch starts
 SHALL share it.
 
-- Formal: none (one pending fetch behind a lock and a minimum gap; the tests drive it with a fake clock)
 - Verify: test TestProxyServesAnEntryThatAppearedJustAfterASync
 - Verify: test TestResync_ManyUnknownPlaceholdersShareOneFetch
 - Verify: test TestResync_ArrivingDuringAFetchGetsALaterOne
