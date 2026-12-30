@@ -52,7 +52,7 @@ images/                         Packer templates; images/formal-tools: Specify a
 nomad/jobs/                     parameterized Nomad job HCL
 scripts/install.sh              curl | sh → brew tap + grove install
 docs/                            INSTALL.md, OPERATIONS.md
-spec/                            29 properties: Quint models, Lean proofs, CodeQL queries; spec/check.sh (see spec/README.md)
+spec/                            30 properties: Quint models, Lean proofs, CodeQL queries; spec/check.sh (see spec/README.md)
 openspec/specs/                  the properties as OpenSpec requirements, linked to their models, theorems, Go tests and files
 .ael/                            components and forbidden imports (AEL), with a negative control
 formal/                          Specify: pinned launcher, policy, drift lock, baseline (see the last section)
@@ -801,6 +801,12 @@ place, keeps the newest two self-update `.bak` binaries and prunes Tart's cache 
 the Grove Tart shim; `dispatch` drops old finished jobs from jobs.json (`history.go`); the artifact
 store keeps 5 GiB free (`artifacts.ErrLowDisk`). A new file grove writes again and again needs a
 bound like these, touching only regular files this user owns, never through a symlink.
+
+The control plane's own Nomad client is the exception to Nomad's 80% rule: over it, Nomad deletes a
+finished job's log at once, and with it a private job's sealed answer. It keeps its newest 50
+allocations whatever the disk use (`nomadSandboxClientGC`; `HealNomadSandboxClient` moves an older
+install, only while no sealed or private job runs), and a deleted log is `dispatch.ErrLogsGone` (410),
+never an empty one (`spec/quint/joblogs.qnt`).
 
 ## Local socket (`server.socket`)
 

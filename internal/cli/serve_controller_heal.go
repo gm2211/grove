@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -87,11 +89,24 @@ func runControllerHeal(ctx context.Context, cfgDir string, oc orchard.Client, us
 		_, err := oc.ListWorkers(ctx)
 		return err
 	}
+	var clientTried bool
 	controllerHealLoop(ctx, time.After, func() (busy bool) {
+		u := use(ctx)
+		// The control plane's own Nomad client runs only the jobs that count as controllerInUse. One
+		// try per start: a client that came up unhealthy got its old config back.
+		if !clientTried && u != controllerInUse {
+			clientTried = true
+			changed, err := install.HealNomadSandboxClient(ctx, install.ExecRunner{}, install.Options{GroveVersion: Version}, cfgDir, nomadSandboxClientHealthy)
+			if err != nil {
+				slog.Warn("serve: could not make the control plane's Nomad client keep finished jobs' logs", "err", err)
+			} else if changed {
+				slog.Info("serve: the control plane's Nomad client now keeps finished jobs' logs whatever the disk use")
+			}
+		}
 		if !lastRestart.IsZero() && time.Since(lastRestart) < controllerRestartBackoff {
 			return false
 		}
-		if !gate.mayAct(use(ctx), time.Now()) {
+		if !gate.mayAct(u, time.Now()) {
 			return true
 		}
 		heal, err := install.HealOrchardController(ctx, install.ExecRunner{}, install.Options{GroveVersion: Version}, cfgDir, reachable)
@@ -109,6 +124,25 @@ func runControllerHeal(ctx context.Context, cfgDir string, oc orchard.Client, us
 		}
 		return false
 	})
+}
+
+// nomadSandboxClientHealthy asks the control plane's own Nomad client, on loopback, whether it runs.
+func nomadSandboxClientHealthy(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, install.NomadSandboxClientHealthURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // controllerHealLoop calls look after controllerHealFirst, then every controllerHealInterval, or

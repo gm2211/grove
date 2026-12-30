@@ -352,24 +352,6 @@
         }
       ]
     },
-    "fleet/F1 Each worker is proven to run jobs": {
-      "waived": "a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests"
-    },
-    "fleet/F2 Updates go one worker at a time": {
-      "waived": "an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests"
-    },
-    "fleet/F2b The rollout says where a release is": {
-      "waived": "a read-only view of the rollout's last tick, with no model yet; pinned by its tests"
-    },
-    "fleet/F3 A worker goes back to what worked": {
-      "waived": "one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests"
-    },
-    "fleet/F4 Going back stops at the oldest safe version": {
-      "waived": "one comparison against a constant compiled into the release; pinned by the go-back tests"
-    },
-    "fleet/F5 The owner signs an unusual rollback": {
-      "waived": "a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests"
-    },
     "fleet/F6 A changed spec waits for the job": {
       "links": [
         {
@@ -438,12 +420,6 @@
         }
       ]
     },
-    "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
-      "waived": "one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests"
-    },
-    "fleet/F9 grove holds back from an overloaded Mac": {
-      "waived": "a debounce over reported numbers, feeding the wait that F6 pins; no model yet; pinned by the host load tests"
-    },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
@@ -457,9 +433,6 @@
           "definition": "file:f120fc21bb89e1f4"
         }
       ]
-    },
-    "fleet/L6 Reconcile converges": {
-      "waived": "property test over 500 random fleets against the real reconciler"
     },
     "fleet/L7 A VM is drained before it is recycled": {
       "links": [
@@ -512,6 +485,35 @@
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
           "definition": "file:f120fc21bb89e1f4"
+        }
+      ]
+    },
+    "install/I9 A finished sealed or private job's log can still be read": {
+      "links": [
+        {
+          "link": "quint spec/quint/joblogs.qnt neverCalledEmpty invariant tlc main=joblogsBefore",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt newestLogsAlwaysKept invariant tlc main=joblogsBefore",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt noJobCut invariant tlc main=joblogsUngated",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt safe invariant tlc main=joblogsFixed",
+          "expect": "holds",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt safe invariant tlc main=joblogsUngated",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
         }
       ]
     },
@@ -1415,6 +1417,20 @@
       "bounds": [],
       "models": []
     },
+    "install/I10 The Windows GPU-node installer never stores a login password": {
+      "intent": "2edf62edee08dfd3",
+      "tests": [
+        "TestInstallWindowsEmbedded",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation scripts/embed.go",
+        "Implementation scripts/install-windows.ps1",
+        "Test-source scripts/embed_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "intent": "90a8eb043f7733c8",
       "tests": [
@@ -1544,19 +1560,32 @@
       "bounds": [],
       "models": []
     },
-    "install/I9 The Windows GPU-node installer never stores a login password": {
-      "intent": "2edf62edee08dfd3",
+    "install/I9 A finished sealed or private job's log can still be read": {
+      "intent": "a1d06cc2d9fc32c6",
       "tests": [
-        "TestInstallWindowsEmbedded",
+        "TestHealNomadSandboxClient_KeepsFinishedJobsLogs",
+        "TestHealNomadSandboxClient_LeavesOthersAlone",
+        "TestHealNomadSandboxClient_PutsTheOldConfigBack",
+        "TestJobLogs_ADeletedLogIsGone",
+        "TestLogs_ADeletedLogIsNotAnEmptyOne",
+        "TestRenderNomadSandboxClientConfig",
         "report: reports/junit.xml"
       ],
       "bindings": [
-        "Implementation scripts/embed.go",
-        "Implementation scripts/install-windows.ps1",
-        "Test-source scripts/embed_test.go"
+        "Implementation internal/cli/serve_controller_heal.go",
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/install/nomadclientheal.go",
+        "Implementation internal/install/render.go",
+        "Implementation internal/server/handlers_jobs.go",
+        "Test-source internal/dispatch/service_test.go",
+        "Test-source internal/install/nomadclientheal_test.go",
+        "Test-source internal/install/render_test.go",
+        "Test-source internal/server/handlers_jobs_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [
+        "spec/quint/joblogs.qnt 283100950eedc7c4026dd53b529e72aa44e616ff236893d3d731ab719757e422"
+      ]
     },
     "node-identity/L8 Certificates are renewed in time": {
       "intent": "b1564a87d2866147",
