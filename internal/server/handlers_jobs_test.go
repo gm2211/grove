@@ -410,6 +410,22 @@ func TestJobLogs_NoAllocationYet_NonFollow_Returns200Pending(t *testing.T) {
 	}
 }
 
+// A log Nomad deleted answers 410, not an empty 200.
+func TestJobLogs_ADeletedLogIsGone(t *testing.T) {
+	ds := &fakeDispatch{
+		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1", Status: dispatch.StatusSuccess}},
+		logsFunc: func(context.Context, string, bool) (io.ReadCloser, error) {
+			return nil, dispatch.ErrLogsGone
+		},
+	}
+	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil))
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "log is gone") {
+		t.Fatalf("status = %d, body = %q; want 410 saying the log is gone", rec.Code, rec.Body.String())
+	}
+}
+
 // TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending is the NDJSON-mode counterpart of the
 // above.
 func TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending(t *testing.T) {

@@ -41,6 +41,9 @@ var ErrNotFound = errors.New("dispatch: job not found")
 // internal/server/handlers_jobs.go.
 var ErrNoAllocationYet = errors.New("dispatch: job has no allocation yet")
 
+// ErrLogsGone is returned by Logs for a job whose allocation Nomad already deleted, log included.
+var ErrLogsGone = errors.New("dispatch: this job's log is gone: Nomad already deleted it")
+
 // defaultAllocationPollInterval is how often allocIDFor re-checks Nomad for a job's allocation
 // while waiting on follow=true, absent an Options.AllocationPollInterval override.
 const defaultAllocationPollInterval = 1 * time.Second
@@ -1688,10 +1691,36 @@ func (s *service) Logs(ctx context.Context, id string, follow bool) (io.ReadClos
 		return nil, fmt.Errorf("dispatch: stderr logs: %w", err)
 	}
 	rc := io.ReadCloser(newMergedLogReader(stdout, stderr))
+	if !nomadFollow {
+		if rc, err = logsOrGone(rc); err != nil {
+			return nil, err
+		}
+	}
 	if cancel != nil {
 		rc = &cancelOnCloseReader{ReadCloser: rc, cancel: cancel}
 	}
 	return rc, nil
+}
+
+// logsOrGone waits for the first byte of a log that is read once, and answers ErrLogsGone when
+// Nomad no longer has it. Without that a deleted log reads as an empty one.
+func logsOrGone(rc io.ReadCloser) (io.ReadCloser, error) {
+	br := bufio.NewReader(rc)
+	if _, err := br.Peek(1); err != nil && logsGone(err) {
+		rc.Close()
+		return nil, ErrLogsGone
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{br, rc}, nil
+}
+
+// logsGone reports whether err is Nomad saying the node no longer holds the allocation. A task that
+// never started is a 404 too, and stays an empty log.
+func logsGone(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unknown allocation") || (strings.Contains(msg, "state for allocation") && strings.Contains(msg, "not found on client"))
 }
 
 // LogLines streams stdout/stderr as discrete, stream-tagged lines. See the Service interface doc
@@ -1786,6 +1815,7 @@ type mergedLogReader struct {
 func newMergedLogReader(readers ...io.ReadCloser) io.ReadCloser {
 	pr, pw := io.Pipe()
 	var mu sync.Mutex
+	var gone error // Nomad no longer has a source; any other source error just ends that source
 	var wg sync.WaitGroup
 	wg.Add(len(readers))
 	for _, r := range readers {
@@ -1804,6 +1834,11 @@ func newMergedLogReader(readers ...io.ReadCloser) io.ReadCloser {
 					}
 				}
 				if err != nil {
+					if logsGone(err) {
+						mu.Lock()
+						gone = err
+						mu.Unlock()
+					}
 					return
 				}
 			}
@@ -1811,7 +1846,7 @@ func newMergedLogReader(readers ...io.ReadCloser) io.ReadCloser {
 	}
 	go func() {
 		wg.Wait()
-		pw.Close()
+		pw.CloseWithError(gone)
 	}()
 
 	closers := make([]io.Closer, len(readers))

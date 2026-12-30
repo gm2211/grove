@@ -560,6 +560,35 @@
     "install/I8 An operator unlocks a worker's keychain from the command line": {
       "waived": "one request and a bounded poll of a status word; the tests drive the reader, the wait and the report"
     },
+    "install/I9 A finished sealed or private job's log can still be read": {
+      "links": [
+        {
+          "link": "quint spec/quint/joblogs.qnt neverCalledEmpty invariant tlc main=joblogsBefore",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt newestLogsAlwaysKept invariant tlc main=joblogsBefore",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt noJobCut invariant tlc main=joblogsUngated",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt safe invariant tlc main=joblogsFixed",
+          "expect": "holds",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt safe invariant tlc main=joblogsUngated",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        }
+      ]
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
@@ -1600,6 +1629,33 @@
       ],
       "bounds": [],
       "models": []
+    },
+    "install/I9 A finished sealed or private job's log can still be read": {
+      "intent": "a1d06cc2d9fc32c6",
+      "tests": [
+        "TestHealNomadSandboxClient_KeepsFinishedJobsLogs",
+        "TestHealNomadSandboxClient_LeavesOthersAlone",
+        "TestHealNomadSandboxClient_PutsTheOldConfigBack",
+        "TestJobLogs_ADeletedLogIsGone",
+        "TestLogs_ADeletedLogIsNotAnEmptyOne",
+        "TestRenderNomadSandboxClientConfig",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/serve_controller_heal.go",
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/install/nomadclientheal.go",
+        "Implementation internal/install/render.go",
+        "Implementation internal/server/handlers_jobs.go",
+        "Test-source internal/dispatch/service_test.go",
+        "Test-source internal/install/nomadclientheal_test.go",
+        "Test-source internal/install/render_test.go",
+        "Test-source internal/server/handlers_jobs_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/joblogs.qnt 283100950eedc7c4026dd53b529e72aa44e616ff236893d3d731ab719757e422"
+      ]
     },
     "node-identity/L8 Certificates are renewed in time": {
       "intent": "b1564a87d2866147",

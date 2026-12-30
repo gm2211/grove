@@ -228,6 +228,19 @@ type NomadSandboxClientConfigSpec struct {
 	TLS    NomadTLSFiles
 }
 
+// nomadSandboxClientGC keeps a finished job's log readable whatever this disk's use. By default a
+// Nomad client deletes a finished allocation at once while its disk is over 80% full, which on a
+// Mac with a full disk is before anyone can read the log: a private job's sealed answer was lost
+// 66 ms after the job ended. This client's allocations hold only a runner's log, so deleting them
+// frees nothing worth having; the newest 50 stay, and that bounds them.
+const nomadSandboxClientGC = `
+  # Keep finished jobs' logs whatever the disk use; the newest 50 allocations bound them.
+  gc_disk_usage_threshold  = 100
+  gc_inode_usage_threshold = 100
+  gc_max_allocs            = 50
+
+`
+
 var nomadSandboxClientConfigTemplate = template.Must(template.New("nomad-sandbox-client").Parse(`# Managed by grove install. Re-run ` + "`grove install --role control-plane`" + ` to regenerate.
 #
 # The control plane's own Nomad client, for one kind of job only: ` + "`grove sandbox run`" + `, which drives
@@ -253,7 +266,7 @@ advertise {
 
 client {
   enabled = true
-  servers = ["{{.Server}}"]
+` + nomadSandboxClientGC + `  servers = ["{{.Server}}"]
   meta {
     grove_sandbox_host = "true"
   }

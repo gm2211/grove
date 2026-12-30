@@ -263,6 +263,10 @@ func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
 
 	rc, err := s.dispatch.Logs(ctx, id, follow)
 	if err != nil {
+		if errors.Is(err, dispatch.ErrLogsGone) {
+			http.Error(w, "this job's log is gone: Nomad already deleted it", http.StatusGone)
+			return
+		}
 		if errors.Is(err, dispatch.ErrNotFound) {
 			http.Error(w, "job not found", http.StatusNotFound)
 			return
