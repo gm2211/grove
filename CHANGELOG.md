@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **`grove serve` updates even when the queue is never empty.** It used to wait for a moment with no job
+  pending or running, because a restart forgot the jobs' credentials. After 30 minutes it now hands them
+  to the new version in memory (a pipe, never a file) and restarts; waiting and running jobs keep them.
+
 - **A busy Mac is no longer taken for an overloaded one.** grove holds back from a Mac at a 5-minute load
   of 3.5 per core (was 2.5) and comes back under 2 (was 1.5) after 10 calm minutes, 20 if it is
   overloaded again within 2 hours (was up to 40). Load counts niced background builds that give way

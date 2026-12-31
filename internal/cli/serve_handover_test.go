@@ -48,7 +48,14 @@ func TestServeHandover_TheNextProcessHasTheTokens(t *testing.T) {
 		}
 	case "old":
 		os.Setenv(handoverStage, "new")
-		t.Fatalf("still here: %v", handOver(handoverRegistry(t), func() {}, execSelf))
+		reg := handoverRegistry(t)
+		// Nearly as much as a handover may be, so a pipe too small on some system shows here.
+		more := reg.Job("job1")
+		more[0].Job, more[0].Token = "job2", strings.Repeat("x", broker.MaxHandover-1024)
+		if err := reg.Put("job2", more); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("still here: %v", handOver(reg, func() {}, execSelf))
 	case "new":
 		fd := os.Getenv(handoverEnv)
 		for _, s := range append(os.Environ(), os.Args...) {
@@ -62,6 +69,9 @@ func TestServeHandover_TheNextProcessHasTheTokens(t *testing.T) {
 		}
 		if got := reg.Job("job1"); len(got) != 1 || got[0].Token != handoverToken || got[0].CloneRepo != "o/r" {
 			t.Fatal("the entry did not arrive as it was")
+		}
+		if len(reg.Job("job2")) != 1 {
+			t.Fatal("the second job's entry did not arrive")
 		}
 		if _, ok := os.LookupEnv(handoverEnv); ok {
 			t.Fatal("the pipe's variable is still set")

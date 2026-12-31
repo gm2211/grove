@@ -389,7 +389,8 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
   itself, and never one of this Mac's own addresses or a network an interface of it is on
   (`Dialer.Local`; a failure to list them refuses everything). Never IPv6: the Mac's own global
   IPv6 address is "public", and a job can learn it from any what-is-my-address service.
-- Entries are in memory only, on both sides (`Registry`, `Store`), with a lease. Only a
+- Entries are in memory only, on both sides (`Registry`, `Store`), with a lease. An update of
+  `grove serve` passes them on in memory (spec B2), sealed first so none is added after the copy. Only a
   credential whose single scope is `broker` reads `GET /broker/entries`, and only its own worker's.
 - A placeholder works only from its job's VM (spec S8). The control plane sends the VM's name;
   the worker's broker resolves its bridge address on every sync (`Syncer.bind`, `TartSources` in
@@ -559,8 +560,10 @@ that the release workflow of this repository built these bytes on a GitHub-hoste
 commit on `main`; a hand-pushed tag's commit must also be on `main`, asked of GitHub) and the new
 binary reports the expected version. No flag, config key or environment variable skips the
 provenance check, and a failure to fetch or verify it means no update, never an unverified one. The
-Orchard binary a worker downloads goes through the same `fetchReleaseAsset`. Never while a job is pending or running (a restart drops in-memory credential
-entries); never through sudo or into a path this user doesn't own (Homebrew's is left to brew);
+Orchard binary a worker downloads goes through the same `fetchReleaseAsset`. Never while a job is pending or running, except that `grove serve`, after
+waiting 30 minutes for such a moment, hands its in-memory broker entries to the next process
+(`internal/cli/serve_handover.go`, spec B2: a pipe to the process it execs in its own place; never a
+file, a log, an argument or the environment, and never with a private job or a join request around); never through sudo or into a path this user doesn't own (Homebrew's is left to brew);
 never a development build. Never tell the operator to upgrade a machine by hand when this covers it.
 An operator can ask a worker to update now (`POST /workers/{name}/update`, `/fleet/update`,
 `internal/server/handlers_update.go`): the request rides the broker's existing poll (spec S5, no new

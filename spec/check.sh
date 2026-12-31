@@ -127,6 +127,9 @@ check I10 vmlogs.qnt   vmlogsBefore             invariant safe                  
 check I10 vmlogs.qnt   vmlogsBefore             invariant newestLogsKept               fails
 check I10 vmlogs.qnt   vmlogsOnlyThreshold      invariant newestLogsKept               fails
 check I10 vmlogs.qnt   vmlogsOnlyCleaned        invariant newestLogsKept               fails
+check B2  handover.qnt handoverFixed            invariant safe                         holds
+check B2  handover.qnt handoverBefore           invariant safe                         fails
+check B2  handover.qnt handoverUnsealed         invariant noTokenLost                  fails
 
 # S5-S9, S26-S27 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof
 # (a `sorry` would be an error here). Specify's gate audits the linked theorems' transitive axioms.
