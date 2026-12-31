@@ -241,6 +241,10 @@ func (s *Server) handleUpdateJobCredentials(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// JobLogHeader is "gone" on a followed log Nomad already deleted, whose stream is empty (a one-shot
+// read answers 410 instead).
+const JobLogHeader = "X-Grove-Job-Log"
+
 func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !s.authorizeJobRead(w, r, id) {
@@ -319,6 +323,19 @@ func (s *Server) handleJobLogsNDJSON(w http.ResponseWriter, r *http.Request, id 
 
 	lines, err := s.dispatch.LogLines(ctx, id, follow)
 	if err != nil {
+		if errors.Is(err, dispatch.ErrLogsGone) {
+			if !follow {
+				http.Error(w, "this job's log is gone: Nomad already deleted it", http.StatusGone)
+				return
+			}
+			// A follower also waits for the job's outcome, which outlives its log, and an older
+			// grove's --follow would report a refusal here as the job's failure: an empty stream
+			// that says why it is empty.
+			w.Header().Set(JobLogHeader, "gone")
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		if errors.Is(err, dispatch.ErrNotFound) {
 			http.Error(w, "job not found", http.StatusNotFound)
 			return

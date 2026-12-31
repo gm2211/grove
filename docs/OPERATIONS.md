@@ -1565,7 +1565,10 @@ and every worker's broker run a disk guard every 30 minutes (`internal/install/d
 | A VM's own disk (worker Macs) | the Tart VM under `~/.tart/vms` | a shared VM that has grown by `recycleDiskGiB` GB or more since its first reading, taken 15 minutes after it started (40 for a macOS pool, off for Linux unless set in fleet.yaml; negative turns it off), is rebuilt by the fleet reconciler once idle, never under a job; its size alone never rebuilds it, since Tart counts the blocks a clone shares with its image; its broker reports the size on each sync |
 
 On Linux the units log to the journal, which journald bounds. Nomad bounds its own allocation
-directories and task logs (garbage collection at 80% disk, 10 × 10 MB of logs per task). The control
+directories and task logs (10 × 10 MB of logs per task). A shared VM keeps its newest 50 ended jobs
+until its disk is 95% full (`grove-gc.hcl`): at Nomad's own 80%, which an image can pass by itself, a
+job's log was gone seconds after it ended. An ended job leaves only its `./artifacts` and its log: its
+checkout, build output and temp files are deleted. `grove logs` says so when a log is gone. The control
 plane's own Nomad client, which runs sealed and private jobs, keeps its newest 50 finished jobs' logs
 whatever the disk use: at 80% Nomad would delete a log the moment its job ended, before anyone could
 read it. `grove serve` moves an older install to that by itself. A

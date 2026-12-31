@@ -1749,6 +1749,12 @@ func (s *service) LogLines(ctx context.Context, id string, follow bool) (<-chan 
 		}
 		return nil, fmt.Errorf("dispatch: stderr logs: %w", err)
 	}
+	if !nomadFollow {
+		if stdout, err = logsOrGone(stdout); err != nil {
+			stderr.Close()
+			return nil, err
+		}
+	}
 
 	out := make(chan LogLine, 64)
 	var wg sync.WaitGroup

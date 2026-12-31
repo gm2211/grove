@@ -231,3 +231,29 @@ empty one.
 
 - **WHEN** Nomad's default limit of 80% would delete the job's log 66 ms after it ended
 - **THEN** the log stays, and the caller reads the sealed answer from it
+
+### Requirement: I10 A shared VM keeps ended jobs' logs
+
+A shared VM's Nomad client SHALL keep the newest ended jobs' logs until the VM's disk is 95% full, not
+Nomad's default 80%, which a VM's image and caches can pass on their own. A job that ends SHALL leave
+only its `./artifacts` and its log in its allocation: its checkout, build output and temp files SHALL be
+deleted, and that SHALL NOT change the job's exit code.
+
+- Formal: none (settings and a deletion in shell scripts, with no state to model; `joblogs.qnt` models the same collector for the control plane's own client)
+- Verify: test TestBuildStartupScript_KeepsEndedJobsLogs
+- Verify: test TestAnEndedJobLeavesOnlyItsArtifacts
+- Verify: test TestStreamLogsToStdout_SaysALogIsGone
+- Implementation: internal/fleet/scripts.go
+- Implementation: nomad/jobs/build.nomad.hcl
+- Implementation: nomad/jobs/agent.nomad.hcl
+- Implementation: nomad/jobs/shell.nomad.hcl
+- Implementation: internal/cli/logs.go
+- Implementation: internal/apiclient/apiclient.go
+- Test-source: internal/fleet/scripts_test.go
+- Test-source: nomad/jobs/macjobs_test.go
+- Test-source: internal/cli/logs_test.go
+
+#### Scenario: A test job ends on a Linux VM whose image fills 82% of its disk
+
+- **WHEN** the job ends and somebody runs `grove logs` ten minutes later
+- **THEN** they read the job's log

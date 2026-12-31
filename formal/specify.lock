@@ -539,6 +539,9 @@
     "install/I1 Downloads are pinned and verified": {
       "waived": "a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner"
     },
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "waived": "settings and a deletion in shell scripts, with no state to model; `joblogs.qnt` models the same collector for the control plane's own client"
+    },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "waived": "a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end"
     },
@@ -1497,6 +1500,28 @@
       "bindings": [
         "Implementation internal/install/download.go",
         "Test-source internal/install/download_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "intent": "a7c918f99eaf9721",
+      "tests": [
+        "TestAnEndedJobLeavesOnlyItsArtifacts",
+        "TestBuildStartupScript_KeepsEndedJobsLogs",
+        "TestStreamLogsToStdout_SaysALogIsGone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/apiclient/apiclient.go",
+        "Implementation internal/cli/logs.go",
+        "Implementation internal/fleet/scripts.go",
+        "Implementation nomad/jobs/agent.nomad.hcl",
+        "Implementation nomad/jobs/build.nomad.hcl",
+        "Implementation nomad/jobs/shell.nomad.hcl",
+        "Test-source internal/cli/logs_test.go",
+        "Test-source internal/fleet/scripts_test.go",
+        "Test-source nomad/jobs/macjobs_test.go"
       ],
       "bounds": [],
       "models": []
