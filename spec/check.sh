@@ -123,6 +123,7 @@ check I9  joblogs.qnt  joblogsBefore            invariant neverCalledEmpty      
 check I9  joblogs.qnt  joblogsUngated           invariant noJobCut                     fails
 check I9  joblogs.qnt  joblogsUngated           invariant safe                         fails
 check I10 vmlogs.qnt   vmlogsFixed              invariant safe                         holds
+check I10 vmlogs.qnt   vmlogsBefore             invariant safe                         fails
 check I10 vmlogs.qnt   vmlogsBefore             invariant newestLogsKept               fails
 check I10 vmlogs.qnt   vmlogsOnlyThreshold      invariant newestLogsKept               fails
 check I10 vmlogs.qnt   vmlogsOnlyCleaned        invariant newestLogsKept               fails

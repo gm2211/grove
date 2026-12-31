@@ -240,6 +240,7 @@ only its `./artifacts` and its log in its allocation: its checkout, build output
 deleted, and that SHALL NOT change the job's exit code.
 
 - Formal: quint spec/quint/vmlogs.qnt safe main=vmlogsFixed
+- Formal: quint spec/quint/vmlogs.qnt safe main=vmlogsBefore expect=fails
 - Formal: quint spec/quint/vmlogs.qnt newestLogsKept main=vmlogsBefore expect=fails
 - Formal: quint spec/quint/vmlogs.qnt newestLogsKept main=vmlogsOnlyThreshold expect=fails
 - Formal: quint spec/quint/vmlogs.qnt newestLogsKept main=vmlogsOnlyCleaned expect=fails
