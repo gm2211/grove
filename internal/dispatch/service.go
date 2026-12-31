@@ -41,8 +41,9 @@ var ErrNotFound = errors.New("dispatch: job not found")
 // internal/server/handlers_jobs.go.
 var ErrNoAllocationYet = errors.New("dispatch: job has no allocation yet")
 
-// ErrLogsGone is returned by Logs for a job whose allocation Nomad already deleted, log included.
-var ErrLogsGone = errors.New("dispatch: this job's log is gone: Nomad already deleted it")
+// ErrLogsGone is returned by Logs and LogLines for a job whose log Nomad deleted with its allocation,
+// or whose VM Nomad can no longer reach.
+var ErrLogsGone = errors.New("dispatch: this job's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline")
 
 // defaultAllocationPollInterval is how often allocIDFor re-checks Nomad for a job's allocation
 // while waiting on follow=true, absent an Options.AllocationPollInterval override.
@@ -1687,7 +1688,7 @@ func (s *service) Logs(ctx context.Context, id string, follow bool) (io.ReadClos
 		if cancel != nil {
 			cancel()
 		}
-		return nil, fmt.Errorf("dispatch: stdout logs: %w", err)
+		return nil, openLogErr("stdout", nomadFollow, err)
 	}
 	stderr, err := s.nomad.Logs(streamCtx, allocID, "main", "stderr", nomadFollow)
 	if err != nil {
@@ -1695,7 +1696,7 @@ func (s *service) Logs(ctx context.Context, id string, follow bool) (io.ReadClos
 		if cancel != nil {
 			cancel()
 		}
-		return nil, fmt.Errorf("dispatch: stderr logs: %w", err)
+		return nil, openLogErr("stderr", nomadFollow, err)
 	}
 	rc := io.ReadCloser(newMergedLogReader(stdout, stderr))
 	if !nomadFollow {
@@ -1723,11 +1724,27 @@ func logsOrGone(rc io.ReadCloser) (io.ReadCloser, error) {
 	}{br, rc}, nil
 }
 
-// logsGone reports whether err is Nomad saying the node no longer holds the allocation. A task that
-// never started is a 404 too, and stays an empty log.
+// openLogErr is what a log that could not be opened is reported as. A stream still being followed
+// keeps Nomad's own error: its job has not ended.
+func openLogErr(stream string, nomadFollow bool, err error) error {
+	if !nomadFollow && logsGone(err) {
+		return ErrLogsGone
+	}
+	return fmt.Errorf("dispatch: %s logs: %w", stream, err)
+}
+
+// logsGone reports whether err is Nomad 2.0.7 saying it can't get at the allocation's files any more:
+// it forgot the allocation ("alloc not found", "Unknown allocation"), the node dropped it, or the node
+// was purged ("Unknown node") or is not connected ("No path to node"). A task that never started is a
+// 404 too, and stays an empty log.
 func logsGone(err error) bool {
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unknown allocation") || (strings.Contains(msg, "state for allocation") && strings.Contains(msg, "not found on client"))
+	for _, s := range []string{"alloc not found", "unknown allocation", "unknown node", "no path to node"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return strings.Contains(msg, "state for allocation") && strings.Contains(msg, "not found on client")
 }
 
 // LogLines streams stdout/stderr as discrete, stream-tagged lines. See the Service interface doc
@@ -1746,7 +1763,7 @@ func (s *service) LogLines(ctx context.Context, id string, follow bool) (<-chan 
 		if cancel != nil {
 			cancel()
 		}
-		return nil, fmt.Errorf("dispatch: stdout logs: %w", err)
+		return nil, openLogErr("stdout", nomadFollow, err)
 	}
 	stderr, err := s.nomad.Logs(streamCtx, allocID, "main", "stderr", nomadFollow)
 	if err != nil {
@@ -1754,7 +1771,7 @@ func (s *service) LogLines(ctx context.Context, id string, follow bool) (<-chan 
 		if cancel != nil {
 			cancel()
 		}
-		return nil, fmt.Errorf("dispatch: stderr logs: %w", err)
+		return nil, openLogErr("stderr", nomadFollow, err)
 	}
 	if !nomadFollow {
 		if stdout, err = logsOrGone(stdout); err != nil {

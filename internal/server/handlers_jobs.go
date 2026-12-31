@@ -268,7 +268,7 @@ func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
 	rc, err := s.dispatch.Logs(ctx, id, follow)
 	if err != nil {
 		if errors.Is(err, dispatch.ErrLogsGone) {
-			http.Error(w, "this job's log is gone: Nomad already deleted it", http.StatusGone)
+			http.Error(w, "this job's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline", http.StatusGone)
 			return
 		}
 		if errors.Is(err, dispatch.ErrNotFound) {
@@ -325,7 +325,7 @@ func (s *Server) handleJobLogsNDJSON(w http.ResponseWriter, r *http.Request, id 
 	if err != nil {
 		if errors.Is(err, dispatch.ErrLogsGone) {
 			if !follow {
-				http.Error(w, "this job's log is gone: Nomad already deleted it", http.StatusGone)
+				http.Error(w, "this job's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline", http.StatusGone)
 				return
 			}
 			// A follower also waits for the job's outcome, which outlives its log, and an older

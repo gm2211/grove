@@ -442,7 +442,10 @@ TTL and that can run several jobs at once. The templates do this about it:
     start of a job (`source`/`prepare`) and at its end (`cleanup`), every process of `_grovejob`
     is killed (`pkill -KILL -U _grovejob`). So a job that starts on an idle VM starts with no
     process of an earlier job alive, whatever that process did to hide.
-  - `cleanup` then deletes the job's home, as the job user.
+  - `cleanup` then deletes the job's home and everything in its checkout but `./artifacts`, as the
+    job user. The job's record stays until that is done (15 minutes at most), so that a job starting
+    meanwhile doesn't kill the deletion. A process that hid from the first kill is then swept with
+    the last job to end.
 
 **What this does not give you.** Jobs that run *at the same time* in one macOS VM are not
 isolated from each other: they are the same user, so one can read and write the other's
@@ -451,7 +454,7 @@ these templates can prevent that. A process that hid from the first kill also su
 long as the VM never goes idle (some other job always overlapping), and can read the jobs that
 run meanwhile. The record is kept by the jobs' own root tasks, so if `cleanup` does not run for
 an allocation (the VM's Nomad client died), its record holds the sweep off until its time is
-up. The rest of a finished job's allocation directory (its checkout) stays readable by later
+up. The rest of a finished job's allocation directory (`./artifacts`) stays readable by later
 jobs until Nomad garbage-collects it. If jobs that don't trust each other must not share a
 machine, give the pool one job per VM (`jobCPU`/`jobMemory` sized so only one fits), use a
 sealed pool (`network: isolated`: a sealed macOS VM runs one job and is deleted), or use a Linux

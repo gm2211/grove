@@ -570,10 +570,11 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
           done
         fi
 
-        # 2. This job is over: drop its record and, if no other job is running in this VM, kill
-        # everything still running as the job user.
+        # 2. If no other job is running in this VM, kill everything still running as the job user.
+        # This job's record stays, for 15 minutes at most, until steps 3 and 4 are done: they
+        # delete as the job user, and a job starting without seeing the record would kill them.
         if grove_jobs_lock; then
-          rm -f "$grove_jobs/$grove_job_id"
+          grove_jobs_mark 900 || true
           grove_jobs_sweep
           grove_jobs_unlock
         else
@@ -589,6 +590,13 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
           # this directory, and gigabytes of leftovers fill the VM's disk until it deletes both.
           grove_work="$NOMAD_ALLOC_DIR/data/grove/work"
           (cd / && sudo -n -u _grovejob /usr/bin/find "$grove_work" "$(dirname "$NOMAD_ALLOC_DIR")/main/tmp" -mindepth 1 -maxdepth 1 ! -path "$grove_work/artifacts" -exec /bin/rm -rf -- {} +) 2>/dev/null || true
+        fi
+
+        # 5. This job is over: drop its record, and sweep again if that leaves the VM idle.
+        if grove_jobs_lock; then
+          rm -f "$grove_jobs/$grove_job_id"
+          grove_jobs_sweep
+          grove_jobs_unlock
         fi
         exit 0
         EOF
