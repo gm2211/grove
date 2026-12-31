@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **Waiting jobs no longer keep the control plane busy.** While a Mac was overloaded, every look at a
+  queued job rewrote the whole job history: with a few followed jobs, 22 MB every second and most of a
+  core. How long and why a job waits is now written with the next change, or every 30 seconds.
+
 - **`grove serve` updates even when the queue is never empty.** It used to wait for a moment with no job
   pending or running, because a restart forgot the jobs' credentials. After 30 minutes it now hands them
   to the new version in memory (a pipe, never a file) and restarts; waiting and running jobs keep them.
