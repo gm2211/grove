@@ -28,7 +28,6 @@
     "internal/broker/dial.go": "1baf591bacdc9232d31e323ddd86d396f08e3303d2ca69e505e695afcc00fd2b",
     "internal/broker/nomadrelay.go": "40fa0322ebdef52936d7daef5c035ef08932395c39219cecff7124519f05c958",
     "internal/broker/policy.go": "de7002804636fd2ca56441b5a97fbca902e79d95c0b89aa92618c5d41d54010b",
-    "internal/broker/registry.go": "2323715f6c81ff5cece2beed1580d4541ebf3c4f359750b1b29e0e1cca11add4",
     "internal/broker/strip.go": "08a11b36f5a74e850ffca393c3d8932e1142d4ed0d7c4914a491134a6893b29b",
     "internal/cli/access.go": "b383e630fb3d02243012e7fbbb9ae9cad7c3e18120431a8bf329e55caf50fc10",
     "internal/cli/broker_keychain.go": "4c0b3bc9b5a4a490115723b2080ef806356213924dcdb84579c7a66b61784231",

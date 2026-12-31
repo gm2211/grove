@@ -81,3 +81,33 @@ SHALL share it.
 
 - **WHEN** a job spends its placeholder within two seconds of the broker's last sync
 - **THEN** the broker syncs again when the gap allows and serves the request
+
+### Requirement: B2 An update of the control plane loses no job's token
+
+`grove serve` SHALL be able to restart onto a newer grove while jobs are pending or running, once it has
+waited 30 minutes for a moment with none, by handing its broker entries to the process that takes its
+place. The entries SHALL pass only through a pipe between the two, never through a file, a log, an
+argument or the environment, and an entry that comes after they were copied SHALL be refused. It SHALL
+NOT do so while a Mac waits on a join approval or a private job is pending or running.
+
+- Formal: quint spec/quint/handover.qnt safe main=handoverFixed
+- Formal: quint spec/quint/handover.qnt safe main=handoverBefore expect=fails
+- Formal: quint spec/quint/handover.qnt noTokenLost main=handoverUnsealed expect=fails
+- Verify: test TestServeHandover_TheNextProcessHasTheTokens
+- Verify: test TestServeHandover_AFailureBeforeStoppingChangesNothing
+- Verify: test TestServeHandover_StopsAnsweringBeforeItIsReplaced
+- Verify: test TestServeGate_WaitsForIdleThenGoesAheadOnlyWhenSafe
+- Verify: test TestRegistryHandover_CarriesEveryEntryAndTakesNoMore
+- Verify: test TestRegistryHandover_RefusesWhatItCannotCarry
+- Implementation: internal/broker/handover.go
+- Implementation: internal/broker/registry.go
+- Implementation: internal/cli/serve_handover.go
+- Implementation: internal/cli/serve.go
+- Implementation: internal/dispatch/service.go
+- Test-source: internal/broker/handover_test.go
+- Test-source: internal/cli/serve_handover_test.go
+
+#### Scenario: A release comes out while the queue is never empty
+
+- **WHEN** jobs on private repositories have been waiting for the 30 minutes since `grove serve` could update
+- **THEN** it restarts onto the release, and those jobs still clone when their turn comes

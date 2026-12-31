@@ -15,12 +15,14 @@ const Lease = 10 * time.Minute
 // Registry is the control plane's record of live entries, by job. Dispatch puts a job's entries
 // when it submits the job and forgets them when the job ends; each worker's broker pulls the
 // entries of the jobs placed on it (GET /api/v1/broker/entries). Like the broker's Store it lives
-// in memory only: after a control-plane restart a running job's tokens are back only once its
-// submitter sends them again.
+// in memory only. An update of `grove serve` hands it to the next process (Seal, Restore); after any
+// other restart a running job's tokens are back only once its submitter sends them again.
 type Registry struct {
 	mu    sync.Mutex
 	byJob map[string][]Entry
 	max   int
+	// sealed: the entries were copied for the next process, so none may be added (handover.go).
+	sealed bool
 }
 
 // NewRegistry returns an empty registry holding at most max entries in all
@@ -47,6 +49,9 @@ func (r *Registry) Put(job string, entries []Entry) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.sealed {
+		return ErrSealed
+	}
 	n := len(entries)
 	for j, es := range r.byJob {
 		if j != job {

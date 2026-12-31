@@ -176,7 +176,7 @@ instead (crane and docker read `"registrytoken"` from `config.json`), for exampl
 `{"auths":{"ghcr.io":{"registrytoken":"<base64 of $GHCR_TOKEN>"}}}`. The broker swaps a Bearer
 credential that decodes to exactly one placeholder, and only on the way to the kind's own hosts.
 
-Tokens expire, and a control-plane restart forgets them. The submitter puts fresh ones behind the
+Tokens expire, and a control-plane restart (other than an update) forgets them. The submitter puts fresh ones behind the
 same placeholders with `PUT /api/v1/jobs/{id}/credentials` (the submitting device or an
 operator; 404 for an unknown job, 409 once it has ended):
 

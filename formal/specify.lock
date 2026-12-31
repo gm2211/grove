@@ -70,6 +70,25 @@
     "broker/B2 A job's new placeholder is not refused for want of a sync": {
       "waived": "one pending fetch behind a lock and a minimum gap; the tests drive it with a fake clock"
     },
+    "broker/B2 An update of the control plane loses no job's token": {
+      "links": [
+        {
+          "link": "quint spec/quint/handover.qnt noTokenLost invariant tlc main=handoverUnsealed",
+          "expect": "fails",
+          "definition": "file:a060fc496d8f0fd7"
+        },
+        {
+          "link": "quint spec/quint/handover.qnt safe invariant tlc main=handoverBefore",
+          "expect": "fails",
+          "definition": "file:a060fc496d8f0fd7"
+        },
+        {
+          "link": "quint spec/quint/handover.qnt safe invariant tlc main=handoverFixed",
+          "expect": "holds",
+          "definition": "file:a060fc496d8f0fd7"
+        }
+      ]
+    },
     "broker/S8 The broker swaps safely": {
       "links": [
         {
@@ -939,6 +958,31 @@
       ],
       "bounds": [],
       "models": []
+    },
+    "broker/B2 An update of the control plane loses no job's token": {
+      "intent": "252d0b5d7c6e4623",
+      "tests": [
+        "TestRegistryHandover_CarriesEveryEntryAndTakesNoMore",
+        "TestRegistryHandover_RefusesWhatItCannotCarry",
+        "TestServeGate_WaitsForIdleThenGoesAheadOnlyWhenSafe",
+        "TestServeHandover_AFailureBeforeStoppingChangesNothing",
+        "TestServeHandover_StopsAnsweringBeforeItIsReplaced",
+        "TestServeHandover_TheNextProcessHasTheTokens",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/handover.go",
+        "Implementation internal/broker/registry.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/cli/serve_handover.go",
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/broker/handover_test.go",
+        "Test-source internal/cli/serve_handover_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/handover.qnt a060fc496d8f0fd7c4c8239c586fb747a92090fce7d98eb2e2c83b7c36130de8"
+      ]
     },
     "broker/S8 The broker swaps safely": {
       "intent": "eff1fa785ccec58c",

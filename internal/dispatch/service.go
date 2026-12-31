@@ -156,6 +156,9 @@ type Options struct {
 	// AllocationPollInterval overrides defaultAllocationPollInterval — mainly for tests, so a
 	// follow=true wait-for-allocation test isn't stuck sleeping in real seconds.
 	AllocationPollInterval time.Duration
+	// CredentialEntries holds live jobs' broker entries; nil: a registry of its own. `grove serve`
+	// passes one so that an update can hand it to the next process.
+	CredentialEntries *broker.Registry
 	// PendingTimeout overrides defaultPendingTimeout: how long a job may sit StatusPending with no
 	// Nomad allocation before reconcile marks it StatusLost (fleet full, or an unmatchable
 	// placement constraint — Nomad will otherwise leave it queued forever).
@@ -277,7 +280,11 @@ func New(nc nomad.Client, opts Options) (Service, error) {
 	for _, p := range opts.Pools {
 		pools[p.Name] = p
 	}
-	return &service{nomad: nc, artifacts: opts.Artifacts, opts: opts, store: st, pools: pools, creds: broker.NewRegistry(0), cache: map[string]cachedStatus{}}, nil
+	creds := opts.CredentialEntries
+	if creds == nil {
+		creds = broker.NewRegistry(0)
+	}
+	return &service{nomad: nc, artifacts: opts.Artifacts, opts: opts, store: st, pools: pools, creds: creds, cache: map[string]cachedStatus{}}, nil
 }
 
 // jobName returns the parameterized Nomad job name for a kind×pool pair, e.g. "grove-build-linux".

@@ -232,6 +232,11 @@ a changed root step is printed in the log, never run), and restart themselves. `
 does it on demand, `grove update --check` only looks. Turn it off with `update: {auto: false}`
 in config.yaml.
 
+On a fleet that always has a job, `grove serve` waits 30 minutes for a moment without one and then
+updates anyway. It hands the jobs' credentials to the new version in memory, so waiting and running
+jobs keep them; for a few seconds nobody can submit a job, and `--follow` drops off. It still waits
+while a private job is around or a Mac waits on a join approval.
+
 Where grove is Homebrew's, the brew user runs `brew upgrade grove`; the daemons notice the newer
 binary within ten minutes and restart onto it by themselves once idle. A worker whose user can't
 upgrade Homebrew (argos, with the brew prefix owned by an admin) is updated from the control plane
@@ -908,8 +913,8 @@ never dialed: the Mac's own global IPv6 address counts as public, and the broker
 Mac, so it would reach every service the Mac listens on. A host with only IPv6 addresses is
 refused with a message saying so.
 
-Entries live in memory only, on the control plane and on each broker. A control-plane restart
-forgets every token, and running jobs get them back when their submitter sends them again
+Entries live in memory only, on the control plane and on each broker. An update hands them to the
+new version, in memory too; any other control-plane restart forgets every token, and running jobs get them back when their submitter sends them again
 (`PUT /api/v1/jobs/{id}/credentials`). The broker pulls its worker's list every 30 seconds from
 `GET /api/v1/broker/entries`, with a device credential whose only scope is `broker` and whose name
 is the worker's; no other credential, operator's included, can read that route. That credential

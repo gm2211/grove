@@ -13,6 +13,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -68,6 +70,10 @@ func init() {
 }
 
 func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Duration, noFleetReconcile bool) error {
+	credentials := broker.NewRegistry(0)
+	if err := takeOver(credentials); err != nil {
+		slog.Error("serve: the previous grove's job credentials are lost; jobs that still need one fail", "err", err)
+	}
 	cfg, cfgPath, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -166,7 +172,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	// One key store for private jobs, held in memory only: dispatch puts each job's key and input
 	// in it, and POST /private/take hands them to the job's runner once.
 	privateKeys := privatejob.NewKeys()
-	ds, err := dispatch.New(nc, dispatch.Options{PrivateKeys: privateKeys, PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
+	ds, err := dispatch.New(nc, dispatch.Options{PrivateKeys: privateKeys, CredentialEntries: credentials, PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
 		ImageResolver: &registryauth.Resolver{Store: registryStore}})
 	if err != nil {
 		return fmt.Errorf("dispatch service: %w", err)
@@ -363,7 +369,31 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 			return false
 		}
 	}
-	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false, hold)
+	api := newAPIServer(addr, srv)
+	var local *http.Server
+	// With jobs around it hands their broker entries to the next process instead (serve_handover.go).
+	// Not with a private job around: its key is handed to nobody but its runner.
+	safe := func(ctx context.Context) bool {
+		if srv.ActiveJoins() > 0 || privateKeys.Held() > 0 || !credentials.HandoverFits() {
+			return false
+		}
+		jobs, err := ds.List(ctx)
+		if err != nil {
+			return false
+		}
+		return !slices.ContainsFunc(jobs, func(j dispatch.Job) bool {
+			return j.Request.Private != nil && (j.Status == dispatch.StatusPending || j.Status == dispatch.StatusRunning)
+		})
+	}
+	var handingOver atomic.Bool
+	stop := func() {
+		handingOver.Store(true)
+		stopServers(api, local)
+	}
+	restart := func() {
+		restartServe(ctx, idle, safe, func() error { return handOver(credentials, stop, execSelf) }, time.Sleep)
+	}
+	gate := &serveGate{idle: idle, safe: safe, atMost: serveBusyWait, now: time.Now}
 	go keepLastGood(ctx, install.ServerGuardDir(filepath.Dir(cfgPath)), lastGoodAfter)
 	// Logs launchd never rotates and the binaries self-update keeps must not fill this disk.
 	go install.ServeDiskGuard(install.ExecRunner{}, install.Options{}).Run(ctx)
@@ -436,7 +466,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		if err != nil {
 			return fmt.Errorf("server.socket: %w", err)
 		}
-		local := newAPIServer("", srv)
+		local = newAPIServer("", srv)
 		local.ConnContext = server.LocalConnContext
 		go func() {
 			if err := local.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -447,7 +477,33 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	}
 
 	slog.Info("grove serve: listening", "addr", addr, "version", Version)
-	return newAPIServer(addr, srv).ListenAndServe()
+	// Started only here: stop reads local, which is set by now.
+	go runAutoUpdate(ctx, "serve", gate.ready, restart, selfUpdate, false, hold)
+	err = api.ListenAndServe()
+	if handingOver.Load() && errors.Is(err, http.ErrServerClosed) {
+		select {} // the newer grove takes this process's place any moment, or the updater ends it
+	}
+	return err
+}
+
+// stopServers stops taking connections and gives the requests being answered serveStopWait.
+func stopServers(servers ...*http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), serveStopWait)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, s := range servers {
+		if s == nil {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if s.Shutdown(ctx) != nil { // a log follower never finishes by itself
+				_ = s.Close()
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // operatorTokenSetter is the part of *server.Server a token reload needs.
