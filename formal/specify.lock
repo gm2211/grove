@@ -540,7 +540,28 @@
       "waived": "a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner"
     },
     "install/I10 A shared VM keeps ended jobs' logs": {
-      "waived": "settings and a deletion in shell scripts, with no state to model; `joblogs.qnt` models the same collector for the control plane's own client"
+      "links": [
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsBefore",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyCleaned",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyThreshold",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt safe invariant tlc main=vmlogsFixed",
+          "expect": "holds",
+          "definition": "file:f3666bba62db3ee1"
+        }
+      ]
     },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "waived": "a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end"
@@ -1524,7 +1545,9 @@
         "Test-source nomad/jobs/macjobs_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [
+        "spec/quint/vmlogs.qnt f3666bba62db3ee11966ca6505920a82079fb7700a0cbbdd8ae109d17e59a365"
+      ]
     },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "intent": "90a8eb043f7733c8",

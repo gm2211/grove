@@ -239,7 +239,10 @@ Nomad's default 80%, which a VM's image and caches can pass on their own. A job 
 only its `./artifacts` and its log in its allocation: its checkout, build output and temp files SHALL be
 deleted, and that SHALL NOT change the job's exit code.
 
-- Formal: none (settings and a deletion in shell scripts, with no state to model; `joblogs.qnt` models the same collector for the control plane's own client)
+- Formal: quint spec/quint/vmlogs.qnt safe main=vmlogsFixed
+- Formal: quint spec/quint/vmlogs.qnt newestLogsKept main=vmlogsBefore expect=fails
+- Formal: quint spec/quint/vmlogs.qnt newestLogsKept main=vmlogsOnlyThreshold expect=fails
+- Formal: quint spec/quint/vmlogs.qnt newestLogsKept main=vmlogsOnlyCleaned expect=fails
 - Verify: test TestBuildStartupScript_KeepsEndedJobsLogs
 - Verify: test TestAnEndedJobLeavesOnlyItsArtifacts
 - Verify: test TestStreamLogsToStdout_SaysALogIsGone
