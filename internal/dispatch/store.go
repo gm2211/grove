@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -46,6 +47,26 @@ type store struct {
 	mu   sync.RWMutex
 	path string
 	jobs map[string]*record
+	// saved is the digest of each job's record as put last wrote it, without its waiting fields.
+	saved map[string][sha256.Size]byte
+	// failed: the last write failed, so the next put writes whatever it changes.
+	failed    bool
+	writtenAt time.Time
+	now       func() time.Time
+}
+
+// waitingWriteEvery is how often a job's waiting fields alone get the file rewritten. They follow
+// the fleet from second to second (a Mac's load is in the reason), every reconcile of a queued job
+// sets them, and the file is written whole: on 2026-12-31 followers of a few queued jobs had grove
+// writing 22 MB every second. A crash loses at most this much of how long a job was held.
+const waitingWriteEvery = 30 * time.Second
+
+// durableDigest is r's digest without the fields that only say why and since when it waits.
+func durableDigest(r *record) ([sha256.Size]byte, error) {
+	cp := *r
+	cp.PendingSince, cp.PendingReason, cp.QueuedUntil = nil, "", nil
+	data, err := json.Marshal(&cp)
+	return sha256.Sum256(data), err
 }
 
 func defaultStorePath() string {
@@ -60,7 +81,7 @@ func defaultStorePath() string {
 }
 
 func newStore(path string) (*store, error) {
-	s := &store{path: path, jobs: map[string]*record{}}
+	s := &store{path: path, jobs: map[string]*record{}, saved: map[string][sha256.Size]byte{}, now: time.Now}
 	if path == "" {
 		return s, nil
 	}
@@ -87,12 +108,27 @@ func newStore(path string) (*store, error) {
 	return s, nil
 }
 
+// put keeps r and writes the file, unless nothing but r's waiting fields changed since the last
+// write: those wait for the next write of anything, or waitingWriteEvery.
 func (s *store) put(r *record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cp := *r
 	s.jobs[r.ID] = &cp
-	return s.persistLocked()
+	// Compared with what was written, not with the record in memory: callers' copies share its
+	// pointers, so a change made through one would look like no change.
+	digest, err := durableDigest(&cp)
+	if err != nil {
+		return err
+	}
+	if was, ok := s.saved[r.ID]; ok && was == digest && !s.failed && s.now().Sub(s.writtenAt) < waitingWriteEvery {
+		return nil
+	}
+	if err := s.persistLocked(); err != nil {
+		return err
+	}
+	s.saved[r.ID] = digest
+	return nil
 }
 
 func (s *store) get(id string) (*record, bool) {
@@ -139,6 +175,7 @@ func (s *store) forget(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.jobs, id)
+	delete(s.saved, id)
 }
 
 // persist writes the whole store to disk.
@@ -149,10 +186,16 @@ func (s *store) persist() error {
 }
 
 // persistLocked writes the whole store to disk. Callers must hold s.mu.
-func (s *store) persistLocked() error {
+func (s *store) persistLocked() (err error) {
 	if s.path == "" {
 		return nil
 	}
+	defer func() {
+		s.failed = err != nil
+		if err == nil {
+			s.writtenAt = s.now()
+		}
+	}()
 	out := make([]*record, 0, len(s.jobs))
 	for _, r := range s.jobs {
 		out = append(out, r)

@@ -1006,17 +1006,21 @@
       "models": []
     },
     "dispatch/H1 The job history is bounded": {
-      "intent": "bf597e7de7bb3960",
+      "intent": "280bca065bcb0506",
       "tests": [
         "TestExpireHistoryBoundsTheJobHistory",
         "TestStorePersistRemovesItsPartialCopyOnFailure",
+        "TestStorePut_AFailedWriteIsTriedAgain",
+        "TestStorePut_AWaitingJobDoesNotRewriteTheHistoryEachTime",
+        "TestStorePut_EveryOtherChangeIsWrittenAtOnce",
         "report: reports/junit.xml"
       ],
       "bindings": [
         "Implementation internal/dispatch/history.go",
         "Implementation internal/dispatch/retention.go",
         "Implementation internal/dispatch/store.go",
-        "Test-source internal/dispatch/history_test.go"
+        "Test-source internal/dispatch/history_test.go",
+        "Test-source internal/dispatch/store_test.go"
       ],
       "bounds": [],
       "models": []
