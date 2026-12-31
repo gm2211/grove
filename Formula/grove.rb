@@ -5,21 +5,21 @@
 class Grove < Formula
   desc "Your Macs as a private build/agent cloud: Tart VMs via Orchard, jobs via Nomad."
   homepage "https://github.com/gm2211/grove"
-  version "0.1.132"
+  version "0.1.133"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/gm2211/grove/releases/download/v0.1.132/grove_darwin_amd64.tar.gz"
-      sha256 "fc96d56fadeb96a1534e8211a0ab3ab6e7c731b5104ff319d8ffb96f5bf4a187"
+      url "https://github.com/gm2211/grove/releases/download/v0.1.133/grove_darwin_amd64.tar.gz"
+      sha256 "2729c4baf6e2ada2af8db80b0c05580462dd5b0c2a75a52e82162e312508a8f9"
 
       define_method(:install) do
         bin.install "grove"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/gm2211/grove/releases/download/v0.1.132/grove_darwin_arm64.tar.gz"
-      sha256 "69310ad84f8f5135d6b4a82876e596157c798ab403792981ee1b07a983f5a7ee"
+      url "https://github.com/gm2211/grove/releases/download/v0.1.133/grove_darwin_arm64.tar.gz"
+      sha256 "171250d018aa60f0e9c665688e008f99f8ef822fcde2d7eb9e3f160ae30c2963"
 
       define_method(:install) do
         bin.install "grove"
@@ -29,15 +29,15 @@ class Grove < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/gm2211/grove/releases/download/v0.1.132/grove_linux_amd64.tar.gz"
-      sha256 "9cb3463ec920c3777fb1f2bc15b89d7dd129861b0ef41c0741f8e33df8367292"
+      url "https://github.com/gm2211/grove/releases/download/v0.1.133/grove_linux_amd64.tar.gz"
+      sha256 "3f1d5d012fb6d082477b913b3193bcd953f1c87240b67e5618794f8a80d138b2"
       define_method(:install) do
         bin.install "grove"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/gm2211/grove/releases/download/v0.1.132/grove_linux_arm64.tar.gz"
-      sha256 "02a026de927ac9362ab2d1f407ccb7954478feb83f293d529486dafefaafdba2"
+      url "https://github.com/gm2211/grove/releases/download/v0.1.133/grove_linux_arm64.tar.gz"
+      sha256 "84de10276c0d8cfe3a306da3916f2221957651ef156c6108af171ae73c846bfa"
       define_method(:install) do
         bin.install "grove"
       end
