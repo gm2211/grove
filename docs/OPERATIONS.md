@@ -488,7 +488,7 @@ has too much to do:
 
 | | Overloaded, for 2 minutes | Calm, for 10 minutes |
 |---|---|---|
-| 5-minute load average | 2.5 or more per core | under 1.5 per core |
+| 5-minute load average | 4 or more per core | under 2.5 per core |
 | Memory | pressure critical, or pressure at warning with as much swapped out as the Mac has memory | pressure normal |
 
 Any one of the left column is enough; coming back needs all of the right one. For example, a 10-core,
@@ -497,7 +497,7 @@ Any one of the left column is enough; coming back needs all of the right one. Fo
 While a Mac is overloaded it is treated like a snoozed one: no new job lands there, its idle shared
 VMs are removed (which gives their memory back), and a busy VM goes once its job is done, after 2
 hours at the latest. It takes jobs again by itself. If it is overloaded again within 2 hours of
-coming back, it must stay calm twice as long, up to 40 minutes. Sealed pools are left alone, and a
+coming back, it must stay calm twice as long: 20 minutes. Sealed pools are left alone, and a
 Mac that reports nothing (an older grove, or the first minutes after the control plane restarts) is
 not held back.
 
