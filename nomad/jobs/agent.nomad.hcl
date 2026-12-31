@@ -655,8 +655,22 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
           *) echo "grove: Nomad named no GPU for this job" >&2; exit 70 ;;
         esac
         # grove:gpu end
-{{end}}        run_with_timeout "$T" bash -eo pipefail "$script_src"
-        exit $?
+{{end}}        code=0
+        run_with_timeout "$T" bash -eo pipefail "$script_src" || code=$?
+{{if not .MacOS}}
+        # The job's checkout and build output go now, all but ./artifacts, which the control plane
+        # reads after this. Nomad keeps an ended job's log only as long as it keeps this directory,
+        # and gigabytes of leftovers fill the VM's disk until it deletes both. (On macOS a root task
+        # after this one does it.)
+        if [ -n "$${NOMAD_META_repo:-}" ] && [ -n "$NOMAD_ALLOC_DIR" ]; then
+          (
+            shopt -s dotglob nullglob
+            for left in "$state/work"/*; do
+              [ "$left" = "$state/work/artifacts" ] || rm -rf -- "$left"
+            done
+          ) 2>/dev/null
+        fi
+{{end}}        exit $code
         EOF
         destination = "local/run.sh"
         perms       = "0755"
@@ -820,6 +834,11 @@ job "grove-{{.Kind}}-{{.Pool}}{{if .Xcode}}-xcode{{end}}{{if .GPUMinMiB}}-gpu{{.
         # job user, from /, so nothing the job put in its place can point root anywhere.
         if [ -n "$${NOMAD_ALLOC_DIR:-}" ]; then
           (cd / && sudo -n -u _grovejob /bin/rm -rf -- "$NOMAD_ALLOC_DIR/data/grove/home") || true
+          # 4. The same for its checkout, build output and temp files, all but ./artifacts, which the
+          # control plane reads after this. Nomad keeps an ended job's log only as long as it keeps
+          # this directory, and gigabytes of leftovers fill the VM's disk until it deletes both.
+          grove_work="$NOMAD_ALLOC_DIR/data/grove/work"
+          (cd / && sudo -n -u _grovejob /usr/bin/find "$grove_work" "$(dirname "$NOMAD_ALLOC_DIR")/main/tmp" -mindepth 1 -maxdepth 1 ! -path "$grove_work/artifacts" -exec /bin/rm -rf -- {} +) 2>/dev/null || true
         fi
         exit 0
         EOF

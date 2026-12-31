@@ -330,11 +330,95 @@ func TestMacOSShellJobLifecycle(t *testing.T) {
 		t.Errorf("cleanup left the job's record behind")
 	}
 	sudo, _ := os.ReadFile(filepath.Join(h.root, "sudo.log"))
-	if strings.TrimSpace(string(sudo)) != "-n -u _grovejob /bin/rm -rf -- "+home {
-		t.Errorf("sudo calls = %q, want the home deleted as the job user", sudo)
+	calls := strings.Split(strings.TrimSpace(string(sudo)), "\n")
+	if len(calls) != 2 || calls[0] != "-n -u _grovejob /bin/rm -rf -- "+home ||
+		!strings.HasPrefix(calls[1], "-n -u _grovejob /usr/bin/find "+h.allocDir("alloc-a")+"/data/grove/work ") {
+		t.Errorf("sudo calls = %q, want the home and the leftovers deleted as the job user", calls)
 	}
 	if entries, _ := os.ReadDir(h.jobs); len(entries) != 0 {
 		t.Errorf("jobs directory not empty after the only job ended: %v", entries)
+	}
+}
+
+// leaveBuild fills a job's checkout the way a build does and returns what must go and what must stay.
+func leaveBuild(t *testing.T, alloc string) (gone, kept []string) {
+	t.Helper()
+	work := filepath.Join(alloc, "data", "grove", "work")
+	gone = []string{filepath.Join(work, "target", "debug", "app"), filepath.Join(work, ".git", "config"), filepath.Join(work, "artifacts-old")}
+	kept = []string{filepath.Join(work, "artifacts", "sub", "out.txt"), filepath.Join(work, "artifacts", ".hidden")}
+	for _, f := range append(append([]string{}, gone...), kept...) {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return gone, kept
+}
+
+func checkLeftovers(t *testing.T, what string, gone, kept []string) {
+	t.Helper()
+	for _, f := range gone {
+		if _, err := os.Lstat(f); !os.IsNotExist(err) {
+			t.Errorf("%s: %s is still there (%v)", what, f, err)
+		}
+	}
+	for _, f := range kept {
+		if _, err := os.Lstat(f); err != nil {
+			t.Errorf("%s: %s is gone: %v", what, f, err)
+		}
+	}
+}
+
+// An ended job leaves its artifacts and its log, not gigabytes of checkout and build output: those
+// filled the VM's disk until Nomad deleted the log with them. The job's exit code stays its own.
+func TestAnEndedJobLeavesOnlyItsArtifacts(t *testing.T) {
+	h := newMacHost(t) // cleanup.sh is the same for every kind
+	gone, kept := leaveBuild(t, h.allocDir("alloc-a"))
+	tmp := filepath.Join(h.root, "allocs", "alloc-a", "main", "tmp", "build", "x")
+	log := filepath.Join(h.root, "allocs", "alloc-a", "alloc", "logs", "main.stdout.0")
+	for _, f := range []string{tmp, log} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out := h.run("alloc-a", "cleanup", h.cleanup); code != 0 {
+		t.Fatalf("cleanup exit %d\n%s", code, out)
+	}
+	checkLeftovers(t, "macos", append(gone, tmp), append(kept, log))
+
+	for _, kind := range []string{"build", "agent"} {
+		for _, want := range []int{0, 65} {
+			runSH := renderedRunSH(t, kind+".nomad.hcl", renderData{Kind: kind, Pool: "linux"})
+			root := t.TempDir()
+			alloc, local := filepath.Join(root, "alloc"), filepath.Join(root, "main", "local")
+			gone, kept := leaveBuild(t, alloc)
+			state := filepath.Join(alloc, "data", "grove")
+			for f, body := range map[string]string{
+				filepath.Join(state, "source.exit"):       "0",
+				filepath.Join(state, "source.log"):        "",
+				filepath.Join(state, "work", "script.sh"): "test -f target/debug/app\nexit " + strconv.Itoa(want) + "\n",
+				filepath.Join(local, "run.sh"):            runSH,
+			} {
+				if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(f, []byte(body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("/bin/bash", filepath.Join(local, "run.sh"))
+			cmd.Env = append(os.Environ(), "NOMAD_ALLOC_DIR="+alloc, "NOMAD_TASK_DIR="+local, "NOMAD_META_repo=https://example.com/r.git", "NOMAD_META_timeout_seconds=60")
+			out, _ := cmd.CombinedOutput()
+			if code := cmd.ProcessState.ExitCode(); code != want {
+				t.Errorf("%s/linux: exit %d, want the job's own %d\n%s", kind, code, want, out)
+			}
+			checkLeftovers(t, kind+"/linux", gone, kept)
+		}
 	}
 }
 

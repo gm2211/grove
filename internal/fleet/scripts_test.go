@@ -82,13 +82,16 @@ func TestBuildStartupScript_LinuxMatchesV010(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Turning Tailscale off, the home fence, the broker block, the login-shell exit guard, the
-	// arm64 cpu_total_compute and the docker registry-login block are the intended changes since
+	// arm64 cpu_total_compute, the docker registry-login block and Nomad's GC settings are the intended changes since
 	// v0.1.10: every Linux VM is recreated once to get them. Everything else must stay
 	// byte-identical.
 	got := BuildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", "")
 	got = strings.Replace(got, linuxCPUTotalComputeScript, "  grove_cpu_total_compute=\"\"\n", 1)
 	got = strings.Replace(got, linuxDockerAuthScript+"\n", "", 1)
 	got = strings.Replace(got, tailscaleOffScript+"\n", "", 1)
+	var gc strings.Builder
+	writeNomadGCConfig(&gc, "/etc/nomad.d")
+	got = strings.Replace(got, gc.String(), "", 1)
 	got = strings.Replace(got, homeFenceScript(Pool{Name: "linux"})+"\n"+brokerScript()+"\n", "", 1)
 	got = strings.TrimSuffix(got, loginShellExitScript)
 	if got != string(want) {
@@ -175,6 +178,24 @@ esac
 		if !strings.Contains(got, want) {
 			t.Errorf("sudo log missing %q: %s", want, got)
 		}
+	}
+}
+
+// A shared VM's Nomad keeps ended jobs' logs past its default of 80% disk, from before it starts.
+func TestBuildStartupScript_KeepsEndedJobsLogs(t *testing.T) {
+	for _, pool := range []Pool{{Name: "linux"}, {Name: "macos"}} {
+		script := BuildStartupScript(pool, "mac1", pool.Name+"-mac1-0", "")
+		tee, restart := "grove_priv tee /etc/nomad.d/grove-gc.hcl", "systemctl restart nomad"
+		if pool.MacOS() {
+			tee, restart = "grove_priv tee /usr/local/etc/nomad.d/grove-gc.hcl", "launchctl kickstart -k system/com.grove.nomad"
+		}
+		at := strings.Index(script, tee)
+		if at < 0 || at > strings.LastIndex(script, restart) || !strings.Contains(script[at:], nomadGCConfig) {
+			t.Errorf("%s: Nomad's GC settings missing, or written after it restarts:\n%s", pool.Name, script)
+		}
+	}
+	if !strings.Contains(nomadGCConfig, "gc_disk_usage_threshold  = 95\n") || !strings.Contains(nomadGCConfig, "gc_max_allocs            = 50\n") {
+		t.Errorf("GC settings = %s", nomadGCConfig)
 	}
 }
 

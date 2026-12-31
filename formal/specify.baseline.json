@@ -46,7 +46,6 @@
     "internal/cli/install.go": "e171c9b5b667fc865b1f4b70228cf4d78221aff7b5f4c8b8f346b7fcd482e79d",
     "internal/cli/install_broker.go": "30127cb8a274220e16e006c4d8d6f90d01f892327c761e22af2d63062fe7d583",
     "internal/cli/jobs.go": "5c7c00acac376bc26eabc19176602ddfeec6d3eb3c52c54da2be14a28cc4f884",
-    "internal/cli/logs.go": "dd1405afc5ba699f905042fcb2fd8489d7b40b9f0493469477ec26e8e9db2bb3",
     "internal/cli/mcp.go": "5f791159e80ac77696cb6e79aac7a10880838647a5d1e225e08b4fde04a52c16",
     "internal/cli/registry.go": "0b1cc9dd09aa8726c0dca840e06a2d685d82fffd5493d3a0023f7f7278fa6dd8",
     "internal/cli/registry_pull.go": "aa4a8829dbe1c5de434da2903d8467af7eb4dd4b78ff8575d27328f1b81bf6e4",

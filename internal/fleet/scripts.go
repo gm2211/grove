@@ -96,10 +96,12 @@ func buildStartupScriptFor(pool Pool, worker, vmName string, opts Options, xcode
 		b.WriteString(macosNomadAdvertiseScript)
 		b.WriteString("\n")
 		writeNomadRPCConfig(&b, "/usr/local/etc/nomad.d", opts.NomadRPCAddress)
+		writeNomadGCConfig(&b, "/usr/local/etc/nomad.d")
 		b.WriteString(nomadClientReadinessScript)
 		b.WriteString("\n")
 	} else {
 		writeNomadRPCConfig(&b, "/etc/nomad.d", opts.NomadRPCAddress)
+		writeNomadGCConfig(&b, "/etc/nomad.d")
 		b.WriteString(linuxDockerAuthScript)
 		b.WriteString("\n")
 	}
@@ -159,6 +161,22 @@ func writeNomadRPCConfig(b *strings.Builder, dir, address string) {
 		return
 	}
 	fmt.Fprintf(b, "grove_priv mkdir -p %[1]s\ngrove_priv tee %[1]s/grove-rpc.hcl >/dev/null <<'GROVE_NOMAD_RPC'\nclient {\n  servers = [%[2]s]\n}\nGROVE_NOMAD_RPC\n\n", dir, strconv.Quote(address))
+}
+
+// nomadGCConfig keeps an ended job's log on the VM. By default a Nomad client deletes every ended
+// allocation, log included, once its disk is over 80% full, which a VM's image and caches can be on
+// their own: a Linux VM lost each log within seconds of its job. What a job leaves is small, since
+// its checkout and build output go when it ends (nomad/jobs), and the newest 50 bound it. Past 95%
+// Nomad still clears them all, so a running job doesn't run out of disk for old logs.
+const nomadGCConfig = `client {
+  gc_disk_usage_threshold  = 95
+  gc_inode_usage_threshold = 95
+  gc_max_allocs            = 50
+}
+`
+
+func writeNomadGCConfig(b *strings.Builder, dir string) {
+	fmt.Fprintf(b, "grove_priv mkdir -p %[1]s\ngrove_priv tee %[1]s/grove-gc.hcl >/dev/null <<'GROVE_NOMAD_GC'\n%[2]sGROVE_NOMAD_GC\n\n", dir, nomadGCConfig)
 }
 
 // tailscaleOffScript stops and disables the image's Tailscale daemon, as a sealed guest does

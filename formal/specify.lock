@@ -539,6 +539,35 @@
     "install/I1 Downloads are pinned and verified": {
       "waived": "a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner"
     },
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "links": [
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsBefore",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyCleaned",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyThreshold",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt safe invariant tlc main=vmlogsBefore",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt safe invariant tlc main=vmlogsFixed",
+          "expect": "holds",
+          "definition": "file:f3666bba62db3ee1"
+        }
+      ]
+    },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "waived": "a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end"
     },
@@ -1500,6 +1529,30 @@
       ],
       "bounds": [],
       "models": []
+    },
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "intent": "a7c918f99eaf9721",
+      "tests": [
+        "TestAnEndedJobLeavesOnlyItsArtifacts",
+        "TestBuildStartupScript_KeepsEndedJobsLogs",
+        "TestStreamLogsToStdout_SaysALogIsGone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/apiclient/apiclient.go",
+        "Implementation internal/cli/logs.go",
+        "Implementation internal/fleet/scripts.go",
+        "Implementation nomad/jobs/agent.nomad.hcl",
+        "Implementation nomad/jobs/build.nomad.hcl",
+        "Implementation nomad/jobs/shell.nomad.hcl",
+        "Test-source internal/cli/logs_test.go",
+        "Test-source internal/fleet/scripts_test.go",
+        "Test-source nomad/jobs/macjobs_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/vmlogs.qnt f3666bba62db3ee11966ca6505920a82079fb7700a0cbbdd8ae109d17e59a365"
+      ]
     },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "intent": "90a8eb043f7733c8",
