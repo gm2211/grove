@@ -266,6 +266,12 @@ type HostXcodeConfig struct {
 	// one it lacks as it starts, with `xcodebuild -downloadComponent` through the worker's broker
 	// proxy. Best effort: a failed download is logged and the VM still takes jobs.
 	Components []string `yaml:"components,omitempty" json:"components,omitempty"`
+	// Platforms, optional, names simulator platforms (iOS, watchOS, tvOS, visionOS) whose
+	// runtime a shared VM that mounts Xcode downloads before it takes jobs, with `xcodebuild
+	// -downloadPlatform` through the worker's broker proxy: simulator runtimes are guest-local,
+	// so sharing the app brings none, and a job user cannot install one (it needs root). Best
+	// effort, like components: a failed download is logged and the VM still takes jobs.
+	Platforms []string `yaml:"platforms,omitempty" json:"platforms,omitempty"`
 }
 
 // PrivateModelsConfig names the models a pool's private jobs may use and the server that runs

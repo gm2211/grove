@@ -488,6 +488,35 @@
         }
       ]
     },
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "links": [
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsBefore",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyCleaned",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyThreshold",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt safe invariant tlc main=vmlogsBefore",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt safe invariant tlc main=vmlogsFixed",
+          "expect": "holds",
+          "definition": "file:f3666bba62db3ee1"
+        }
+      ]
+    },
     "install/I9 A finished sealed or private job's log can still be read": {
       "links": [
         {
@@ -1417,7 +1446,31 @@
       "bounds": [],
       "models": []
     },
-    "install/I10 The Windows GPU-node installer never stores a login password": {
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "intent": "a7c918f99eaf9721",
+      "tests": [
+        "TestAnEndedJobLeavesOnlyItsArtifacts",
+        "TestBuildStartupScript_KeepsEndedJobsLogs",
+        "TestStreamLogsToStdout_SaysALogIsGone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/apiclient/apiclient.go",
+        "Implementation internal/cli/logs.go",
+        "Implementation internal/fleet/scripts.go",
+        "Implementation nomad/jobs/agent.nomad.hcl",
+        "Implementation nomad/jobs/build.nomad.hcl",
+        "Implementation nomad/jobs/shell.nomad.hcl",
+        "Test-source internal/cli/logs_test.go",
+        "Test-source internal/fleet/scripts_test.go",
+        "Test-source nomad/jobs/macjobs_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/vmlogs.qnt f3666bba62db3ee11966ca6505920a82079fb7700a0cbbdd8ae109d17e59a365"
+      ]
+    },
+    "install/I11 The Windows GPU-node installer never stores a login password": {
       "intent": "2edf62edee08dfd3",
       "tests": [
         "TestInstallWindowsEmbedded",

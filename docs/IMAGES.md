@@ -88,6 +88,14 @@ hostXcode: {}
   the VM still takes jobs. Names are letters and digits only, at most eight. Sealed VMs have no
   broker and get none.
 
+- `platforms`: simulator runtimes to install, any of `iOS`, `watchOS`, `tvOS`, `visionOS`, e.g.
+  `platforms: [iOS]`. Simulator runtimes are guest-local disk images, so a shared Xcode brings
+  none, and installing one needs root, which a job user never has. A VM that mounts Xcode runs
+  `xcodebuild -downloadPlatform <name>` as root through its worker's broker proxy before Nomad
+  starts, so the first Xcode job already has the runtime. It is several GB per VM (about 8 GB for
+  iOS) and adds minutes to the VM's first boot: check the VM's disk first. Best effort, like
+  `components`. Sealed VMs get none.
+
 ### How a Mac says it has Xcode
 
 The worker wrapper (`run-orchard-worker.zsh`) reads

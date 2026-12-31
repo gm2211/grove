@@ -910,6 +910,17 @@ func TestLogs_ADeletedLogIsNotAnEmptyOne(t *testing.T) {
 			}
 			rc.Close()
 		}
+		for _, follow := range []bool{false, true} { // follow of an ended job reads it once too
+			lines, err := svc.LogLines(context.Background(), job.ID, follow)
+			if !errors.Is(err, want) {
+				t.Errorf("%s: LogLines(follow=%v) err = %v, want %v", msg, follow, err, want)
+			}
+			if err == nil {
+				for ln := range lines {
+					t.Errorf("%s: LogLines gave %q, want an empty log", msg, ln.Line)
+				}
+			}
+		}
 	}
 }
 

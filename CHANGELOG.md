@@ -4,6 +4,12 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A finished job's log stays readable.** A shared VM's Nomad deleted every ended job, log included,
+  once the VM's disk was over 80% full, which a Linux VM's image reached on its own: its logs were gone
+  within seconds. A job's checkout, build output and temp files are now deleted when it ends (all but
+  `./artifacts`), and the VM keeps the newest 50 jobs' logs until its disk is 95% full. Each shared VM is
+  rebuilt once, when idle, to get this. `grove logs` says so when a log is gone; it used to print nothing.
+
 - **grove backs off a Mac that is overloaded.** Each worker's broker now reports its Mac's load, swap
   and memory pressure, everything on the Mac included. After two minutes of overload (a 5-minute load
   of 2.5 per core, critical memory pressure, or as much swapped out as the Mac has memory while under

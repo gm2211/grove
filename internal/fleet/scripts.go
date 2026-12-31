@@ -60,11 +60,13 @@ func buildStartupScriptFor(pool Pool, worker, vmName string, opts Options, xcode
 		return b.String()
 	}
 	if xcodeBuild != "" {
-		var components []string
+		var components, platforms []string
 		if pool.HostXcode != nil {
 			components = pool.HostXcode.Components
+			platforms = pool.HostXcode.Platforms
 		}
 		b.WriteString(buildHostXcodeStartupScript(xcodeBuild, components))
+		b.WriteString(buildHostXcodePlatformsScript(platforms))
 		b.WriteString("\n")
 	}
 
@@ -94,10 +96,12 @@ func buildStartupScriptFor(pool Pool, worker, vmName string, opts Options, xcode
 		b.WriteString(macosNomadAdvertiseScript)
 		b.WriteString("\n")
 		writeNomadRPCConfig(&b, "/usr/local/etc/nomad.d", opts.NomadRPCAddress)
+		writeNomadGCConfig(&b, "/usr/local/etc/nomad.d")
 		b.WriteString(nomadClientReadinessScript)
 		b.WriteString("\n")
 	} else {
 		writeNomadRPCConfig(&b, "/etc/nomad.d", opts.NomadRPCAddress)
+		writeNomadGCConfig(&b, "/etc/nomad.d")
 		b.WriteString(linuxDockerAuthScript)
 		b.WriteString("\n")
 	}
@@ -157,6 +161,22 @@ func writeNomadRPCConfig(b *strings.Builder, dir, address string) {
 		return
 	}
 	fmt.Fprintf(b, "grove_priv mkdir -p %[1]s\ngrove_priv tee %[1]s/grove-rpc.hcl >/dev/null <<'GROVE_NOMAD_RPC'\nclient {\n  servers = [%[2]s]\n}\nGROVE_NOMAD_RPC\n\n", dir, strconv.Quote(address))
+}
+
+// nomadGCConfig keeps an ended job's log on the VM. By default a Nomad client deletes every ended
+// allocation, log included, once its disk is over 80% full, which a VM's image and caches can be on
+// their own: a Linux VM lost each log within seconds of its job. What a job leaves is small, since
+// its checkout and build output go when it ends (nomad/jobs), and the newest 50 bound it. Past 95%
+// Nomad still clears them all, so a running job doesn't run out of disk for old logs.
+const nomadGCConfig = `client {
+  gc_disk_usage_threshold  = 95
+  gc_inode_usage_threshold = 95
+  gc_max_allocs            = 50
+}
+`
+
+func writeNomadGCConfig(b *strings.Builder, dir string) {
+	fmt.Fprintf(b, "grove_priv mkdir -p %[1]s\ngrove_priv tee %[1]s/grove-gc.hcl >/dev/null <<'GROVE_NOMAD_GC'\n%[2]sGROVE_NOMAD_GC\n\n", dir, nomadGCConfig)
 }
 
 // tailscaleOffScript stops and disables the image's Tailscale daemon, as a sealed guest does
@@ -242,6 +262,65 @@ for grove_xcode_component in @COMPONENTS@; do
       break
     fi
     sleep 10
+  done
+done
+`
+
+// buildHostXcodePlatformsScript downloads the simulator runtimes hostXcode.platforms names
+// (validated against hostXcodePlatforms), or is empty.
+func buildHostXcodePlatformsScript(platforms []string) string {
+	if len(platforms) == 0 {
+		return ""
+	}
+	quoted := make([]string, len(platforms))
+	for i, p := range platforms {
+		quoted[i] = shQuote(p)
+	}
+	return strings.NewReplacer(
+		"@PLATFORMS@", strings.Join(quoted, " "),
+		"@PORT@", fmt.Sprint(broker.Port),
+		"@TRIES@", fmt.Sprint(hostXcodePlatformTries),
+	).Replace(hostXcodePlatformsScript)
+}
+
+// hostXcodePlatformTries is how many times, thirty seconds apart, a booting VM tries to download
+// one simulator runtime (several GB each).
+var hostXcodePlatformTries = 3
+
+// hostXcodePlatformsScript installs the simulator runtimes a shared Xcode lacks (they are
+// guest-local disk images, never part of Xcode.app), before Nomad starts, so a VM that takes an
+// Xcode job already has them: on 2026-12-31 the pool's only Xcode VM listed no runtime at all and
+// iPhone tests had nowhere to run but the worker Mac itself, which they overloaded. Installing a
+// runtime needs root, which the job user never has, so it happens here, through the broker proxy
+// like components. A runtime already installed for this Xcode is kept. Best effort.
+const hostXcodePlatformsScript = `
+# Simulator runtimes for the shared Xcode (hostXcode.platforms).
+grove_platform_gateway=$(route -n get default 2>/dev/null | awk '$1 == "gateway:" { print $2; exit }')
+case "$grove_platform_gateway" in
+  "" | *[!0-9.]*) grove_platform_gateway="" ;;
+esac
+for grove_platform in @PLATFORMS@; do
+  if grove_priv xcrun simctl list runtimes 2>/dev/null | grep -q "^$grove_platform "; then
+    continue
+  fi
+  if [ -z "$grove_platform_gateway" ]; then
+    echo "grove: no gateway to download the $grove_platform simulator through; jobs that need it will fail" >&2
+    continue
+  fi
+  grove_platform_proxy="http://$grove_platform_gateway:@PORT@"
+  grove_platform_try=0
+  while :; do
+    grove_platform_try=$((grove_platform_try + 1))
+    if grove_priv env https_proxy="$grove_platform_proxy" HTTPS_PROXY="$grove_platform_proxy" http_proxy="$grove_platform_proxy" HTTP_PROXY="$grove_platform_proxy" \
+        xcodebuild -downloadPlatform "$grove_platform" >/dev/null 2>&1; then
+      echo "grove: downloaded the $grove_platform simulator" >&2
+      break
+    fi
+    if [ "$grove_platform_try" -ge @TRIES@ ]; then
+      echo "grove: could not download the $grove_platform simulator; jobs that need it will fail" >&2
+      break
+    fi
+    sleep 30
   done
 done
 `

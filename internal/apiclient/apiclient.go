@@ -545,14 +545,14 @@ type LogLine struct {
 // open (bounded server-side by its own allocation-wait deadline, and now — see
 // internal/dispatch/service.go's watchForTerminal — cut short shortly after the job goes terminal
 // rather than staying open indefinitely). sinceOffset resumes after a previous disconnect,
-// skipping bytes already delivered (0 replays from the start). jobStatus reports the
-// X-Grove-Job-Status response header (e.g. "pending" for a not-yet-allocated job, or the job's
-// current status once it has one; empty if the server didn't set it).
+// skipping bytes already delivered (0 replays from the start). gone reports that Nomad already
+// deleted the followed job's log, so the stream is empty for that reason; without follow the
+// server answers 410, an error here.
 //
 // This is what the CLI's --follow flag uses (see internal/cli/logs.go) instead of the older
 // plain-text JobLogs: NDJSON gives per-line stream tagging (so stderr lines can be printed to
 // stderr) and a resumable offset, matching what the UI already does in ui/src/api/client.ts.
-func (c *Client) JobLogsNDJSON(ctx context.Context, id string, follow bool, sinceOffset int64) (body io.ReadCloser, jobStatus string, err error) {
+func (c *Client) JobLogsNDJSON(ctx context.Context, id string, follow bool, sinceOffset int64) (body io.ReadCloser, gone bool, err error) {
 	path := "/jobs/" + url.PathEscape(id) + "/logs"
 	q := url.Values{}
 	if follow {
@@ -567,19 +567,19 @@ func (c *Client) JobLogsNDJSON(ctx context.Context, id string, follow bool, sinc
 
 	req, err := c.newRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, "", err
+		return nil, false, err
 	}
 	req.Header.Set("Accept", "application/x-ndjson")
 	resp, err := c.streamHTTP.Do(req)
 	if err != nil {
-		return nil, "", err
+		return nil, false, err
 	}
 	if resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
-		return nil, "", fmt.Errorf("grove api: GET %s: %s: %s", path, resp.Status, strings.TrimSpace(string(data)))
+		return nil, false, fmt.Errorf("grove api: GET %s: %s: %s", path, resp.Status, strings.TrimSpace(string(data)))
 	}
-	return resp.Body, resp.Header.Get("X-Grove-Job-Status"), nil
+	return resp.Body, resp.Header.Get(server.JobLogHeader) == "gone", nil
 }
 
 // Healthz reports control-plane health: {ok, version, orchard, nomad, serverTime}, orchard/nomad

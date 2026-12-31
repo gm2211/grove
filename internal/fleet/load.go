@@ -425,8 +425,22 @@ func validateHostXcodeExtras(config HostXcodeConfig) error {
 		}
 		seen[c] = true
 	}
+	seenPlatform := map[string]bool{}
+	for _, p := range config.Platforms {
+		if !hostXcodePlatforms[p] {
+			return fmt.Errorf("hostXcode.platforms entries must be one of iOS, watchOS, tvOS, visionOS, got %q", p)
+		}
+		if seenPlatform[p] {
+			return fmt.Errorf("hostXcode.platforms lists %q twice", p)
+		}
+		seenPlatform[p] = true
+	}
 	return validateHostXcodeBuild(config.BuildVersion)
 }
+
+// hostXcodePlatforms is the closed set `xcodebuild -downloadPlatform` takes: each name goes
+// into the guest's startup script.
+var hostXcodePlatforms = map[string]bool{"iOS": true, "watchOS": true, "tvOS": true, "visionOS": true}
 
 // validateHostXcodeBuild checks hostXcode.buildVersion, which is optional.
 func validateHostXcodeBuild(build string) error {

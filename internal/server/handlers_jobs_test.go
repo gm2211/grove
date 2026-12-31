@@ -417,12 +417,29 @@ func TestJobLogs_ADeletedLogIsGone(t *testing.T) {
 		logsFunc: func(context.Context, string, bool) (io.ReadCloser, error) {
 			return nil, dispatch.ErrLogsGone
 		},
+		logLinesFunc: func(context.Context, string, bool) (<-chan dispatch.LogLine, error) {
+			return nil, dispatch.ErrLogsGone
+		},
 	}
 	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil))
 	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "log is gone") {
 		t.Fatalf("status = %d, body = %q; want 410 saying the log is gone", rec.Code, rec.Body.String())
+	}
+	ndjson := func(query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs"+query, nil)
+		req.Header.Set("Accept", "application/x-ndjson")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := ndjson(""); rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "log is gone") {
+		t.Fatalf("NDJSON: status = %d, body = %q; want 410 saying the log is gone", rec.Code, rec.Body.String())
+	}
+	// A follower still waits for the job's outcome, so it gets an empty stream that says why.
+	if rec := ndjson("?follow=1"); rec.Code != http.StatusOK || rec.Header().Get(JobLogHeader) != "gone" || rec.Body.Len() != 0 {
+		t.Fatalf("follow: status = %d, %s = %q, body = %q", rec.Code, JobLogHeader, rec.Header().Get(JobLogHeader), rec.Body.String())
 	}
 }
 
