@@ -26,8 +26,12 @@ const (
 const (
 	// overloadLoad and calmLoad are 5-minute load averages per core. grove's own VMs can keep a
 	// Mac well above 1; above overloadLoad several other things are fighting them for the CPU.
-	overloadLoad = 2.5
-	calmLoad     = 1.5
+	// They count niced background work like any other, though it gives way to everything else: at
+	// load 30 on 10 cores Argos on the Studio still answered in 3 ms, and a limit of 2.5 per core
+	// took that Mac's only macOS slot three times in one day (2026-12-31). Past 40, grove's own job
+	// listings there timed out. A Mac short of memory is caught by the memory rules, whatever its load.
+	overloadLoad = 3.5
+	calmLoad     = 2
 	// overloadAfter is how long a Mac must be overloaded before grove backs off, so that a spike
 	// costs no VM.
 	overloadAfter = 2 * time.Minute
@@ -35,7 +39,7 @@ const (
 	// maxCalmAfter, each time the Mac is overloaded again within relapseWindow of coming back:
 	// then the VMs themselves may be what it can't carry.
 	calmAfter     = 10 * time.Minute
-	maxCalmAfter  = 40 * time.Minute
+	maxCalmAfter  = 20 * time.Minute
 	relapseWindow = 2 * time.Hour
 	// hostLoadStale is how long a report counts. A broker reports every 30 seconds.
 	hostLoadStale = 10 * time.Minute

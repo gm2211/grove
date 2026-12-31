@@ -232,6 +232,11 @@ a changed root step is printed in the log, never run), and restart themselves. `
 does it on demand, `grove update --check` only looks. Turn it off with `update: {auto: false}`
 in config.yaml.
 
+On a fleet that always has a job, `grove serve` waits 30 minutes for a moment without one and then
+updates anyway. It hands the jobs' credentials to the new version in memory, so waiting and running
+jobs keep them; for a few seconds nobody can submit a job, and `--follow` drops off. It still waits
+while a private job is around or a Mac waits on a join approval.
+
 Where grove is Homebrew's, the brew user runs `brew upgrade grove`; the daemons notice the newer
 binary within ten minutes and restart onto it by themselves once idle. A worker whose user can't
 upgrade Homebrew (argos, with the brew prefix owned by an admin) is updated from the control plane
@@ -488,7 +493,7 @@ has too much to do:
 
 | | Overloaded, for 2 minutes | Calm, for 10 minutes |
 |---|---|---|
-| 5-minute load average | 2.5 or more per core | under 1.5 per core |
+| 5-minute load average | 3.5 or more per core | under 2 per core |
 | Memory | pressure critical, or pressure at warning with as much swapped out as the Mac has memory | pressure normal |
 
 Any one of the left column is enough; coming back needs all of the right one. For example, a 10-core,
@@ -497,7 +502,7 @@ Any one of the left column is enough; coming back needs all of the right one. Fo
 While a Mac is overloaded it is treated like a snoozed one: no new job lands there, its idle shared
 VMs are removed (which gives their memory back), and a busy VM goes once its job is done, after 2
 hours at the latest. It takes jobs again by itself. If it is overloaded again within 2 hours of
-coming back, it must stay calm twice as long, up to 40 minutes. Sealed pools are left alone, and a
+coming back, it must stay calm twice as long: 20 minutes. Sealed pools are left alone, and a
 Mac that reports nothing (an older grove, or the first minutes after the control plane restarts) is
 not held back.
 
@@ -908,8 +913,8 @@ never dialed: the Mac's own global IPv6 address counts as public, and the broker
 Mac, so it would reach every service the Mac listens on. A host with only IPv6 addresses is
 refused with a message saying so.
 
-Entries live in memory only, on the control plane and on each broker. A control-plane restart
-forgets every token, and running jobs get them back when their submitter sends them again
+Entries live in memory only, on the control plane and on each broker. An update hands them to the
+new version, in memory too; any other control-plane restart forgets every token, and running jobs get them back when their submitter sends them again
 (`PUT /api/v1/jobs/{id}/credentials`). The broker pulls its worker's list every 30 seconds from
 `GET /api/v1/broker/entries`, with a device credential whose only scope is `broker` and whose name
 is the worker's; no other credential, operator's included, can read that route. That credential
