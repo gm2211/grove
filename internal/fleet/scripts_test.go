@@ -1029,3 +1029,42 @@ func TestBuildStartupScript_HostXcodeComponentsDownloadThroughTheBroker(t *testi
 		}
 	}
 }
+
+func TestBuildStartupScript_HostXcodePlatformsInstallAsRootThroughTheBroker(t *testing.T) {
+	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{Platforms: []string{"iOS"}}}
+
+	with := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, "17A123")
+	for _, want := range []string{
+		"for grove_platform in 'iOS'; do",
+		`xcodebuild -downloadPlatform "$grove_platform"`,
+		"grove_priv env https_proxy=",
+		fmt.Sprintf(`grove_platform_proxy="http://$grove_platform_gateway:%d"`, broker.Port),
+		"jobs that need it will fail",
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("startup script is missing %q", want)
+		}
+	}
+	section := with[strings.Index(with, "# Simulator runtimes for the shared Xcode"):]
+	section = section[:strings.Index(section, "\ndone\n")]
+	if strings.Contains(section, "exit 1") {
+		t.Errorf("a runtime download must never fail the startup script:\n%s", section)
+	}
+	// After Xcode is selected, and before Nomad takes jobs.
+	if strings.Index(with, "xcode-select --switch") > strings.Index(with, "-downloadPlatform") {
+		t.Error("the runtime is downloaded before Xcode is selected")
+	}
+	if i := strings.LastIndex(with, "launchctl kickstart -k system/com.grove.nomad"); i >= 0 && i < strings.Index(with, "-downloadPlatform") {
+		t.Error("Nomad starts before the runtime is downloaded")
+	}
+
+	for name, script := range map[string]string{
+		"no Xcode on this Mac": buildStartupScriptFor(pool, "mac2", "macos-mac2-0", Options{}, ""),
+		"no platforms":         buildStartupScriptFor(Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, "17A123"),
+		"sealed":               buildStartupScriptFor(Pool{Name: "macos", Network: NetworkIsolated, HostXcode: pool.HostXcode}, "mac1", "macos-mac1-0", Options{}, "17A123"),
+	} {
+		if strings.Contains(script, "-downloadPlatform") {
+			t.Errorf("%s: startup script downloads a simulator runtime", name)
+		}
+	}
+}
