@@ -24,13 +24,13 @@ func TestHostLoad_WhatCountsAsOverloaded(t *testing.T) {
 		calm bool
 	}{
 		{"the Studio", studioLoad, true, false},
-		{"load alone", HostLoad{Cores: 10, Load5: 40, MemoryMiB: 32768, Pressure: 1}, true, false},
+		{"load alone", HostLoad{Cores: 10, Load5: 35, MemoryMiB: 32768, Pressure: 1}, true, false},
 		{"swapping alone", HostLoad{Cores: 10, Load5: 2, MemoryMiB: 32768, SwapMiB: 32768, Pressure: 2}, true, false},
 		{"critical memory", HostLoad{Cores: 10, Load5: 2, MemoryMiB: 32768, Pressure: 4}, true, false},
 		{"old swap, no pressure", calmHost, false, true},
 		{"both VMs busy", busyHost, false, false},
 		{"niced builds beside a VM", HostLoad{Cores: 10, Load5: 26.85, MemoryMiB: 32768, SwapMiB: 11674, Pressure: 2}, false, false},
-		{"builds going, memory free", HostLoad{Cores: 10, Load5: 20, MemoryMiB: 32768, SwapMiB: 8859, Pressure: 1}, false, true},
+		{"builds going, memory free", HostLoad{Cores: 10, Load5: 19, MemoryMiB: 32768, SwapMiB: 8859, Pressure: 1}, false, true},
 	} {
 		if got := tc.l.overloaded() != ""; got != tc.over {
 			t.Errorf("%s: overloaded = %v (%q)", tc.name, got, tc.l.overloaded())

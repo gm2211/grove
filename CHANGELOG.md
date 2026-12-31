@@ -5,7 +5,7 @@ All notable changes to grove are documented here.
 ## Unreleased
 
 - **A busy Mac is no longer taken for an overloaded one.** grove holds back from a Mac at a 5-minute load
-  of 4 per core (was 2.5) and comes back under 2.5 (was 1.5) after 10 calm minutes, 20 if it is
+  of 3.5 per core (was 2.5) and comes back under 2 (was 1.5) after 10 calm minutes, 20 if it is
   overloaded again within 2 hours (was up to 40). Load counts niced background builds that give way
   to everything else, so a responsive Mac kept losing its VMs. The memory limits are unchanged.
 

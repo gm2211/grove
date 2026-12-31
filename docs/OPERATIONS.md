@@ -488,7 +488,7 @@ has too much to do:
 
 | | Overloaded, for 2 minutes | Calm, for 10 minutes |
 |---|---|---|
-| 5-minute load average | 4 or more per core | under 2.5 per core |
+| 5-minute load average | 3.5 or more per core | under 2 per core |
 | Memory | pressure critical, or pressure at warning with as much swapped out as the Mac has memory | pressure normal |
 
 Any one of the left column is enough; coming back needs all of the right one. For example, a 10-core,
