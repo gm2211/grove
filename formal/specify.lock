@@ -1193,6 +1193,7 @@
     "dispatch/S11 A job's image is allow-listed and pinned": {
       "intent": "430707cf17dd2766",
       "tests": [
+        "TestDispatchAsksForAJobImage",
         "TestFallback_EnvironmentNeverFallsBack",
         "TestSubmit_CallerMetaImageIsNeverForwarded",
         "TestSubmit_PinsAnEnvironmentTagToItsDigest",
@@ -1202,9 +1203,11 @@
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/cli/dispatch.go",
         "Implementation internal/dispatch/environment.go",
         "Implementation internal/dispatch/fallback.go",
         "Implementation internal/registryauth/resolve.go",
+        "Test-source internal/cli/dispatch_test.go",
         "Test-source internal/dispatch/environment_tag_test.go",
         "Test-source internal/dispatch/environment_test.go"
       ],
