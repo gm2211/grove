@@ -716,6 +716,9 @@ these hold:
           - registry.example.com/team/builder   # an exact repository
   ```
 
+  An edit counts for the next job submitted; `grove serve` needs no restart for it. While the file
+  doesn't load, the last list that did stays in force.
+
   Entries need an explicit registry host and no tag or digest; a prefix matches at the `/`
   (`ghcr.io/acme/` does not allow `ghcr.io/acme-evil/x`). A pool with no `environments` block
   accepts none, and `grove serve` refuses the block on the `macos` pool and on sealed pools.

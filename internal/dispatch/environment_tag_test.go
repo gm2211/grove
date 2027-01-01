@@ -141,3 +141,34 @@ func TestParseTagRef(t *testing.T) {
 		}
 	}
 }
+
+// Before, a pool's allow list was fixed when grove started: an image the operator had since allowed
+// was refused, and one they had taken off the list still ran.
+func TestSubmit_ReadsTheImageAllowListAtEachSubmit(t *testing.T) {
+	image := "ghcr.io/new/builder:v1"
+	resolver := &fakeImageResolver{pinned: map[string]string{
+		image: "ghcr.io/new/builder@" + digest, "ghcr.io/acme/builder:v1": "ghcr.io/acme/builder@" + digest}}
+	nc := fakeWithReadyPools()
+	svc := tagService(t, nc, resolver)
+	var allow []string
+	known := false
+	svc.opts.AllowedImages = func(pool string) ([]string, bool) { return allow, known && pool == "linux" }
+
+	for _, pool := range []string{"linux", ""} {
+		allow, known = nil, false
+		if _, _, err := svc.Submit(context.Background(), buildReq(pool, &Environment{Image: image})); err == nil {
+			t.Fatalf("pool %q: ran an image the list grove started with doesn't allow", pool)
+		}
+		allow, known = []string{"ghcr.io/new/"}, true
+		job, _, err := svc.Submit(context.Background(), buildReq(pool, &Environment{Image: image}))
+		if err != nil {
+			t.Fatalf("pool %q: an image allowed since grove started was refused: %v", pool, err)
+		}
+		if job.Request.Pool != "linux" {
+			t.Errorf("pool %q: placed in %q, want linux", pool, job.Request.Pool)
+		}
+		if _, _, err := svc.Submit(context.Background(), buildReq(pool, &Environment{Image: "ghcr.io/acme/builder:v1"})); err == nil {
+			t.Errorf("pool %q: an image taken off the list still ran", pool)
+		}
+	}
+}

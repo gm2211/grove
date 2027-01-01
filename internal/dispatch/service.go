@@ -137,6 +137,10 @@ type Options struct {
 	// resolves the tag to a digest and pins it into the job, or refuses the submission. Nil means
 	// tags are refused, as before.
 	ImageResolver ImageResolver
+	// AllowedImages, when non-nil, is a pool's fleet.yaml `environments.allow` as it is now, asked at
+	// each Submit, so an edited list counts for the next job without a restart. false means it isn't
+	// known, and the pool keeps the list grove started with (PoolConfig.AllowedImages).
+	AllowedImages func(pool string) ([]string, bool)
 	// Secrets resolves JobRequest.Secrets names to values at Submit time (internal/secrets.Store).
 	// Each value is exported to the job under its name. It travels in the dispatch payload
 	// (payload.go), never in env_json or any other dispatch meta, and is never stored on the Job
@@ -450,13 +454,25 @@ func artifactPrefix(id string) string {
 	return "jobs/" + id + "/"
 }
 
+// imagePool is pool name's configuration with the image allow list as it is now (Options.AllowedImages).
+// Everything that judges a job's environment image reads the pool through it.
+func (s *service) imagePool(name string) PoolConfig {
+	pc := s.pools[name]
+	if s.opts.AllowedImages != nil {
+		if allow, ok := s.opts.AllowedImages(name); ok {
+			pc.AllowedImages = allow
+		}
+	}
+	return pc
+}
+
 // taskImage is the image a build job's main task runs in ("" for the other kinds, whose
 // templates don't take one): req.Environment once the pool allows it, else the pool's runner
 // image. It refuses an environment on a pool that can't honour it. A shared macOS pool with
 // toolchains enabled accepts an environment that carries a toolchain and runs it natively, with
 // the pool's runner image as task_image (its template ignores it) and whatever Image says ignored.
 func (s *service) taskImage(req JobRequest) (string, error) {
-	pc := s.pools[req.Pool]
+	pc := s.imagePool(req.Pool)
 	if env := req.Environment; env != nil {
 		switch {
 		case pc.Isolated:
@@ -499,7 +515,7 @@ func (s *service) taskImage(req JobRequest) (string, error) {
 // image; it is never used as it is.
 func (s *service) pinEnvironment(ctx context.Context, req JobRequest) (JobRequest, error) {
 	env := req.Environment
-	pc := s.pools[req.Pool]
+	pc := s.imagePool(req.Pool)
 	if env == nil || s.opts.ImageResolver == nil || strings.Contains(env.Image, "@") ||
 		pc.Isolated || pc.OS == "darwin" || len(pc.AllowedImages) == 0 {
 		return req, nil
