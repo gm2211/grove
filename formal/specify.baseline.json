@@ -211,7 +211,6 @@
     "ui/src/main.tsx": "638abc1edda081dead002396448a3967c5aaf59756e5f26bccc1f67f9557bf53",
     "ui/src/mock/data.ts": "92047a8829f744819bcebd88c99444d8167c96a4b0a7608c7ac5fae9979477fd",
     "ui/src/pages/Dispatch.tsx": "ef5047e132ebb479bb20acd1229e79fac7775d943f5325dd3c048741d890eee7",
-    "ui/src/pages/Settings.tsx": "8087efe8ff2652724f23be4522e832dde5dfe42d60e2c2079752f1664b97b705",
     "ui/src/vite-env.d.ts": "dbfbc29592f7a4f9984179211cc3c13fdc1a2c91a31cffd99e0132a80373be87"
   },
   "findings": {},
