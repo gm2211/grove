@@ -58,6 +58,11 @@
     "artifacts/A2 A job whose artifacts are lost says so": {
       "links": [
         {
+          "link": "quint spec/quint/lostwork.qnt honest invariant tlc main=lostworkBefore",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
           "link": "quint spec/quint/lostwork.qnt honest invariant tlc main=lostworkFixed",
           "expect": "holds",
           "definition": "file:dac8ab6e142b53f4"
@@ -81,6 +86,11 @@
     },
     "artifacts/A3 A log read in pieces is complete": {
       "links": [
+        {
+          "link": "quint spec/quint/logresume.qnt complete invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        },
         {
           "link": "quint spec/quint/logresume.qnt complete invariant tlc main=logresumeFixed",
           "expect": "holds",

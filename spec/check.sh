@@ -128,10 +128,12 @@ check I10 vmlogs.qnt   vmlogsBefore             invariant newestLogsKept        
 check I10 vmlogs.qnt   vmlogsOnlyThreshold      invariant newestLogsKept               fails
 check I10 vmlogs.qnt   vmlogsOnlyCleaned        invariant newestLogsKept               fails
 check A2  lostwork.qnt lostworkFixed            invariant honest                       holds
+check A2  lostwork.qnt lostworkBefore           invariant honest                       fails
 check A2  lostwork.qnt lostworkBefore           invariant lostIsSaid                   fails
 check A2  lostwork.qnt lostworkOnlyDir          invariant lostIsSaid                   fails
 check A2  lostwork.qnt lostworkOnlyReports      invariant lostIsSaid                   fails
 check A3  logresume.qnt logresumeFixed           invariant complete                     holds
+check A3  logresume.qnt logresumeBefore          invariant complete                     fails
 check A3  logresume.qnt logresumeBefore          invariant neverTwice                   fails
 check A3  logresume.qnt logresumeBefore          invariant nothingMissed                fails
 check B2  handover.qnt handoverFixed            invariant safe                         holds

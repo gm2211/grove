@@ -44,6 +44,7 @@ why in `artifactsError`, and SHALL NOT read like a job that left nothing. A copy
 other reason than deleted files SHALL be tried three times.
 
 - Formal: quint spec/quint/lostwork.qnt honest main=lostworkFixed
+- Formal: quint spec/quint/lostwork.qnt honest main=lostworkBefore expect=fails
 - Formal: quint spec/quint/lostwork.qnt lostIsSaid main=lostworkBefore expect=fails
 - Formal: quint spec/quint/lostwork.qnt lostIsSaid main=lostworkOnlyDir expect=fails
 - Formal: quint spec/quint/lostwork.qnt lostIsSaid main=lostworkOnlyReports expect=fails
@@ -63,6 +64,7 @@ Each line of a job's NDJSON log SHALL carry its offset in its own stream, and a 
 stream from that offset SHALL get every line once, in whatever order a request reads the two streams.
 
 - Formal: quint spec/quint/logresume.qnt complete main=logresumeFixed
+- Formal: quint spec/quint/logresume.qnt complete main=logresumeBefore expect=fails
 - Formal: quint spec/quint/logresume.qnt neverTwice main=logresumeBefore expect=fails
 - Formal: quint spec/quint/logresume.qnt nothingMissed main=logresumeBefore expect=fails
 - Verify: test TestJobLogs_NDJSON_EachStreamResumesOnItsOwn
