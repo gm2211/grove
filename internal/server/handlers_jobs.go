@@ -268,7 +268,7 @@ func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
 	rc, err := s.dispatch.Logs(ctx, id, follow)
 	if err != nil {
 		if errors.Is(err, dispatch.ErrLogsGone) {
-			http.Error(w, "this job's log is gone: Nomad already deleted it", http.StatusGone)
+			http.Error(w, "this job's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline", http.StatusGone)
 			return
 		}
 		if errors.Is(err, dispatch.ErrNotFound) {
@@ -307,12 +307,23 @@ func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleJobLogsNDJSON streams one JSON object per log line: {offset, ts, stream, line}. offset is
+// handleJobLogsNDJSON streams one JSON object per log line: {offset, streamOffset, ts, stream, line}.
+//
+// streamOffset counts only the line's own stream, so it names the same line in every request, and
+// sinceStdout=N and sinceStderr=N skip that stream's lines below N. offset counts both streams
+// together in the order this request happened to read them, which the next request need not repeat:
+// a reader resuming from it can get stderr lines twice and miss stdout lines (an agent's final
+// answer, 2026-12-31). offset is
 // a purely request-local running byte counter (each request replays the full log from Nomad's own
 // retained start, offset 0), so sinceOffset=N skips every line whose offset is below N to support
 // simple polling-based resumption without grove needing its own offset-indexed log storage.
 func (s *Server) handleJobLogsNDJSON(w http.ResponseWriter, r *http.Request, id string, follow bool) {
-	sinceOffset, _ := strconv.ParseInt(r.URL.Query().Get("sinceOffset"), 10, 64)
+	query := r.URL.Query()
+	sinceOffset, _ := strconv.ParseInt(query.Get("sinceOffset"), 10, 64)
+	since := map[string]int64{}
+	for stream, name := range map[string]string{"stdout": "sinceStdout", "stderr": "sinceStderr"} {
+		since[stream], _ = strconv.ParseInt(query.Get(name), 10, 64)
+	}
 
 	ctx := r.Context()
 	if follow {
@@ -325,7 +336,7 @@ func (s *Server) handleJobLogsNDJSON(w http.ResponseWriter, r *http.Request, id 
 	if err != nil {
 		if errors.Is(err, dispatch.ErrLogsGone) {
 			if !follow {
-				http.Error(w, "this job's log is gone: Nomad already deleted it", http.StatusGone)
+				http.Error(w, "this job's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline", http.StatusGone)
 				return
 			}
 			// A follower also waits for the job's outcome, which outlives its log, and an older
@@ -366,18 +377,22 @@ func (s *Server) handleJobLogsNDJSON(w http.ResponseWriter, r *http.Request, id 
 
 	enc := json.NewEncoder(w)
 	var offset int64
+	streamOffsets := map[string]int64{}
 	for ln := range lines {
-		lineOffset := offset
-		offset += int64(len(ln.Line)) + 1 // +1 for the newline this line occupies in the logical stream
-		if lineOffset < sinceOffset {
+		size := int64(len(ln.Line)) + 1 // +1 for the newline this line occupies in the logical stream
+		lineOffset, streamOffset := offset, streamOffsets[ln.Stream]
+		offset += size
+		streamOffsets[ln.Stream] += size
+		if lineOffset < sinceOffset || streamOffset < since[ln.Stream] {
 			continue
 		}
 		rec := struct {
-			Offset int64  `json:"offset"`
-			Ts     string `json:"ts"`
-			Stream string `json:"stream"`
-			Line   string `json:"line"`
-		}{Offset: lineOffset, Ts: ln.Time.Format(time.RFC3339Nano), Stream: ln.Stream, Line: ln.Line}
+			Offset       int64  `json:"offset"`
+			StreamOffset int64  `json:"streamOffset"`
+			Ts           string `json:"ts"`
+			Stream       string `json:"stream"`
+			Line         string `json:"line"`
+		}{Offset: lineOffset, StreamOffset: streamOffset, Ts: ln.Time.Format(time.RFC3339Nano), Stream: ln.Stream, Line: ln.Line}
 		if err := enc.Encode(rec); err != nil {
 			s.log.Warn("ndjson log stream ended with error", "id", id, "err", err)
 			return

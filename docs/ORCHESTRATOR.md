@@ -112,8 +112,8 @@ its own dedupe table.
 object per line:
 
 ```json
-{"offset": 0, "ts": "2026-09-06T10:15:03.1Z", "stream": "stdout", "line": "cloning repo..."}
-{"offset": 20, "ts": "2026-09-06T10:15:03.4Z", "stream": "stdout", "line": "running make verify"}
+{"offset": 0, "streamOffset": 0, "ts": "2026-09-06T10:15:03.1Z", "stream": "stdout", "line": "cloning repo..."}
+{"offset": 20, "streamOffset": 20, "ts": "2026-09-06T10:15:03.4Z", "stream": "stdout", "line": "running make verify"}
 ```
 
 `offset` is a running byte counter over the *emitted* NDJSON stream itself, not any offset Nomad
@@ -123,6 +123,12 @@ skipping) lines below the threshold. Practically this means: resuming after a dr
 is "reconnect with `sinceOffset` set to the last offset you successfully processed," not
 client-side deduping of a continuous stream — the server does the skipping, the client just
 remembers where it got to.
+
+`offset` counts both streams together, in the order that one request read them. stdout and stderr
+are read side by side, so the next request may order them differently, and resuming from `offset`
+can then repeat stderr lines and miss stdout lines. A reader that must not lose a line uses
+`streamOffset`, which counts only the line's own stream, and resumes with `sinceStdout=N` and
+`sinceStderr=N`, each one past the last `streamOffset` it got from that stream.
 
 The executor's reconnect loop, in prose:
 

@@ -881,43 +881,56 @@ func TestLogs_FollowOnAlreadyTerminalJobDoesNotHang(t *testing.T) {
 // A log Nomad deleted is reported as gone, never as an empty one: a private job's lost answer
 // looked like a job that printed nothing. A task that never started still has an empty log.
 func TestLogs_ADeletedLogIsNotAnEmptyOne(t *testing.T) {
+	// What Nomad 2.0.7 answers. The error comes from reading the log, or from opening it when Nomad's
+	// server has forgotten the allocation.
 	for msg, want := range map[string]error{
 		"Unexpected response code: 404 (Unknown allocation \"alloc-1\")":                   ErrLogsGone,
 		"Unexpected response code: 404 (state for allocation alloc-1 not found on client)": ErrLogsGone,
+		"get allocation alloc-1: Unexpected response code: 404 (alloc not found)":          ErrLogsGone,
+		"Unexpected response code: 404 (No path to node)":                                  ErrLogsGone,
+		"Unexpected response code: 400 (Unknown node \"39073e96\")":                        ErrLogsGone,
 		"Unexpected response code: 404 (task \"main\" not started yet. No logs available)": nil,
 	} {
-		nc := &fakeNomad{}
-		svc := newTestServiceWithOpts(t, nc, Options{})
-		job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
-		if err != nil {
-			t.Fatalf("Submit: %v", err)
-		}
-		nc.allocationsByJob = map[string][]nomad.Allocation{nc.dispatchCalls[0].jobName + "/dispatch-1": {{
-			ID: "alloc-1", ClientStatus: "complete", ExitCode: ptrInt(0), CreatedAt: time.Now(), FinishedAt: ptrTime(time.Now()),
-		}}}
-		nc.logsFunc = func(context.Context, string, string, string, bool) (io.ReadCloser, error) {
-			pr, pw := io.Pipe()
-			pw.CloseWithError(errors.New(msg))
-			return pr, nil
-		}
-		rc, err := svc.Logs(context.Background(), job.ID, false)
-		if !errors.Is(err, want) {
-			t.Errorf("%s: Logs err = %v, want %v", msg, err, want)
-		}
-		if err == nil {
-			if data, rerr := io.ReadAll(rc); rerr != nil || len(data) != 0 {
-				t.Errorf("%s: read %q, %v; want an empty log", msg, data, rerr)
+		for _, atOpen := range []bool{false, true} {
+			if atOpen && want == nil {
+				continue // Nomad only says this while the log is read
 			}
-			rc.Close()
-		}
-		for _, follow := range []bool{false, true} { // follow of an ended job reads it once too
-			lines, err := svc.LogLines(context.Background(), job.ID, follow)
+			nc := &fakeNomad{}
+			svc := newTestServiceWithOpts(t, nc, Options{})
+			job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindShell, Pool: "linux", Script: "true"})
+			if err != nil {
+				t.Fatalf("Submit: %v", err)
+			}
+			nc.allocationsByJob = map[string][]nomad.Allocation{nc.dispatchCalls[0].jobName + "/dispatch-1": {{
+				ID: "alloc-1", ClientStatus: "complete", ExitCode: ptrInt(0), CreatedAt: time.Now(), FinishedAt: ptrTime(time.Now()),
+			}}}
+			nc.logsFunc = func(context.Context, string, string, string, bool) (io.ReadCloser, error) {
+				if atOpen {
+					return nil, errors.New(msg)
+				}
+				pr, pw := io.Pipe()
+				pw.CloseWithError(errors.New(msg))
+				return pr, nil
+			}
+			rc, err := svc.Logs(context.Background(), job.ID, false)
 			if !errors.Is(err, want) {
-				t.Errorf("%s: LogLines(follow=%v) err = %v, want %v", msg, follow, err, want)
+				t.Errorf("%s (at open %v): Logs err = %v, want %v", msg, atOpen, err, want)
 			}
 			if err == nil {
-				for ln := range lines {
-					t.Errorf("%s: LogLines gave %q, want an empty log", msg, ln.Line)
+				if data, rerr := io.ReadAll(rc); rerr != nil || len(data) != 0 {
+					t.Errorf("%s: read %q, %v; want an empty log", msg, data, rerr)
+				}
+				rc.Close()
+			}
+			for _, follow := range []bool{false, true} { // follow of an ended job reads it once too
+				lines, err := svc.LogLines(context.Background(), job.ID, follow)
+				if !errors.Is(err, want) {
+					t.Errorf("%s (at open %v): LogLines(follow=%v) err = %v, want %v", msg, atOpen, follow, err, want)
+				}
+				if err == nil {
+					for ln := range lines {
+						t.Errorf("%s: LogLines gave %q, want an empty log", msg, ln.Line)
+					}
 				}
 			}
 		}

@@ -23,6 +23,7 @@ func init() {
 		gpu     string
 		gpuMem  float64
 		gpuPref string
+		image   string
 	)
 	cmd := &cobra.Command{
 		Use:   "dispatch --pool <pool> [flags] -- <script...>",
@@ -33,7 +34,9 @@ The script (everything after "--") runs with bash -eo pipefail in the checkout (
 the task's working directory (shell). Example:
 
   grove dispatch --pool linux --repo https://github.com/acme/widget --ref main -- make test
-  grove dispatch --gpu metal --gpu-memory 48 -- python train.py`,
+  grove dispatch --gpu metal --gpu-memory 48 -- python train.py
+  grove dispatch --pool linux --kind build --repo https://github.com/acme/widget --ref main \
+    --image ghcr.io/acme/widget-ci:v3 -- make test`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			script := strings.Join(args, " ")
 			if strings.TrimSpace(script) == "" {
@@ -78,6 +81,10 @@ the task's working directory (shell). Example:
 				Xcode:     xcode,
 				GPU:       gpuReq,
 			}
+			if image != "" {
+				// The control plane checks the pool allows it and pins a tag to its digest.
+				req.Environment = &dispatch.Environment{Image: image}
+			}
 			id, err := client.SubmitJob(cmd.Context(), req)
 			if err != nil {
 				return fmt.Errorf("dispatch: submit: %w", err)
@@ -97,6 +104,7 @@ the task's working directory (shell). Example:
 	cmd.Flags().StringArrayVar(&envs, "env", nil, "environment variable KEY=VALUE (repeatable)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "job timeout, e.g. 30m")
 	cmd.Flags().BoolVar(&xcode, "xcode", false, "run in a macOS VM that has Xcode (pools with hostXcode only)")
+	cmd.Flags().StringVar(&image, "image", "", "container image a Linux job runs in, by tag or digest; its pool must allow it (default: the pool's own image)")
 	cmd.Flags().StringVar(&gpu, "gpu", "", "run on a GPU: cuda|metal|any (see `grove compute`)")
 	cmd.Flags().Float64Var(&gpuMem, "gpu-memory", 0, "least GPU memory the job needs, GiB (implies --gpu any)")
 	cmd.Flags().StringVar(&gpuPref, "gpu-prefer", "", "when several GPUs fit: fast (default) or big")

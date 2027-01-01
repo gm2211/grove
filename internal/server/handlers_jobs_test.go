@@ -652,6 +652,48 @@ func TestJobLogs_NDJSON_SinceOffsetSkipsEarlierLines(t *testing.T) {
 	}
 }
 
+// The two streams are read side by side, so their order can differ from one request to the next. A
+// reader that resumes each stream from its own offset still gets every line once.
+func TestJobLogs_NDJSON_EachStreamResumesOnItsOwn(t *testing.T) {
+	out := func(s string) dispatch.LogLine { return dispatch.LogLine{Stream: "stdout", Line: s} }
+	errl := func(s string) dispatch.LogLine { return dispatch.LogLine{Stream: "stderr", Line: s} }
+	polls := [][]dispatch.LogLine{
+		{errl("cloning"), errl("started"), out("init")},
+		{out("init"), out("result"), errl("cloning"), errl("started")},
+	}
+	poll := 0
+	ds := &fakeDispatch{
+		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
+		logLinesFunc: func(context.Context, string, bool) (<-chan dispatch.LogLine, error) {
+			return linesChanOf(polls[poll]...), nil
+		},
+	}
+	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
+	since := map[string]int64{}
+	var got []string
+	for ; poll < len(polls); poll++ {
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/jobs/job-1/logs?sinceStdout=%d&sinceStderr=%d", since["stdout"], since["stderr"]), nil)
+		req.Header.Set("Accept", "application/x-ndjson")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		for dec := json.NewDecoder(rec.Body); dec.More(); {
+			var ln struct {
+				StreamOffset int64  `json:"streamOffset"`
+				Stream       string `json:"stream"`
+				Line         string `json:"line"`
+			}
+			if err := dec.Decode(&ln); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			since[ln.Stream] = ln.StreamOffset + 1
+			got = append(got, ln.Line)
+		}
+	}
+	if want := "cloning,started,init,result"; strings.Join(got, ",") != want {
+		t.Fatalf("lines = %v, want %s", got, want)
+	}
+}
+
 func TestGetArtifact_StreamsFromArtifactStore(t *testing.T) {
 	fa := &fakeArtifactsClient{
 		objects: map[string]struct {
