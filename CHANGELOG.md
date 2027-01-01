@@ -4,6 +4,14 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A job whose work was lost says so.** A VM with a nearly full disk deletes an ended job at once. Grove
+  then reported the job as a success that left nothing. The job now has `artifactsError` with the reason,
+  grove logs it, and a copy that failed because the connection dropped is tried again.
+
+- **A log read in pieces is complete.** Resuming a job's log by `offset` could repeat stderr lines and skip
+  stdout lines, such as an agent's final answer. Each line now has `streamOffset`, and `sinceStdout` and
+  `sinceStderr` resume each stream on its own.
+
 - **`grove dispatch --image` runs a Linux build in the image you name.** Only the API could ask for one.
   The pool must allow the image, and a tag is pinned to its digest, as before.
 

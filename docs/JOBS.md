@@ -596,7 +596,9 @@ Artifacts are kept briefly, so the artifact store never grows without bound: `gr
 job's `<artifact_prefix>/` **15 minutes** after the job succeeded and **1 hour** after any other end
 (failed, canceled, lost), counting from the later of the job's finish and its last upload. Files
 under `jobs/` that belong to no job grove knows about expire 1 hour after their last write. Once
-deleted, the job's `artifacts` list is empty and `artifactsExpiredAt` says when. Both durations
+deleted, the job's `artifacts` list is empty and `artifactsExpiredAt` says when. An ended job whose
+`./artifacts` could not be copied back has `artifactsError` saying why (its VM deleted them first, or
+could not be reached in three tries); with neither field, an empty list means the job left nothing. Both durations
 are set in `config.yaml`:
 
 ```yaml
