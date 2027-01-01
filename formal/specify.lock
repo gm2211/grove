@@ -1106,12 +1106,14 @@
       ]
     },
     "dispatch/S11 A job's image is allow-listed and pinned": {
-      "intent": "430707cf17dd2766",
+      "intent": "15c3fbf51364ce97",
       "tests": [
+        "TestAllowedImagesFollowsTheFleetFile",
         "TestDispatchAsksForAJobImage",
         "TestFallback_EnvironmentNeverFallsBack",
         "TestSubmit_CallerMetaImageIsNeverForwarded",
         "TestSubmit_PinsAnEnvironmentTagToItsDigest",
+        "TestSubmit_ReadsTheImageAllowListAtEachSubmit",
         "TestSubmit_RejectsATagItCannotResolve",
         "TestSubmit_RejectsEnvironmentThePoolCannotHonour",
         "TestValidateEnvironmentImage",
@@ -1119,10 +1121,14 @@
       ],
       "bindings": [
         "Implementation internal/cli/dispatch.go",
+        "Implementation internal/cli/serve.go",
         "Implementation internal/dispatch/environment.go",
         "Implementation internal/dispatch/fallback.go",
+        "Implementation internal/dispatch/placement.go",
+        "Implementation internal/dispatch/service.go",
         "Implementation internal/registryauth/resolve.go",
         "Test-source internal/cli/dispatch_test.go",
+        "Test-source internal/cli/serve_images_test.go",
         "Test-source internal/dispatch/environment_tag_test.go",
         "Test-source internal/dispatch/environment_test.go"
       ],

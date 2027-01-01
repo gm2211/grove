@@ -40,7 +40,7 @@ func (s *service) placePool(ctx context.Context, req JobRequest) (string, error)
 	})
 	var refused []string
 	for _, name := range names {
-		pc := s.pools[name]
+		pc := s.imagePool(name)
 		if pc.Isolated || pc.GPU != "" || pc.Untrusted {
 			// A cloud node pool runs a job only when the job names it.
 			continue
@@ -103,7 +103,8 @@ func (pc PoolConfig) refuses(req JobRequest) string {
 func (s *service) placeGPU(ctx context.Context, req JobRequest) (string, error) {
 	eligible := map[string]bool{}
 	var names []string
-	for name, pc := range s.pools {
+	for name := range s.pools {
+		pc := s.imagePool(name)
 		if pc.Isolated || pc.GPU == "" || !req.GPU.WantsBackend(pc.GPU) || pc.refuses(req) != "" {
 			continue
 		}

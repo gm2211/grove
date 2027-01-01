@@ -173,7 +173,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	// in it, and POST /private/take hands them to the job's runner once.
 	privateKeys := privatejob.NewKeys()
 	ds, err := dispatch.New(nc, dispatch.Options{PrivateKeys: privateKeys, CredentialEntries: credentials, PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
-		ImageResolver: &registryauth.Resolver{Store: registryStore}})
+		ImageResolver: &registryauth.Resolver{Store: registryStore}, AllowedImages: allowedImages(cfg.Fleet)})
 	if err != nil {
 		return fmt.Errorf("dispatch service: %w", err)
 	}
@@ -929,6 +929,27 @@ func planSummary(plan fleet.Plan) string {
 		parts = append(parts, "-delete "+d.Name+" ("+d.Reason+")")
 	}
 	return strings.Join(parts, " / ")
+}
+
+// allowedImages answers each pool's `environments.allow` from fleet.yaml as it is now
+// (dispatch.Options.AllowedImages), so allowing an image needs no restart of `grove serve`. While
+// the file can't be read or doesn't validate it keeps the last list that did.
+func allowedImages(fleetPath string) func(pool string) ([]string, bool) {
+	var mu sync.Mutex
+	var last map[string][]string
+	return func(pool string) ([]string, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if spec, err := fleet.Load(fleetPath); err == nil {
+			last = make(map[string][]string, len(spec.Pools))
+			for _, p := range spec.Pools {
+				if p.Environments != nil {
+					last[p.Name] = p.Environments.Allow
+				}
+			}
+		}
+		return last[pool], last != nil
+	}
 }
 
 // poolConfigs reads cfg.Fleet (fleet.yaml) and returns the configured pools' EnsureJobs config, so
