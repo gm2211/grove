@@ -6,7 +6,10 @@ When a shared-pool build or agent job ends and grove cannot copy its `./artifact
 why in `artifactsError`, and SHALL NOT read like a job that left nothing. A copy that failed for any
 other reason than deleted files SHALL be tried three times.
 
-- Formal: none (one listing of the job's own directory tells the two cases apart; the test drives the service through each Nomad answer)
+- Formal: quint spec/quint/lostwork.qnt honest main=lostworkFixed
+- Formal: quint spec/quint/lostwork.qnt lostIsSaid main=lostworkBefore expect=fails
+- Formal: quint spec/quint/lostwork.qnt lostIsSaid main=lostworkOnlyDir expect=fails
+- Formal: quint spec/quint/lostwork.qnt lostIsSaid main=lostworkOnlyReports expect=fails
 - Verify: test TestSharedPoolJobWhoseFilesAreGoneSaysSo
 - Verify: test TestSharedPoolAgentJobArtifactsAreCollected
 - Implementation: internal/dispatch/shared_artifacts.go
@@ -22,7 +25,9 @@ other reason than deleted files SHALL be tried three times.
 Each line of a job's NDJSON log SHALL carry its offset in its own stream, and a reader that resumes each
 stream from that offset SHALL get every line once, in whatever order a request reads the two streams.
 
-- Formal: none (two counters over lines in the order each stream gives them)
+- Formal: quint spec/quint/logresume.qnt complete main=logresumeFixed
+- Formal: quint spec/quint/logresume.qnt neverTwice main=logresumeBefore expect=fails
+- Formal: quint spec/quint/logresume.qnt nothingMissed main=logresumeBefore expect=fails
 - Verify: test TestJobLogs_NDJSON_EachStreamResumesOnItsOwn
 - Implementation: internal/server/handlers_jobs.go
 - Test-source: internal/server/handlers_jobs_test.go

@@ -56,10 +56,47 @@
       "waived": "one free-space comparison before and during a copy; the tests drive Put with a faked volume"
     },
     "artifacts/A2 A job whose artifacts are lost says so": {
-      "waived": "one listing of the job's own directory tells the two cases apart; the test drives the service through each Nomad answer"
+      "links": [
+        {
+          "link": "quint spec/quint/lostwork.qnt honest invariant tlc main=lostworkFixed",
+          "expect": "holds",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkBefore",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkOnlyDir",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkOnlyReports",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        }
+      ]
     },
     "artifacts/A3 A log read in pieces is complete": {
-      "waived": "two counters over lines in the order each stream gives them"
+      "links": [
+        {
+          "link": "quint spec/quint/logresume.qnt complete invariant tlc main=logresumeFixed",
+          "expect": "holds",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt neverTwice invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt nothingMissed invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        }
+      ]
     },
     "artifacts/S9 An artifact path stays inside": {
       "links": [
@@ -925,7 +962,9 @@
         "Test-source internal/dispatch/shared_artifacts_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [
+        "spec/quint/lostwork.qnt dac8ab6e142b53f4a6023f0be4c037946457b561ce4ac223c0944aceac7a5fd8"
+      ]
     },
     "artifacts/A3 A log read in pieces is complete": {
       "intent": "d5bf0aafc8fdd3cf",
@@ -938,7 +977,9 @@
         "Test-source internal/server/handlers_jobs_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [
+        "spec/quint/logresume.qnt e55cac742b8838f75bf7f1e522cb789da5f67b767ab30524a5ff342b982f6e86"
+      ]
     },
     "artifacts/S9 An artifact path stays inside": {
       "intent": "8c62a69582137305",
