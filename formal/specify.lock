@@ -52,9 +52,6 @@
         }
       ]
     },
-    "artifacts/A1 The artifact store keeps free space": {
-      "waived": "one free-space comparison before and during a copy; the tests drive Put with a faked volume"
-    },
     "artifacts/A2 A job whose artifacts are lost says so": {
       "links": [
         {
@@ -117,12 +114,6 @@
         }
       ]
     },
-    "broker/B1 The sites jobs reach are recorded for operators only": {
-      "waived": "a bounded set of names and one scope check, with no state worth a model; pinned by the broker's and the server's tests"
-    },
-    "broker/B2 A job's new placeholder is not refused for want of a sync": {
-      "waived": "one pending fetch behind a lock and a minimum gap; the tests drive it with a fake clock"
-    },
     "broker/B2 An update of the control plane loses no job's token": {
       "links": [
         {
@@ -155,9 +146,6 @@
           "definition": "0d9251aab591c8e0"
         }
       ]
-    },
-    "dispatch/H1 The job history is bounded": {
-      "waived": "an age and count filter over terminal records, taken under each job's lock; S24's model covers the records that stay"
     },
     "dispatch/L11 Shared-pool jobs terminate": {
       "links": [
@@ -279,9 +267,6 @@
         }
       ]
     },
-    "dispatch/S11 A job's image is allow-listed and pinned": {
-      "waived": "input validation and template rendering, covered by Go tests"
-    },
     "dispatch/S2 Attempt accounting is fair": {
       "links": [
         {
@@ -300,9 +285,6 @@
           "definition": "file:1518a5f523d5eefd"
         }
       ]
-    },
-    "dispatch/S22 Only _grovetool writes the toolchain cache": {
-      "waived": "host permissions and input validation, covered by Go tests"
     },
     "dispatch/S23 A lost shared-pool job runs within its budget": {
       "links": [
@@ -442,27 +424,6 @@
         }
       ]
     },
-    "dispatch/S25 A worker's test job is the control plane's own": {
-      "waived": "request handling and rate limits, covered by Go tests"
-    },
-    "fleet/F1 Each worker is proven to run jobs": {
-      "waived": "a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests"
-    },
-    "fleet/F2 Updates go one worker at a time": {
-      "waived": "an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests"
-    },
-    "fleet/F2b The rollout says where a release is": {
-      "waived": "a read-only view of the rollout's last tick, with no model yet; pinned by its tests"
-    },
-    "fleet/F3 A worker goes back to what worked": {
-      "waived": "one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests"
-    },
-    "fleet/F4 Going back stops at the oldest safe version": {
-      "waived": "one comparison against a constant compiled into the release; pinned by the go-back tests"
-    },
-    "fleet/F5 The owner signs an unusual rollback": {
-      "waived": "a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests"
-    },
     "fleet/F6 A changed spec waits for the job": {
       "links": [
         {
@@ -531,12 +492,6 @@
         }
       ]
     },
-    "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
-      "waived": "one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests"
-    },
-    "fleet/F9 grove holds back from an overloaded Mac": {
-      "waived": "a debounce over reported numbers, feeding the wait that F6 pins; no model yet; pinned by the host load tests"
-    },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
@@ -550,9 +505,6 @@
           "definition": "file:f120fc21bb89e1f4"
         }
       ]
-    },
-    "fleet/L6 Reconcile converges": {
-      "waived": "property test over 500 random fleets against the real reconciler"
     },
     "fleet/L7 A VM is drained before it is recycled": {
       "links": [
@@ -608,9 +560,6 @@
         }
       ]
     },
-    "install/I1 Downloads are pinned and verified": {
-      "waived": "a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner"
-    },
     "install/I10 A shared VM keeps ended jobs' logs": {
       "links": [
         {
@@ -639,27 +588,6 @@
           "definition": "file:f3666bba62db3ee1"
         }
       ]
-    },
-    "install/I2 A worker's login keychain is reported and unlocked, never stored": {
-      "waived": "a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end"
-    },
-    "install/I3 grove's own files never fill a host's disk": {
-      "waived": "periodic housekeeping over files with no shared state to model; the tests drive each rule on real files and the fake runner"
-    },
-    "install/I4 A worker's Tart is never older than grove's pinned Tart": {
-      "waived": "a version compare over installed bundles, with no state to model; the tests drive the step and the doctor through the fake runner"
-    },
-    "install/I5 A worker asks again for its image login": {
-      "waived": "a branch in a shell script; the test runs it with a fake tart and a fake grove"
-    },
-    "install/I6 An update restarts the Orchard worker only for a change it needs": {
-      "waived": "file and argument comparisons in one install run, with no state to model; the tests drive the steps through the fake runner"
-    },
-    "install/I7 What a worker does on its own waits for the jobs on its Mac": {
-      "waived": "a comparison of one report against a clock; the tests drive the gate with a fake clock and the handler with a fake queue"
-    },
-    "install/I8 An operator unlocks a worker's keychain from the command line": {
-      "waived": "one request and a bounded poll of a status word; the tests drive the reader, the wait and the report"
     },
     "install/I9 A finished sealed or private job's log can still be read": {
       "links": [
@@ -771,12 +699,6 @@
         }
       ]
     },
-    "orchard/O1 An exec without an exit status is not a success": {
-      "waived": "one decision over the frames of a closed stream; the test serves both cases from a fake Orchard"
-    },
-    "orchard/O2 A worker's Orchard account is bound to it and minimal": {
-      "waived": "a constructor with no state; the test checks its output for several names"
-    },
     "pause-state/L1 A resumed Mac works again": {
       "links": [
         {
@@ -839,15 +761,6 @@
         }
       ]
     },
-    "private-jobs/F6 An offline pool reaches no address": {
-      "waived": "a fixed block list and pf rule, checked by the fleet tests; that Softnet enforces them is assumption P3 in docs/PRIVATE-JOBS.md"
-    },
-    "private-jobs/F7 A private pool shares only its models, read-only": {
-      "waived": "a fixed host path and validation, checked by the fleet and serve tests"
-    },
-    "private-jobs/F8 A private VM goes only to a Mac that has the models": {
-      "waived": "a label comparison and a shell test of one folder; the tests drive the plan and the wrapper's own lines"
-    },
     "private-jobs/S26 A private job leaves no trace and sends nothing out": {
       "links": [
         {
@@ -865,27 +778,6 @@
           "definition": "44972fe14e171bde"
         }
       ]
-    },
-    "release/R1 The Homebrew formula installs only this repository's releases": {
-      "waived": "the formula is generated text with no state to model; the test reads the committed file"
-    },
-    "release/R2 A release from one Mac pushes only a tag": {
-      "waived": "a shell script over git and two other scripts, with no state to model; the tests run it against a throwaway origin"
-    },
-    "release/R3 The previous release reads what this one saves": {
-      "waived": "a round trip of each file between two source trees; the TestStateCompat tests run it and the script runs them across releases"
-    },
-    "release/R4 The images' formal tools are pinned, proven and replaced whole": {
-      "waived": "a shell installer over downloads, with no state to model; the tests run it against a fake download"
-    },
-    "release/R5 New formal tools reach the fleet only through a commit": {
-      "waived": "scripts that rewrite a pin, and a rendered startup script; the tests run them"
-    },
-    "release/R6 A macOS image is built with its pinned Go and scanned whole": {
-      "waived": "host scripts around go and hdiutil; the tests run the first and read the mount options of the others"
-    },
-    "secrets/S10 Secrets reach one place": {
-      "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
     }
   },
   "review": {
@@ -901,7 +793,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "api-scopes/S5b A cutoff credential is narrow": {
       "intent": "4a73ace1bb9a10bf",
@@ -915,7 +808,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "api-scopes/S6 A snooze scope is narrow": {
       "intent": "fe5db78bb5d24bec",
@@ -929,7 +823,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "api-scopes/S7 Scope boundaries hold": {
       "intent": "bde7acbc0eba1e6c",
@@ -944,7 +839,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "artifacts/A1 The artifact store keeps free space": {
       "intent": "b1ac16d033e56117",
@@ -1003,7 +899,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "broker/B1 The sites jobs reach are recorded for operators only": {
       "intent": "9427f90dd28b2366",
@@ -1085,6 +982,21 @@
         "Implementation internal/broker/sync.go",
         "Test-source internal/broker/proxy_test.go",
         "Test-source internal/broker/sync_test.go"
+      ],
+      "bounds": [],
+      "models": [],
+      "invariant": true
+    },
+    "cli/C1 A failed command exits non-zero and says why once": {
+      "intent": "420d0e15e15e3c46",
+      "tests": [
+        "TestMain_ExitErrorExitsWithItsCodeAndNoGroveLine",
+        "TestMain_FailedCommandPrintsOneGroveLineAndExitsOne",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation cmd/grove/main.go",
+        "Test-source cmd/grove/main_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1170,7 +1082,8 @@
       "bounds": [],
       "models": [
         "spec/quint/dispatch.qnt 05a865f84c7cfe35b9306a16f2fcc1c49c0dcff8d2f51e972fbce46b8495a377"
-      ]
+      ],
+      "invariant": true
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
       "intent": "0551da7adc859598",
@@ -1231,7 +1144,8 @@
       "bounds": [],
       "models": [
         "spec/quint/attempts.qnt 1518a5f523d5eefdd14af9f5ccfa0b6b20a34506fa1fc6189b1b0807c08c5b36"
-      ]
+      ],
+      "invariant": true
     },
     "dispatch/S22 Only _grovetool writes the toolchain cache": {
       "intent": "97b78c5f60153ab4",
@@ -1270,7 +1184,8 @@
       "bounds": [],
       "models": [
         "spec/quint/reschedule.qnt 99f75e1275e8a147311ebb1664ae87d597b2db0c0453a3ba6e2a918ea151fb63"
-      ]
+      ],
+      "invariant": true
     },
     "dispatch/S24 One job has one watched copy": {
       "intent": "020b34cd0837351c",
@@ -1292,7 +1207,8 @@
       "bounds": [],
       "models": [
         "spec/quint/lifecycle.qnt 02c6fa8ad48cd7a0df57d04414ac85c688a350b4101536c0d60b2c7ff1716b21"
-      ]
+      ],
+      "invariant": true
     },
     "dispatch/S25 A worker's test job is the control plane's own": {
       "intent": "5d8ef2797627555f",
@@ -1690,6 +1606,20 @@
         "spec/quint/vmlogs.qnt f3666bba62db3ee11966ca6505920a82079fb7700a0cbbdd8ae109d17e59a365"
       ]
     },
+    "install/I11 The Windows GPU-node installer never stores a login password": {
+      "intent": "2edf62edee08dfd3",
+      "tests": [
+        "TestInstallWindowsEmbedded",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation scripts/embed.go",
+        "Implementation scripts/install-windows.ps1",
+        "Test-source scripts/embed_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "intent": "90a8eb043f7733c8",
       "tests": [
@@ -1860,7 +1790,8 @@
       "bounds": [],
       "models": [
         "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
-      ]
+      ],
+      "invariant": true
     },
     "node-identity/L9 New VMs join": {
       "intent": "fce1f4e56e0583f6",
@@ -1893,7 +1824,8 @@
       "bounds": [],
       "models": [
         "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
-      ]
+      ],
+      "invariant": true
     },
     "node-identity/S4 The roll call leaves only real VMs": {
       "intent": "83929b1ad6c27ab1",
@@ -1909,7 +1841,8 @@
       "bounds": [],
       "models": [
         "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
-      ]
+      ],
+      "invariant": true
     },
     "orchard/O1 An exec without an exit status is not a success": {
       "intent": "4b4f922cac706ad5",
@@ -1988,7 +1921,8 @@
       "bounds": [],
       "models": [
         "spec/quint/snooze.qnt 9852129e4d854aeb69018e97ca8c1bfef331718d36fc3a19f071c24b1f9377f6"
-      ]
+      ],
+      "invariant": true
     },
     "private-jobs/F6 An offline pool reaches no address": {
       "intent": "cd56859076245700",
@@ -2102,7 +2036,8 @@
         "Test-source internal/server/handlers_private_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "private-jobs/S27 Only sealed frames leave a private job's VM": {
       "intent": "73b59dccb5bf4b30",
@@ -2123,7 +2058,8 @@
         "Test-source internal/privatejob/privatejob_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "release/R1 The Homebrew formula installs only this repository's releases": {
       "intent": "7356ebe6f7a793e7",
@@ -2134,6 +2070,19 @@
       "bindings": [
         "Implementation Formula/grove.rb",
         "Test-source internal/conformance/formula_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R10 A macOS image is accepted only after its Nomad ran a job": {
+      "intent": "f4f168d1a7dc8b23",
+      "tests": [
+        "TestVerifyNomad_AcceptsOnlyAJobThatRanAndPrintedTheMarker",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/macos-worker/scripts/verify-nomad.sh",
+        "Test-source scripts/worker_image_scripts_test.go"
       ],
       "bounds": [],
       "models": []
@@ -2237,6 +2186,52 @@
       "bounds": [],
       "models": []
     },
+    "release/R7 Autorelease cuts a release only for shipped changes at main's tip": {
+      "intent": "6617477c758ad679",
+      "tests": [
+        "TestAutorelease_CommitBehindMainsTipCutsNoRelease",
+        "TestAutorelease_DocsOnlyChangeCutsNoRelease",
+        "TestAutorelease_ShippedChangeAtMainsTipRaisesThePatch",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation .github/scripts/next-release-tag.sh",
+        "Test-source scripts/autorelease_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R8 The docs show only images that exist and screenshots of the mock UI": {
+      "intent": "38b6d30d33b603c8",
+      "tests": [
+        "TestDocs_EveryDiagramHasItsSceneAndRenders",
+        "TestDocs_EveryLinkedImageExists",
+        "TestDocs_ScreenshotsAreOnlyWhatTheCaptureScriptWrites",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation docs/diagrams/architecture.excalidraw",
+        "Implementation docs/diagrams/credential-broker.excalidraw",
+        "Implementation docs/screenshots/walkthrough.gif",
+        "Implementation ui/scripts/screenshots.mjs",
+        "Test-source internal/conformance/docs_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R9 A Linux worker runs x86_64 binaries through Rosetta when the VM has it": {
+      "intent": "0fc5b41384444836",
+      "tests": [
+        "TestRosettaBinfmt_RegistersTheDocumentedMagicOnlyWithTheShare",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/linux-worker/files/rosetta-binfmt.sh",
+        "Test-source scripts/worker_image_scripts_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "secrets/S10 Secrets reach one place": {
       "intent": "364a51f5c23ad04b",
       "tests": [
@@ -2251,6 +2246,103 @@
         "Implementation internal/gitauth/gitauth.go",
         "Implementation internal/secrets/secrets.go",
         "Test-source internal/dispatch/secrets_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U1 The operator token travels only in the Authorization header": {
+      "intent": "e059d3a98713e41f",
+      "tests": [
+        "TestAuth_TokenInTheURLIsNeverAccepted",
+        "U1 the UI lint rules reject a second request or token reader and allow client.ts",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/auth.go",
+        "Implementation ui/eslint.config.js",
+        "Implementation ui/scripts/lint-rules.mjs",
+        "Implementation ui/src/api/client.ts",
+        "Implementation ui/src/pages/Settings.tsx",
+        "Test-source internal/server/auth_header_only_test.go",
+        "Test-source ui/src/lib/lintrules.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U2 One status has one tone everywhere": {
+      "intent": "9c522d4106004749",
+      "tests": [
+        "U2 an unknown or missing status is grey",
+        "U2 every job, worker and VM status maps to its documented tone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/StatusPill.tsx",
+        "Implementation ui/src/lib/tone.ts",
+        "Implementation ui/src/pages/JobDetail.tsx",
+        "Implementation ui/src/pages/Jobs.tsx",
+        "Test-source ui/src/lib/tone.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U3 The map says when grove or Tailscale trails the latest": {
+      "intent": "4476ecf3bbf5c7f7",
+      "tests": [
+        "U3 groveFact says a worker is behind the control plane",
+        "U3 olderVersion compares release versions numerically",
+        "U3 tailscaleFact names an available update and a failed one",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/MapDetail.tsx",
+        "Implementation ui/src/lib/facts.ts",
+        "Test-source ui/src/lib/facts.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U4 A job's log shows only that job's lines": {
+      "intent": "d3078bc538e903eb",
+      "tests": [
+        "U4 a disabled log opens no stream",
+        "U4 switching jobs clears the log and ignores lines from the previous stream",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/LogViewer.tsx",
+        "Implementation ui/src/lib/useJobLog.ts",
+        "Test-source ui/src/lib/useJobLog.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U5 Times on screen are measured to when their data was fetched": {
+      "intent": "0c3dadfff3d313c6",
+      "tests": [
+        "U5 elapsed, waiting and expiry times are measured to the fetch time",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/PendingJoins.tsx",
+        "Implementation ui/src/lib/format.ts",
+        "Implementation ui/src/pages/Map.tsx",
+        "Test-source ui/src/lib/format.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U6 grove serves its own UI build with only its own scripts allowed": {
+      "intent": "f43b817ca8114c45",
+      "tests": [
+        "TestUIHandler_SetsSecurityHeaders",
+        "TestUINotBuiltPage_HasNoInlineStyleOrScript",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/ui.go",
+        "Implementation ui/vite.config.ts",
+        "Test-source internal/server/ui_test.go"
       ],
       "bounds": [],
       "models": []

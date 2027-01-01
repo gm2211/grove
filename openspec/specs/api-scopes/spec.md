@@ -11,6 +11,7 @@ is compared with the Go one on 28,940 method and path pairs.
 
 A broker credential SHALL reach only GET /broker/entries.
 
+- Invariant: yes
 - Formal: lean spec/lean/Grove/Auth.lean Grove.Auth.S5_broker_only_entries
 - Verify: test TestSpec_RequiredScopeMatchesLean
 - Implementation: internal/server/auth.go
@@ -26,6 +27,7 @@ A broker credential SHALL reach only GET /broker/entries.
 
 An emergency:cutoff credential SHALL reach only /emergency/cutoff.
 
+- Invariant: yes
 - Formal: lean spec/lean/Grove/Auth.lean Grove.Auth.S5b_cutoff_only_cutoff
 - Verify: test TestSpec_RequiredScopeMatchesLean
 - Implementation: internal/server/auth.go
@@ -41,6 +43,7 @@ An emergency:cutoff credential SHALL reach only /emergency/cutoff.
 
 A worker:snooze:<w> credential SHALL reach only /workers/<w>/snooze and /workers/<w>/wake.
 
+- Invariant: yes
 - Formal: lean spec/lean/Grove/Auth.lean Grove.Auth.S6_snooze_scope_only_its_worker
 - Verify: test TestSpec_RequiredScopeMatchesLean
 - Implementation: internal/server/auth.go
@@ -59,6 +62,7 @@ run a shell job, and access, secrets, GitHub, registry pull credentials, VMs, wo
 approval SHALL be operator-only, and so SHALL /private/, which hands a private job's key to its
 runner.
 
+- Invariant: yes
 - Formal: lean spec/lean/Grove/Auth.lean Grove.Auth.S7_operator_routes_need_operator
 - Formal: lean spec/lean/Grove/Auth.lean Grove.Auth.route_private
 - Formal: lean spec/lean/Grove/Auth.lean Grove.Auth.S7_read_cannot_dispatch

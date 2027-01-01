@@ -33,6 +33,6 @@ fi
 
 # Well-known Rosetta binfmt_misc registration (x86_64 ELF magic/mask), as documented by Apple for
 # Virtualization.framework Linux guests and used by Lima/colima's rosetta.sh.
-echo ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:'"$MOUNT_POINT"'/rosetta:OCF' > /proc/sys/fs/binfmt_misc/register
+printf '%s\n' ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:'"$MOUNT_POINT"'/rosetta:OCF' > /proc/sys/fs/binfmt_misc/register
 
 echo "rosetta-binfmt: registered $MOUNT_POINT/rosetta for x86_64 binaries"

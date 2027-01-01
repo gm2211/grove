@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getServerUrl, getToken, setServerUrl, setToken } from "../lib/settings";
+import { getServerUrl, hasToken, setServerUrl, setToken } from "../lib/settings";
 import { api } from "../api/client";
 import { Button } from "../components/Button";
 import { View, ViewHead } from "../components/Layout";
@@ -10,7 +10,9 @@ import { EmergencyCutoff } from "../components/EmergencyCutoff";
 export function SettingsPage() {
 	const localBridge = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
   const [url, setUrl] = useState(getServerUrl());
-  const [token, setTokenInput] = useState(getToken());
+  // ui/U1: this page never reads the stored token back; it only writes a new one or forgets it.
+  const [token, setTokenInput] = useState("");
+  const [stored, setStored] = useState(hasToken());
   const [saved, setSaved] = useState(false);
 
   const test = useMutation({
@@ -24,11 +26,22 @@ export function SettingsPage() {
 
   function save() {
     setServerUrl(url);
-    setToken(token);
+    if (token) {
+      setToken(token);
+      setTokenInput("");
+      setStored(true);
+    }
     // Everything on screen was fetched as the old identity (or refused as it).
     void queryClient.invalidateQueries();
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
+  }
+
+  function forgetToken() {
+    setToken("");
+    setTokenInput("");
+    setStored(false);
+    void queryClient.invalidateQueries();
   }
 
   return (
@@ -59,7 +72,7 @@ export function SettingsPage() {
                 className="input"
                 value={token}
                 onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="paste the bearer token from `grove config`"
+                placeholder={stored ? "a token is stored; paste a new one to replace it" : "paste the bearer token from `grove config`"}
               />
               <span className="hint">
                 Stored in this browser's localStorage only. Every request sends it as{" "}
@@ -81,6 +94,7 @@ export function SettingsPage() {
             <Button onClick={() => test.mutate()} disabled={test.isPending}>
               {test.isPending ? "Testing…" : "Test connection"}
             </Button>
+            {!localBridge && stored && <Button onClick={forgetToken}>Forget token</Button>}
             {saved && <span className="mono text-[11px] text-[#7ee7c7]">saved</span>}
           </div>
           {test.isSuccess && (

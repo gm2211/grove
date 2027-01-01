@@ -29,6 +29,7 @@ Every job SHALL reach a terminal state.
 A job queued only because its pool's workers are snoozed SHALL NOT be failed for it, and SHALL run
 once the snooze ends. A job whose only workers an operator paused SHALL fail fast.
 
+- Invariant: yes
 - Formal: quint spec/quint/dispatch.qnt neverFailedForSnooze main=dispatchFixed
 - Formal: quint spec/quint/dispatch.qnt neverFailedForSnooze main=dispatchBuggy expect=fails
 - Formal: quint spec/quint/dispatch.qnt neverLost main=dispatchFixed
@@ -72,6 +73,7 @@ often.
 Evictions SHALL NOT count against a job, quarantine SHALL need losses on two machines, and a job
 SHALL get at most three counted attempts.
 
+- Invariant: yes
 - Formal: quint spec/quint/attempts.qnt accounting main=attemptsRetry
 - Formal: quint spec/quint/attempts.qnt accounting main=attemptsNoRetry
 - Formal: quint spec/quint/attempts.qnt accounting main=attemptsNoBudget expect=fails
@@ -100,6 +102,7 @@ rerun. Quarantine SHALL need losses after its script started on two machines, or
 job like one already quarantined. Once grove ends the job, Nomad SHALL hold no copy of it that could
 still run.
 
+- Invariant: yes
 - Formal: quint spec/quint/reschedule.qnt accounting main=rescheduleRetry
 - Formal: quint spec/quint/reschedule.qnt accounting main=rescheduleNoRetry
 - Formal: quint spec/quint/reschedule.qnt accounting main=reschedulePoisoned
@@ -155,6 +158,7 @@ Nomad SHALL never hold two copies of a job that could run. Every copy that could
 one grove's record follows, on a record still open or a refused submit's record while grove hunts
 the copy down. A job that ended SHALL stay ended, and Nomad SHALL start a job at most three times.
 
+- Invariant: yes
 - Formal: quint spec/quint/lifecycle.qnt safe main=lifecycleFixed
 - Formal: quint spec/quint/lifecycle.qnt safe main=lifecycleFixedNoRetry
 - Formal: quint spec/quint/lifecycle.qnt safe main=lifecycleBefore expect=fails
@@ -215,7 +219,6 @@ chosen by the control plane, which pins a tag to its digest at submit or refuses
 SHALL NOT leave its pool for one of another OS, and the clone token SHALL run only in the runner
 image or the root source task.
 
-- Formal: none (input validation and template rendering, covered by Go tests)
 - Verify: test TestSubmit_CallerMetaImageIsNeverForwarded
 - Verify: test TestSubmit_RejectsEnvironmentThePoolCannotHonour
 - Verify: test TestSubmit_PinsAnEnvironmentTagToItsDigest
@@ -246,7 +249,6 @@ image or the root source task.
 A toolchain cache entry SHALL be written only by _grovetool, from versions the control plane
 validated, and the job user SHALL NOT be able to write it.
 
-- Formal: none (host permissions and input validation, covered by Go tests)
 - Verify: test TestValidateToolchain
 - Verify: test TestSubmit_ToolchainSetsMetaFromCanonicalForm
 - Verify: test TestRedispatch_ToolchainCarriedAndFailsClosed
@@ -267,7 +269,6 @@ chose from Orchard's VMs on the requesting worker, with no payload, meta, env, i
 from the request. It SHALL never be a dispatched job, SHALL always be purged, and a worker SHALL get
 at most one run at a time and one per 10 minutes.
 
-- Formal: none (request handling and rate limits, covered by Go tests)
 - Verify: test TestProbeJobIsOneFixedCommandOnOneNode
 - Verify: test TestRun_OneVMPassesAndTheJobIsPurged
 - Verify: test TestRun_NeverTouchesAnotherWorkersVMsOrSealedGPUOrStoppedOnes
@@ -303,7 +304,6 @@ within PoisonMemory, or a refused submit's record while its sweep window is open
 history that fails part way SHALL NOT leave its partial copy on disk. Why and since when a queued job waits SHALL
 NOT get the history rewritten more than every 30 seconds; every other change SHALL be written at once.
 
-- Formal: none (an age and count filter over terminal records, taken under each job's lock; S24's model covers the records that stay)
 - Verify: test TestExpireHistoryBoundsTheJobHistory
 - Verify: test TestStorePersistRemovesItsPartialCopyOnFailure
 - Verify: test TestStorePut_AWaitingJobDoesNotRewriteTheHistoryEachTime

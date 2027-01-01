@@ -13,7 +13,6 @@ From any fleet, one Plan and Apply SHALL converge: the next Plan is empty and st
 VM left runs on an online, unpaused worker its pool's selector matches and that can get the pool's
 image.
 
-- Formal: none (property test over 500 random fleets against the real reconciler)
 - Verify: test TestL6_ReconcilerConvergesWithoutFlapping
 - Implementation: internal/fleet/reconcile.go
 - Test-source: internal/fleet/convergence_test.go
@@ -83,7 +82,6 @@ for a macOS pool by default, off for Linux unless set) SHALL be rebuilt by Plan,
 never while the tick can't tell; a VM SHALL never be rebuilt for its size alone; the report SHALL
 carry VM names and whole GB only, read strictly.
 
-- Formal: none (one threshold per VM per tick over what the worker reported, with the same idle rule as L10; pinned by the tests)
 - Verify: test TestPlan_RebuildsAnIdleVMThatOutgrewItsDisk
 - Verify: test TestRecycleDiskGiB_DefaultsToMacOSOnly
 - Verify: test TestTartSourcesDiskGB
@@ -241,7 +239,6 @@ worker reports a new grove version and every six hours, and SHALL list a worker 
 for 30 minutes as a problem until it does. Only the worker's own failures SHALL count, and offline,
 paused and snoozed workers SHALL be left alone.
 
-- Formal: none (a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests)
 - Verify: test TestWatch_ChecksAfterAnUpdateAndOnSchedule
 - Verify: test TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns
 - Verify: test TestWatch_OnlyTheWorkersOwnFailuresCount
@@ -262,7 +259,6 @@ nodes and the control plane, each step waiting until the control plane's test jo
 worker before it. The order SHALL only hold an update back: a machine still installs only the latest
 verified release.
 
-- Formal: none (an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests)
 - Verify: test TestOneWorkerThenTheRestThenTheControlPlane
 - Verify: test TestAVersionThatBreaksTheFirstWorkerGoesNoFurther
 - Verify: test TestAWorkerBrokenBeforeProvesNothing
@@ -284,7 +280,6 @@ failing, unproven, went back, manual, unreported, away), what it waits for, the 
 that stopped it, and the control plane's own place last. It SHALL carry only versions, machine
 names, states and times, never a credential, and reading it SHALL change nothing.
 
-- Formal: none (a read-only view of the rollout's last tick, with no model yet; pinned by its tests)
 - Verify: test TestStatusFollowsTheOrder
 - Verify: test TestStatusNamesTheStop
 - Verify: test TestStatusNamesWorkersOutOfTheOrder
@@ -309,7 +304,6 @@ other machine by the rollout, and not again on this one. The control plane SHALL
 its test job runs there, never which version to run. A worker that could not reach the control plane
 in that window SHALL NOT go back, since its test job would fail on any version.
 
-- Formal: none (one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests)
 - Verify: test TestGoBack_OneStepToTheRecordedCopy
 - Verify: test TestAVersionAWorkerWentBackFromIsOver
 - Verify: test TestRollout_EachWorkerHearsItsOwnTurn
@@ -339,7 +333,6 @@ leaves, so going back never reopens a hole that a release closed and said so. Th
 compiled into the release; the control plane SHALL have no say in it. A machine held at the bound
 SHALL be reported as a problem.
 
-- Formal: none (one comparison against a constant compiled into the release; pinned by the go-back tests)
 - Verify: test TestGoingBack_StopsAtTheOldestSafeVersion
 - Implementation: internal/install/serverguard.go
 - Implementation: internal/install/serverguard.sh
@@ -366,7 +359,6 @@ within its life of at most 24 hours, and not followed there before. No control p
 to make or change one, and the release it names SHALL still carry grove's build provenance. The
 private key is never grove's to hold.
 
-- Formal: none (a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests)
 - Verify: test TestVerify_OnlyTheOwnersOwnWords
 - Verify: test TestVerifySignature_ReadsWhatSSHKeygenWrites
 - Verify: test TestLoadKeys
@@ -396,7 +388,6 @@ once it has been calm for ten minutes, or longer, up to a limit, when it keeps b
 pool's jobs SHALL run on its other workers or wait, naming the reason, and SHALL still end. A worker
 that reports nothing SHALL NOT be held back, nor SHALL one held back count as failing its test job.
 
-- Formal: none (a debounce over reported numbers, feeding the wait that F6 pins; no model yet; pinned by the host load tests)
 - Verify: test TestHostLoad_WhatCountsAsOverloaded
 - Verify: test TestHostLoads_BacksOffAndComesBackWithoutFlapping
 - Verify: test TestHostLoads_AWorkerThatSaysNothingIsNotHeldBack

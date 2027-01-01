@@ -80,7 +80,7 @@ for _ in {1..60}; do
   alloc=$(curl -fsS "$NOMAD_ADDR/v1/job/grove-image-acceptance/allocations" | jq -r '.[0].ID // empty')
   if [ -n "$alloc" ]; then
     if curl -fsS "$NOMAD_ADDR/v1/allocation/$alloc" | jq -e '.ClientStatus == "complete" and any(.TaskStates.check.Events[]; .Type == "Terminated" and .ExitCode == 0)' >/dev/null; then
-      nomad alloc logs "$alloc" check | grep -qx GROVE_IMAGE_NOMAD_OK
+      nomad alloc logs "$alloc" check | grep -x GROVE_IMAGE_NOMAD_OK >/dev/null
       passed=true
       break
     fi
