@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A finished job keeps its files when a client hangs up.** Grove copied them on the request that first
+  saw the job end, so a dropped connection lost them ("context canceled").
+
 - **A Mac can keep its VMs on another drive.** `grove worker storage /Volumes/Fast/grove-vms` waits for
   the Mac's running jobs, moves its VMs and images there and deletes the old cached images. The drive must
   be APFS. While it is disconnected the Mac takes no work, and it starts again once the drive is back.

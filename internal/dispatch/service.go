@@ -1131,6 +1131,9 @@ func (s *service) reconcileLocked(ctx context.Context, rec *record) (*Job, error
 	rec.Job = updated
 	if isTerminal(updated.Status) && s.artifacts != nil {
 		// Reached once per job: a terminal record returns at the top of reconcile.
+		// ctx is that of whoever first saw the job end, often a status request. A client that hangs
+		// up must not end the one copy of the job's files (job 0b9841b9d086fd09, 2027-01-01).
+		ctx = context.WithoutCancel(ctx)
 		updated.ArtifactsError = s.collectSharedArtifacts(ctx, rec, &updated)
 		rec.Job = updated
 	}

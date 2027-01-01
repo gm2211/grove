@@ -857,13 +857,15 @@
       "models": []
     },
     "artifacts/A2 A job whose artifacts are lost says so": {
-      "intent": "0d7a870faf039cc3",
+      "intent": "8daa780bde1a6376",
       "tests": [
         "TestSharedPoolAgentJobArtifactsAreCollected",
+        "TestSharedPoolArtifactsSurviveACallerThatHangsUp",
         "TestSharedPoolJobWhoseFilesAreGoneSaysSo",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/dispatch/service.go",
         "Implementation internal/dispatch/shared_artifacts.go",
         "Test-source internal/dispatch/shared_artifacts_test.go"
       ],
