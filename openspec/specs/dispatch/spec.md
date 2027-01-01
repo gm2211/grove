@@ -222,11 +222,14 @@ image or the root source task.
 - Verify: test TestSubmit_RejectsATagItCannotResolve
 - Verify: test TestFallback_EnvironmentNeverFallsBack
 - Verify: test TestValidateEnvironmentImage
+- Verify: test TestDispatchAsksForAJobImage
+- Implementation: internal/cli/dispatch.go
 - Implementation: internal/dispatch/environment.go
 - Implementation: internal/dispatch/fallback.go
 - Implementation: internal/registryauth/resolve.go
 - Test-source: internal/dispatch/environment_test.go
 - Test-source: internal/dispatch/environment_tag_test.go
+- Test-source: internal/cli/dispatch_test.go
 
 #### Scenario: A caller names its own image in meta
 
