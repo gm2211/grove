@@ -4,6 +4,9 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **`grove dispatch --image` runs a Linux build in the image you name.** Only the API could ask for one.
+  The pool must allow the image, and a tag is pinned to its digest, as before.
+
 - **A macOS job's checkout is always deleted when it ends.** A job starting in the same VM at that
   moment killed the deletion halfway and left hundreds of megabytes behind. The ended job now stays on
   the VM's list of running jobs until its files are gone.

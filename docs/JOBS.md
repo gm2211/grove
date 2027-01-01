@@ -683,6 +683,9 @@ instead of the pool's `grove-runner`:
  "environment": {"image": "ghcr.io/acme/builder@sha256:<64 hex>"}}
 ```
 
+From a shell: `grove dispatch --pool linux --kind build --repo ... --ref ... --image
+ghcr.io/acme/builder:v1 -- make test`.
+
 The caller only *requests* an image; the control plane decides. `Submit` returns 400 unless all of
 these hold:
 
