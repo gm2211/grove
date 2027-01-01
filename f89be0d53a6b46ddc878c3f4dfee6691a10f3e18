@@ -1,1 +1,3 @@
 {"time":"2027-01-01T06:27:00.650Z","id":"f4972065131dcdb3","commit":"f89be0d53a6b46ddc878c3f4dfee6691a10f3e18","branch":"argos/pr-fix-grove-359","host":"7cfea64e11dc","version":"0.16.0","policy":"strict","pass":false,"ms":752,"hook":"stop","partial":["changed","skip-verify"],"ci":false,"failures":[{"code":"architecture"}]}
+
+{"time":"2027-01-01T06:27:30.144Z","id":"8a865d02e7b8adea","commit":"f89be0d53a6b46ddc878c3f4dfee6691a10f3e18","branch":"argos/pr-fix-grove-359","host":"7cfea64e11dc","version":"0.16.0","policy":"strict","pass":true,"ms":2999,"hook":"stop","partial":["changed","skip-verify"],"ci":false}
