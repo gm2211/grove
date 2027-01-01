@@ -63,7 +63,9 @@ func (s *service) collectSharedArtifacts(ctx context.Context, rec *record, job *
 	if !ok {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, sharedArtifactTimeout)
+	// Collection runs once per ended job, so a caller that hangs up (an API read) must not cut it
+	// short and leave the job marked as uncopied: only the timeout bounds it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedArtifactTimeout)
 	defer cancel()
 	var c *sharedCollector
 	var err error

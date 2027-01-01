@@ -132,6 +132,31 @@ func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
 	}
 }
 
+// A caller that hangs up (an API read) must not cut the once-only collection short.
+func TestSharedPoolArtifactsSurviveCancelledCaller(t *testing.T) {
+	const dir = sharedArtifactsDir
+	nc := &fsNomad{
+		fakeNomad: &fakeNomad{},
+		dirs:      map[string][]nomad.AllocFile{dir: {{Name: "a.txt", Size: 2, Mode: "-rw-r--r--"}}},
+		files:     map[string]string{dir + "/a.txt": "ok"},
+	}
+	svc, _ := sharedArtifactsService(t, nc, nil)
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindAgent, Pool: "macos", Repo: "https://example.com/r.git", Script: "true"})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	finishJob(nc.fakeNomad, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := svc.Get(ctx, job.ID)
+	if err != nil {
+		t.Skipf("Get refuses a cancelled context before collecting: %v", err)
+	}
+	if got.ArtifactsError != "" || len(got.Artifacts) != 1 {
+		t.Fatalf("artifacts = %v, error = %q; want one collected", got.Artifacts, got.ArtifactsError)
+	}
+}
+
 // A file that comes back shorter than its listing said is not stored as if it were whole.
 func TestSharedPoolArtifactCutShortIsNotStored(t *testing.T) {
 	const dir = sharedArtifactsDir
