@@ -52,6 +52,8 @@ export interface Job {
   startedAt?: string | null;
   finishedAt?: string | null;
   artifacts?: Artifact[];
+  // Why an ended job's ./artifacts could not be copied back. Unset when it simply left nothing.
+  artifactsError?: string;
   meta?: Record<string, string>;
   // Set only while status is "pending": why Nomad hasn't placed this job yet (constraint
   // filtered / resources exhausted / no nodes available), derived from its blocked evaluation.

@@ -55,6 +55,12 @@
     "artifacts/A1 The artifact store keeps free space": {
       "waived": "one free-space comparison before and during a copy; the tests drive Put with a faked volume"
     },
+    "artifacts/A2 A job whose artifacts are lost says so": {
+      "waived": "one listing of the job's own directory tells the two cases apart; the test drives the service through each Nomad answer"
+    },
+    "artifacts/A3 A log read in pieces is complete": {
+      "waived": "two counters over lines in the order each stream gives them"
+    },
     "artifacts/S9 An artifact path stays inside": {
       "links": [
         {
@@ -903,6 +909,33 @@
       "bindings": [
         "Implementation internal/artifacts/fs.go",
         "Test-source internal/artifacts/lowdisk_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "artifacts/A2 A job whose artifacts are lost says so": {
+      "intent": "0d7a870faf039cc3",
+      "tests": [
+        "TestSharedPoolAgentJobArtifactsAreCollected",
+        "TestSharedPoolJobWhoseFilesAreGoneSaysSo",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/shared_artifacts.go",
+        "Test-source internal/dispatch/shared_artifacts_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "artifacts/A3 A log read in pieces is complete": {
+      "intent": "d5bf0aafc8fdd3cf",
+      "tests": [
+        "TestJobLogs_NDJSON_EachStreamResumesOnItsOwn",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/handlers_jobs.go",
+        "Test-source internal/server/handlers_jobs_test.go"
       ],
       "bounds": [],
       "models": []
