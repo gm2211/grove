@@ -7,6 +7,8 @@ const U1 = [
   { file: "src/pages/Jobs.tsx", code: "export const x = () => window.fetch('/api/v1/jobs');\n", bad: "no-restricted-syntax" },
   { file: "src/lib/logs.ts", code: "export const x = () => new EventSource('/api/v1/jobs/a/logs?token=t');\n", bad: "no-restricted-globals" },
   { file: "src/pages/Jobs.tsx", code: "import { getToken } from '../lib/settings';\nexport const t = getToken();\n", bad: "no-restricted-imports" },
+  { file: "src/lib/logs.ts", code: "import { getToken } from './settings';\nexport const t = getToken();\n", bad: "no-restricted-imports" },
+  { file: "src/pages/Jobs.tsx", code: "import { getToken } from '../lib/settings.ts';\nexport const t = getToken();\n", bad: "no-restricted-imports" },
   { file: "src/api/client.ts", code: "export const x = () => fetch('/api/v1/jobs');\n", good: true },
   { file: "src/pages/Settings.tsx", code: "import { getToken } from '../lib/settings';\nexport const t = getToken();\n", good: true },
   { file: "src/pages/Jobs.tsx", code: "import { getServerUrl } from '../lib/settings';\nexport const u = getServerUrl();\n", good: true },

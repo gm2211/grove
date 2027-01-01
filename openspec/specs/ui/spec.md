@@ -13,10 +13,12 @@ by a token in the URL. In the UI, only ui/src/api/client.ts SHALL make requests 
 read the stored token, and it SHALL send the token in the Authorization header.
 
 - Verify: test TestAuth_TokenInTheURLIsNeverAccepted
+- Verify: test U1 the UI lint rules reject a second request or token reader and allow client.ts
 - Implementation: ui/src/api/client.ts
 - Implementation: internal/server/auth.go
 - Implementation: ui/eslint.config.js
 - Test-source: internal/server/auth_header_only_test.go
+- Test-source: ui/src/lib/lintrules.test.ts
 - Implementation: ui/scripts/lint-rules.mjs
 
 #### Scenario: A page streams a job's log

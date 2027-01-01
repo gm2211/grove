@@ -2162,6 +2162,7 @@
       "intent": "72be90db67fd89ce",
       "tests": [
         "TestAuth_TokenInTheURLIsNeverAccepted",
+        "U1 the UI lint rules reject a second request or token reader and allow client.ts",
         "report: reports/junit.xml"
       ],
       "bindings": [
@@ -2169,7 +2170,8 @@
         "Implementation ui/eslint.config.js",
         "Implementation ui/scripts/lint-rules.mjs",
         "Implementation ui/src/api/client.ts",
-        "Test-source internal/server/auth_header_only_test.go"
+        "Test-source internal/server/auth_header_only_test.go",
+        "Test-source ui/src/lib/lintrules.test.ts"
       ],
       "bounds": [],
       "models": []

@@ -40,7 +40,7 @@ export default defineConfig([
     rules: {
       "no-restricted-imports": ["error", {
         patterns: [{
-          group: ["**/lib/settings"],
+          group: ["**/settings", "**/settings.ts", "**/settings.js", "./settings", "./settings.ts", "./settings.js"],
           importNames: ["getToken"],
           message: "Only src/api/client.ts reads the token, to put it in the Authorization header (ui/U1).",
         }],
