@@ -10,7 +10,8 @@ const U1 = [
   { file: "src/lib/logs.ts", code: "import { getToken } from './settings';\nexport const t = getToken();\n", bad: "no-restricted-imports" },
   { file: "src/pages/Jobs.tsx", code: "import { getToken } from '../lib/settings.ts';\nexport const t = getToken();\n", bad: "no-restricted-imports" },
   { file: "src/api/client.ts", code: "export const x = () => fetch('/api/v1/jobs');\n", good: true },
-  { file: "src/pages/Settings.tsx", code: "import { getToken } from '../lib/settings';\nexport const t = getToken();\n", good: true },
+  { file: "src/pages/Settings.tsx", code: "import { getToken } from '../lib/settings';\nexport const t = getToken();\n", bad: "no-restricted-imports" },
+  { file: "src/pages/Settings.tsx", code: "import { hasToken, setToken } from '../lib/settings';\nexport const f = () => hasToken() || setToken('t');\n", good: true },
   { file: "src/pages/Jobs.tsx", code: "import { getServerUrl } from '../lib/settings';\nexport const u = getServerUrl();\n", good: true },
 ];
 

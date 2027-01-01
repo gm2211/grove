@@ -20,6 +20,12 @@ read the stored token, and it SHALL send the token in the Authorization header.
 - Test-source: internal/server/auth_header_only_test.go
 - Test-source: ui/src/lib/lintrules.test.ts
 - Implementation: ui/scripts/lint-rules.mjs
+- Implementation: ui/src/pages/Settings.tsx
+
+#### Scenario: The Settings page edits the token
+
+- **WHEN** an operator opens Settings with a token stored
+- **THEN** the token field is empty and says a token is stored; saving a new value replaces it and "Forget token" clears it, and the page never reads the stored token back
 
 #### Scenario: A page streams a job's log
 

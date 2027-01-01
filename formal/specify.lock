@@ -2159,7 +2159,7 @@
       "models": []
     },
     "ui/U1 The operator token travels only in the Authorization header": {
-      "intent": "72be90db67fd89ce",
+      "intent": "e059d3a98713e41f",
       "tests": [
         "TestAuth_TokenInTheURLIsNeverAccepted",
         "U1 the UI lint rules reject a second request or token reader and allow client.ts",
@@ -2170,6 +2170,7 @@
         "Implementation ui/eslint.config.js",
         "Implementation ui/scripts/lint-rules.mjs",
         "Implementation ui/src/api/client.ts",
+        "Implementation ui/src/pages/Settings.tsx",
         "Test-source internal/server/auth_header_only_test.go",
         "Test-source ui/src/lib/lintrules.test.ts"
       ],

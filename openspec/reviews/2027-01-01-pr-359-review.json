@@ -1,6 +1,6 @@
 {
   "base": "73eefec05322f93959163abcc60fa02e32c7d32e",
-  "digest": "123e5d622a645f4b659f2e05bd835f0178240ed109788247cabcf04f9b45b087",
+  "digest": "04c6652c8e2d0eb8763377876413a343e0be66419588b5cb99077e4e34f2497b",
   "rows": [
     {
       "path": "images/formal-tools/pins/specify.env",
@@ -343,7 +343,7 @@
         "U1 the UI lint rules reject a second request or token reader and allow client.ts"
       ],
       "decision": "new",
-      "reason": "Enforces U1's existing rule: fetch, EventSource, WebSocket, XMLHttpRequest and getToken imports are refused outside client.ts and the settings editor. Runtime requests are unchanged; the named test shows the server refuses a token in the URL.",
+      "reason": "Enforces U1's existing rule: fetch, EventSource, WebSocket, XMLHttpRequest and getToken imports are refused everywhere but client.ts (and settings.ts, the store that defines getToken). The Settings page is no longer exempt. Runtime requests are unchanged; the named test shows the server refuses a token in the URL.",
       "test": "TestAuth_TokenInTheURLIsNeverAccepted",
       "staticRule": {
         "rule": "ui/eslint.config.js",
@@ -360,7 +360,7 @@
         "U1 the UI lint rules reject a second request or token reader and allow client.ts"
       ],
       "decision": "new",
-      "reason": "Fixtures show a second requester or token reader is reported and client.ts lints clean; no UI behaviour changes.",
+      "reason": "Fixtures show a second requester or token reader, including the Settings page, is reported, and client.ts and Settings' hasToken/setToken lint clean; no UI behaviour changes.",
       "test": "TestAuth_TokenInTheURLIsNeverAccepted",
       "staticRule": {
         "rule": "ui/eslint.config.js",
@@ -600,6 +600,23 @@
       }
     },
     {
+      "path": "ui/src/pages/Settings.tsx",
+      "requirement": "ui/U1 The operator token travels only in the Authorization header",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestAuth_TokenInTheURLIsNeverAccepted",
+        "U1 the UI lint rules reject a second request or token reader and allow client.ts"
+      ],
+      "decision": "new",
+      "reason": "New U1 binding: the Settings page stops reading the stored token back (no getToken). Its field starts empty, says when a token is stored (hasToken), saving a non-empty value replaces it and 'Forget token' clears it. The U1 lint rule, whose fixtures the named test runs, now refuses getToken in this file.",
+      "test": "U1 the UI lint rules reject a second request or token reader and allow client.ts",
+      "staticRule": {
+        "rule": "ui/eslint.config.js",
+        "reason": "no-restricted-imports refuses getToken in src/pages/Settings.tsx (ui/U1)."
+      }
+    },
+    {
       "path": "ui/vite.config.ts",
       "requirement": "ui/U6 grove serves its own UI build with only its own scripts allowed",
       "state": "new",
@@ -609,7 +626,7 @@
         "TestUINotBuiltPage_HasNoInlineStyleOrScript"
       ],
       "decision": "new",
-      "reason": "Only vitest reporter settings (a junit output file) and a types reference are added; the embedded build and its CSP are unchanged, as the header test shows.",
+      "reason": "U6 is a new requirement in this change, and vite.config.ts is bound to it as the UI build's config. This change only adds vitest reporter settings (a junit output file) and a vitest types reference; the embedded build in internal/server/dist and its CSP are unchanged, as the header test shows.",
       "test": "TestUIHandler_SetsSecurityHeaders",
       "staticRule": {
         "rule": "none",

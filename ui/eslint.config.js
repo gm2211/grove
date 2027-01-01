@@ -34,9 +34,10 @@ export default defineConfig([
     },
   },
   {
-    // ui/U1: the token leaves storage only for the API client and the Settings form that edits it.
+    // ui/U1: the token leaves storage (src/lib/settings.ts) only for the API client. The Settings
+    // page writes or forgets it (setToken, hasToken) and never reads it back.
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/api/client.ts", "src/pages/Settings.tsx", "src/lib/settings.ts"],
+    ignores: ["src/api/client.ts", "src/lib/settings.ts"],
     rules: {
       "no-restricted-imports": ["error", {
         patterns: [{
