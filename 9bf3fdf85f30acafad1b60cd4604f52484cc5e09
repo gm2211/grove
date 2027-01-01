@@ -1,1 +1,3 @@
 {"time":"2026-12-31T21:05:27.722Z","id":"55c70caac340ac18","commit":"9bf3fdf85f30acafad1b60cd4604f52484cc5e09","branch":"specify-held-waivers","host":"626087247d8a","version":"0.16.0","policy":"strict","pass":true,"ms":347814,"ci":true}
+
+{"time":"2027-01-01T05:59:56.376Z","id":"0408a5ab5ac68ee0","commit":"9bf3fdf85f30acafad1b60cd4604f52484cc5e09","host":"7cfea64e11dc","version":"0.16.0","policy":"strict","pass":false,"ms":984,"hook":"stop","partial":["changed","skip-verify"],"ci":false,"failures":[{"code":"architecture"}]}
