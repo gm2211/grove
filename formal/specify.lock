@@ -1245,13 +1245,15 @@
       "models": []
     },
     "fleet/F1 Each worker is proven to run jobs": {
-      "intent": "fdeb3a8901b4f6ba",
+      "intent": "53ccdf0d5afb42b4",
       "tests": [
         "TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns",
+        "TestWatch_BootingExcusesOnlyVMsThatAreNotUpAndNotForLong",
         "TestWatch_ChecksAfterAnUpdateAndOnSchedule",
         "TestWatch_LeavesOfflineAndPausedWorkersAlone",
         "TestWatch_OnlyTheWorkersOwnFailuresCount",
         "TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes",
+        "TestWatch_VMsStillBootingAfterAnUpdateProveNothing",
         "report: reports/junit.xml"
       ],
       "bindings": [

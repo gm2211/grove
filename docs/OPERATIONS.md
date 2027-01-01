@@ -255,8 +255,8 @@ failed look-up (no network) is a warning, never a failure.
 A new release reaches the fleet in this order: one worker, then the others one at a time, then GPU
 nodes and the control plane. The worker on the control plane's own machine goes last of the workers,
 since both run the same binary. Each step waits until the control plane's test job has run on the
-worker before it. If it keeps failing there, the rollout stops: the other machines stay on the
-version they have, the worker shows as a `job-check-failed` problem, and the next release starts
+worker before it. VMs still booting after the update get 20 minutes to come up. If the job fails
+there, the rollout stops: the other machines stay on the version they have, the worker shows as a `job-check-failed` problem, and the next release starts
 again with the first worker. The log of `grove serve` says what a rollout waits for (`rollout: waiting`).
 `GET /api/v1/fleet/rollout` (any reader) says the same as data: the release being moved, each
 worker's place in the order, what it waits for, which machine stopped it and why, and the control

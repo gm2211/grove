@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **An update no longer stops because a Mac's VMs are still booting.** An update can rebuild a Mac's VMs. Grove
+  tested the Mac meanwhile, called the version broken and waited ten minutes. It now tries again every two
+  minutes and calls it a failure only if the VMs are not up after 20.
+
 - **Allowing a job image needs no restart.** Grove read a pool's `environments.allow` only when it started, so
   a newly allowed image was refused, sometimes for hours, until the next restart. It now reads the list for
   each job.
