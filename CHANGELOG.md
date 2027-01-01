@@ -4,6 +4,13 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A macOS job's checkout is always deleted when it ends.** A job starting in the same VM at that
+  moment killed the deletion halfway and left hundreds of megabytes behind. The ended job now stays on
+  the VM's list of running jobs until its files are gone.
+
+- **`grove logs` says a log is gone in every case.** It printed nothing when the VM had been replaced,
+  and failed with a bare 404 when Nomad had forgotten the job.
+
 - **Waiting jobs no longer keep the control plane busy.** While a Mac was overloaded, every look at a
   queued job rewrote the whole job history: with a few followed jobs, 22 MB every second and most of a
   core. How long and why a job waits is now written with the next change, or every 30 seconds.

@@ -237,7 +237,7 @@ empty one.
 A shared VM's Nomad client SHALL keep the newest ended jobs' logs until the VM's disk is 95% full, not
 Nomad's default 80%, which a VM's image and caches can pass on their own. A job that ends SHALL leave
 only its `./artifacts` and its log in its allocation: its checkout, build output and temp files SHALL be
-deleted, and that SHALL NOT change the job's exit code.
+deleted, also when another job starts in the VM meanwhile, and that SHALL NOT change the job's exit code.
 
 - Formal: quint spec/quint/vmlogs.qnt safe main=vmlogsFixed
 - Formal: quint spec/quint/vmlogs.qnt safe main=vmlogsBefore expect=fails
@@ -246,6 +246,7 @@ deleted, and that SHALL NOT change the job's exit code.
 - Formal: quint spec/quint/vmlogs.qnt newestLogsKept main=vmlogsOnlyCleaned expect=fails
 - Verify: test TestBuildStartupScript_KeepsEndedJobsLogs
 - Verify: test TestAnEndedJobLeavesOnlyItsArtifacts
+- Verify: test TestAJobStartingDoesNotCutAnotherJobsCleanupShort
 - Verify: test TestStreamLogsToStdout_SaysALogIsGone
 - Implementation: internal/fleet/scripts.go
 - Implementation: nomad/jobs/build.nomad.hcl

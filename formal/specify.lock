@@ -1579,8 +1579,9 @@
       "models": []
     },
     "install/I10 A shared VM keeps ended jobs' logs": {
-      "intent": "a7c918f99eaf9721",
+      "intent": "194b1a0f6d4280f8",
       "tests": [
+        "TestAJobStartingDoesNotCutAnotherJobsCleanupShort",
         "TestAnEndedJobLeavesOnlyItsArtifacts",
         "TestBuildStartupScript_KeepsEndedJobsLogs",
         "TestStreamLogsToStdout_SaysALogIsGone",

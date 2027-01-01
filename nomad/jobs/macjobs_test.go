@@ -422,6 +422,56 @@ func TestAnEndedJobLeavesOnlyItsArtifacts(t *testing.T) {
 	}
 }
 
+// What cleanup deletes as the job user must survive another job starting meanwhile, whose first task
+// kills every process of that user unless it sees a job recorded: a 239 MB checkout stayed behind.
+func TestAJobStartingDoesNotCutAnotherJobsCleanupShort(t *testing.T) {
+	h := newMacHost(t)
+	leaveBuild(t, h.allocDir("alloc-a"))
+	// The first deletion waits while job b starts.
+	sudo := filepath.Join(h.bin, "sudo")
+	body, err := os.ReadFile(sudo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	began, goOn := filepath.Join(h.root, "began"), filepath.Join(h.root, "go-on")
+	wait := "#!/bin/bash\ntouch " + began + "\nfor i in $(seq 200); do [ -e " + goOn + " ] && break; sleep 0.05; done\n"
+	if err := os.WriteFile(sudo, []byte(wait+strings.TrimPrefix(string(body), "#!/bin/bash\n")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string)
+	go func() {
+		_, out := h.run("alloc-a", "cleanup", h.cleanup)
+		done <- out
+	}()
+	for i := 0; i < 200; i++ {
+		if _, err := os.Stat(began); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	at, ok := h.record("alloc-a")
+	if left := at - time.Now().Unix(); !ok || left < 600 || left > 900 {
+		t.Errorf("record while deleting: ok=%v, %d s left; want up to 15 minutes", ok, left)
+	}
+	h.leaveProcesses() // the deletion itself
+	if code, out := h.run("alloc-b", "prepare", h.prepare); code != 0 {
+		t.Errorf("prepare b: exit %d\n%s", code, out)
+	}
+	if !h.hasProcesses() {
+		t.Errorf("job b's start killed job a's deletion:\n%s", h.procLog())
+	}
+	if err := os.WriteFile(goOn, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := <-done
+	if _, ok := h.record("alloc-a"); ok {
+		t.Errorf("cleanup left the job's record behind\n%s", out)
+	}
+	if _, ok := h.record("alloc-b"); !ok {
+		t.Errorf("cleanup removed job b's record")
+	}
+}
+
 // run.sh never falls back to a shared home, and the task before it never adopts a state
 // directory it did not make.
 func TestMacOSJobRefusesAHomeItWasNotGiven(t *testing.T) {
