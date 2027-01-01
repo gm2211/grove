@@ -857,13 +857,15 @@
       "models": []
     },
     "artifacts/A2 A job whose artifacts are lost says so": {
-      "intent": "0d7a870faf039cc3",
+      "intent": "8daa780bde1a6376",
       "tests": [
         "TestSharedPoolAgentJobArtifactsAreCollected",
+        "TestSharedPoolArtifactsSurviveACallerThatHangsUp",
         "TestSharedPoolJobWhoseFilesAreGoneSaysSo",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/dispatch/service.go",
         "Implementation internal/dispatch/shared_artifacts.go",
         "Test-source internal/dispatch/shared_artifacts_test.go"
       ],
@@ -1616,6 +1618,32 @@
         "Implementation scripts/embed.go",
         "Implementation scripts/install-windows.ps1",
         "Test-source scripts/embed_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I12 A worker's VMs stay in the folder chosen for them": {
+      "intent": "48b4f4b8b95b6c2f",
+      "tests": [
+        "TestMoveWorkerStorage",
+        "TestPrepareVMStorage_NeedsAnAPFSFolderOfThisUser",
+        "TestVMStorage_BadConfigNeverMeansTheDefaultPlace",
+        "TestVMStorage_MissingDriveIsRefusedNeverReplaced",
+        "TestVMStorage_ShimHandsTartTheChosenFolder",
+        "TestVMStorage_TheStartCheckSaysWhetherTheWorkerCanWrite",
+        "TestVMStorage_WrapperStopsOnlyWithoutTheFolder",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/config.go",
+        "Implementation internal/cli/worker_storage.go",
+        "Implementation internal/config/config.go",
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/vmstorage.go",
+        "Implementation internal/install/worker.go",
+        "Test-source internal/cli/worker_storage_test.go",
+        "Test-source internal/install/vmstorage_test.go"
       ],
       "bounds": [],
       "models": []

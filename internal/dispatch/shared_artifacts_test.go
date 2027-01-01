@@ -25,6 +25,8 @@ type fsNomad struct {
 	lists int
 	// blips is how many listings fail first, as a VM whose connection to Nomad dropped does.
 	blips int
+	// onRead runs when a file is opened.
+	onRead func()
 }
 
 func (f *fsNomad) ListAllocDir(_ context.Context, _, path string) ([]nomad.AllocFile, error) {
@@ -42,6 +44,9 @@ func (f *fsNomad) ListAllocDir(_ context.Context, _, path string) ([]nomad.Alloc
 
 func (f *fsNomad) ReadAllocFile(_ context.Context, _, path string, limit int64) (io.ReadCloser, error) {
 	f.reads = append(f.reads, path)
+	if f.onRead != nil {
+		f.onRead()
+	}
 	return io.NopCloser(io.LimitReader(strings.NewReader(f.files[path]), limit)), nil
 }
 
@@ -129,6 +134,37 @@ func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
 	}
 	if nc.lists != lists {
 		t.Fatalf("a finished job's allocation was listed again")
+	}
+}
+
+// Whoever first sees the job ended may hang up during the copy. The files still reach the store and
+// the job's list.
+func TestSharedPoolArtifactsSurviveACallerThatHangsUp(t *testing.T) {
+	const dir = sharedArtifactsDir
+	nc := &fsNomad{
+		fakeNomad: &fakeNomad{},
+		dirs:      map[string][]nomad.AllocFile{dir: {{Name: "app.tar.gz", Size: 3, Mode: "-rw-r--r--"}}},
+		files:     map[string]string{dir + "/app.tar.gz": "app"},
+	}
+	svc, _ := sharedArtifactsService(t, nc, nil)
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "macos", Repo: "https://example.com/r.git", Script: "true"})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	finishJob(nc.fakeNomad, 0)
+
+	ctx, hangUp := context.WithCancel(context.Background())
+	nc.onRead = hangUp
+	_, _ = svc.Get(ctx, job.ID)
+	if ctx.Err() == nil {
+		t.Fatal("the copy never started")
+	}
+	got, err := svc.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.ArtifactsError != "" || len(got.Artifacts) != 1 || got.Artifacts[0].Path != "app.tar.gz" {
+		t.Fatalf("artifacts = %+v, error %q", got.Artifacts, got.ArtifactsError)
 	}
 }
 

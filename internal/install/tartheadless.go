@@ -74,7 +74,7 @@ func groveTartEntitlementsPath(opts Options) string {
 func groveTartShim(opts Options) string {
 	return fmt.Sprintf(`#!/bin/sh
 tart=%q
-if [ "$#" -eq 3 ] && [ "$1" = clone ]; then
+%sif [ "$#" -eq 3 ] && [ "$1" = clone ]; then
   case "$3" in
     */*) ;;
     orchard-*)
@@ -115,7 +115,7 @@ if [ -n "$grove_pull" ]; then
   unset grove_login
 fi
 exec "$tart" "$@"
-`, groveTartExecutable(opts), shQuote(registrySourcePath(opts)))
+`, groveTartExecutable(opts), vmStorageShim(opts), shQuote(registrySourcePath(opts)))
 }
 
 func groveTartEntitlements() string {
@@ -435,6 +435,10 @@ func buildGroveTart(ctx context.Context, r Runner, opts Options, src tartSource)
 
 // writeGroveTartShim replaces the shim by rename: a running worker may exec it at any moment.
 func writeGroveTartShim(opts Options) error {
+	// A config.yaml that can't be read is not "the default place": VMs would land on another disk.
+	if _, err := VMStorage(opts); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(groveTartBinDir(opts), 0o755); err != nil {
 		return err
 	}
