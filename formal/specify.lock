@@ -52,6 +52,65 @@
         }
       ]
     },
+<<<<<<< HEAD
+=======
+    "artifacts/A1 The artifact store keeps free space": {
+      "waived": "one free-space comparison before and during a copy; the tests drive Put with a faked volume"
+    },
+    "artifacts/A2 A job whose artifacts are lost says so": {
+      "links": [
+        {
+          "link": "quint spec/quint/lostwork.qnt honest invariant tlc main=lostworkBefore",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt honest invariant tlc main=lostworkFixed",
+          "expect": "holds",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkBefore",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkOnlyDir",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkOnlyReports",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        }
+      ]
+    },
+    "artifacts/A3 A log read in pieces is complete": {
+      "links": [
+        {
+          "link": "quint spec/quint/logresume.qnt complete invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt complete invariant tlc main=logresumeFixed",
+          "expect": "holds",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt neverTwice invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt nothingMissed invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        }
+      ]
+    },
+>>>>>>> 460b31b7fd9b4b0876607e7336cdc3a270725152
     "artifacts/S9 An artifact path stays inside": {
       "links": [
         {
@@ -803,6 +862,37 @@
       "bounds": [],
       "models": []
     },
+    "artifacts/A2 A job whose artifacts are lost says so": {
+      "intent": "0d7a870faf039cc3",
+      "tests": [
+        "TestSharedPoolAgentJobArtifactsAreCollected",
+        "TestSharedPoolJobWhoseFilesAreGoneSaysSo",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/shared_artifacts.go",
+        "Test-source internal/dispatch/shared_artifacts_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/lostwork.qnt dac8ab6e142b53f4a6023f0be4c037946457b561ce4ac223c0944aceac7a5fd8"
+      ]
+    },
+    "artifacts/A3 A log read in pieces is complete": {
+      "intent": "d5bf0aafc8fdd3cf",
+      "tests": [
+        "TestJobLogs_NDJSON_EachStreamResumesOnItsOwn",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/handlers_jobs.go",
+        "Test-source internal/server/handlers_jobs_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/logresume.qnt e55cac742b8838f75bf7f1e522cb789da5f67b767ab30524a5ff342b982f6e86"
+      ]
+    },
     "artifacts/S9 An artifact path stays inside": {
       "intent": "8c62a69582137305",
       "tests": [
@@ -918,17 +1008,21 @@
       "models": []
     },
     "dispatch/H1 The job history is bounded": {
-      "intent": "bf597e7de7bb3960",
+      "intent": "280bca065bcb0506",
       "tests": [
         "TestExpireHistoryBoundsTheJobHistory",
         "TestStorePersistRemovesItsPartialCopyOnFailure",
+        "TestStorePut_AFailedWriteIsTriedAgain",
+        "TestStorePut_AWaitingJobDoesNotRewriteTheHistoryEachTime",
+        "TestStorePut_EveryOtherChangeIsWrittenAtOnce",
         "report: reports/junit.xml"
       ],
       "bindings": [
         "Implementation internal/dispatch/history.go",
         "Implementation internal/dispatch/retention.go",
         "Implementation internal/dispatch/store.go",
-        "Test-source internal/dispatch/history_test.go"
+        "Test-source internal/dispatch/history_test.go",
+        "Test-source internal/dispatch/store_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1018,6 +1112,7 @@
     "dispatch/S11 A job's image is allow-listed and pinned": {
       "intent": "430707cf17dd2766",
       "tests": [
+        "TestDispatchAsksForAJobImage",
         "TestFallback_EnvironmentNeverFallsBack",
         "TestSubmit_CallerMetaImageIsNeverForwarded",
         "TestSubmit_PinsAnEnvironmentTagToItsDigest",
@@ -1027,9 +1122,11 @@
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/cli/dispatch.go",
         "Implementation internal/dispatch/environment.go",
         "Implementation internal/dispatch/fallback.go",
         "Implementation internal/registryauth/resolve.go",
+        "Test-source internal/cli/dispatch_test.go",
         "Test-source internal/dispatch/environment_tag_test.go",
         "Test-source internal/dispatch/environment_test.go"
       ],
@@ -1491,8 +1588,9 @@
       "models": []
     },
     "install/I10 A shared VM keeps ended jobs' logs": {
-      "intent": "a7c918f99eaf9721",
+      "intent": "194b1a0f6d4280f8",
       "tests": [
+        "TestAJobStartingDoesNotCutAnotherJobsCleanupShort",
         "TestAnEndedJobLeavesOnlyItsArtifacts",
         "TestBuildStartupScript_KeepsEndedJobsLogs",
         "TestStreamLogsToStdout_SaysALogIsGone",

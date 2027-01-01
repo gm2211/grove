@@ -93,7 +93,7 @@ func TestStreamLogsToStdout_SaysALogIsGone(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/jobs/job-1/logs", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("follow") == "" {
-			http.Error(w, "this job's log is gone: Nomad already deleted it", http.StatusGone)
+			http.Error(w, "this job's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline", http.StatusGone)
 			return
 		}
 		w.Header().Set("X-Grove-Job-Log", "gone")

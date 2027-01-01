@@ -4,6 +4,28 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A job whose work was lost says so.** A VM with a nearly full disk deletes an ended job at once. Grove
+  then reported the job as a success that left nothing. The job now has `artifactsError` with the reason,
+  grove logs it, and a copy that failed because the connection dropped is tried again.
+
+- **A log read in pieces is complete.** Resuming a job's log by `offset` could repeat stderr lines and skip
+  stdout lines, such as an agent's final answer. Each line now has `streamOffset`, and `sinceStdout` and
+  `sinceStderr` resume each stream on its own.
+
+- **`grove dispatch --image` runs a Linux build in the image you name.** Only the API could ask for one.
+  The pool must allow the image, and a tag is pinned to its digest, as before.
+
+- **A macOS job's checkout is always deleted when it ends.** A job starting in the same VM at that
+  moment killed the deletion halfway and left hundreds of megabytes behind. The ended job now stays on
+  the VM's list of running jobs until its files are gone.
+
+- **`grove logs` says a log is gone in every case.** It printed nothing when the VM had been replaced,
+  and failed with a bare 404 when Nomad had forgotten the job.
+
+- **Waiting jobs no longer keep the control plane busy.** While a Mac was overloaded, every look at a
+  queued job rewrote the whole job history: with a few followed jobs, 22 MB every second and most of a
+  core. How long and why a job waits is now written with the next change, or every 30 seconds.
+
 - **`grove serve` updates even when the queue is never empty.** It used to wait for a moment with no job
   pending or running, because a restart forgot the jobs' credentials. After 30 minutes it now hands them
   to the new version in memory (a pipe, never a file) and restarts; waiting and running jobs keep them.
