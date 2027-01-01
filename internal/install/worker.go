@@ -426,6 +426,11 @@ set -eu
 grove_tart_bin=%q
 [ -x "$grove_tart_bin/tart" ] || { print -u2 "grove: headless Tart missing at $grove_tart_bin; run grove install --role worker"; exit 78; }
 export PATH="$grove_tart_bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# The folder VMs live on may be on an external drive (vmstorage.go). Without it this Mac offers no
+# work until launchd's next try finds it. Only 78 counts: an older shim passes the word on to tart.
+grove_storage=0
+"$grove_tart_bin/tart" `+vmStorageCheckArg+` >/dev/null || grove_storage=$?
+[ "$grove_storage" -ne 78 ] || exit 78
 registry_credential=%q
 registry_source=none
 TART_REGISTRY_USERNAME=""

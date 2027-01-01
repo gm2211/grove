@@ -1620,6 +1620,32 @@
       "bounds": [],
       "models": []
     },
+    "install/I12 A worker's VMs stay in the folder chosen for them": {
+      "intent": "48b4f4b8b95b6c2f",
+      "tests": [
+        "TestMoveWorkerStorage",
+        "TestPrepareVMStorage_NeedsAnAPFSFolderOfThisUser",
+        "TestVMStorage_BadConfigNeverMeansTheDefaultPlace",
+        "TestVMStorage_MissingDriveIsRefusedNeverReplaced",
+        "TestVMStorage_ShimHandsTartTheChosenFolder",
+        "TestVMStorage_TheStartCheckSaysWhetherTheWorkerCanWrite",
+        "TestVMStorage_WrapperStopsOnlyWithoutTheFolder",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/config.go",
+        "Implementation internal/cli/worker_storage.go",
+        "Implementation internal/config/config.go",
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/vmstorage.go",
+        "Implementation internal/install/worker.go",
+        "Test-source internal/cli/worker_storage_test.go",
+        "Test-source internal/install/vmstorage_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "install/I2 A worker's login keychain is reported and unlocked, never stored": {
       "intent": "90a8eb043f7733c8",
       "tests": [

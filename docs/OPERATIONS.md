@@ -1569,6 +1569,23 @@ and every worker's broker run a disk guard every 30 minutes (`internal/install/d
 | Artifacts (control plane) | `artifacts.dir` | per job and per retention as below, and never below 5 GiB free on the volume |
 | A VM's own disk (worker Macs) | the Tart VM under `~/.tart/vms` | a shared VM that has grown by `recycleDiskGiB` GB or more since its first reading, taken 15 minutes after it started (40 for a macOS pool, off for Linux unless set in fleet.yaml; negative turns it off), is rebuilt by the fleet reconciler once idle, never under a job; its size alone never rebuilds it, since Tart counts the blocks a clone shares with its image; its broker reports the size on each sync |
 
+`~/.tart` above is the default. To keep a worker Mac's VMs and images on another drive, run on that Mac:
+
+```
+grove worker storage /Volumes/Fast/grove-vms   # move there
+grove worker storage                           # show the folder and the space left
+grove worker storage default                   # back to ~/.tart
+```
+
+It snoozes the worker, waits for its jobs (`--wait`, 2 h), switches, restarts the worker, wakes it and
+deletes the old folder's cached images, which are pulled again into the new one. VMs grove didn't make
+stay where they are and are listed. The drive must be APFS (any other format copies a whole disk image
+per VM). The folder is `worker.vmStorage` in config.yaml. While the drive is missing the worker refuses
+to start rather than fill the Mac's own disk; `grove doctor`'s `vm-storage` row says so, and the worker
+starts by itself once the drive is back. If that row says the worker can't write there though you can,
+macOS is refusing a background program: allow it under System Settings > Privacy & Security > Full Disk
+Access.
+
 On Linux the units log to the journal, which journald bounds. Nomad bounds its own allocation
 directories and task logs (10 × 10 MB of logs per task). A shared VM keeps its newest 50 ended jobs
 until its disk is 95% full (`grove-gc.hcl`): at Nomad's own 80%, which an image can pass by itself, a

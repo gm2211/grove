@@ -62,6 +62,10 @@ type WorkerConfig struct {
 	// the user it runs as, so it needs that user logged in at the Mac (see docs/INSTALL.md,
 	// "A worker with no root"). Re-runs of the install stay rootless.
 	Rootless bool `yaml:"rootless,omitempty"`
+	// VMStorage is the folder Tart keeps this Mac's VMs and images in (its TART_HOME), e.g. one on
+	// an external drive. Empty means ~/.tart. Set with `grove worker storage`, never by hand: a
+	// change while VMs run would lose track of them.
+	VMStorage string `yaml:"vmStorage,omitempty"`
 }
 
 type EnrollmentConfig struct {

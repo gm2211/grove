@@ -805,6 +805,11 @@ the Grove Tart shim; `dispatch` drops old finished jobs from jobs.json (`history
 store keeps 5 GiB free (`artifacts.ErrLowDisk`). A new file grove writes again and again needs a
 bound like these, touching only regular files this user owns, never through a symlink.
 
+A worker's VMs live in `~/.tart` or the folder `grove worker storage` recorded (`worker.vmStorage`,
+`internal/install/vmstorage.go`). Only the Grove Tart shim carries it (`TART_HOME`). A missing or
+unwritable folder stops the worker (exit 78); never create it, and never fall back to `~/.tart`. The
+folder changes only while no VM runs.
+
 The control plane's own Nomad client is the exception to Nomad's 80% rule: over it, Nomad deletes a
 finished job's log at once, and with it a private job's sealed answer. It keeps its newest 50
 allocations whatever the disk use (`nomadSandboxClientGC`; `HealNomadSandboxClient` moves an older

@@ -143,6 +143,9 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 		}
 		results = append(results, checkWorkerShape(ctx, opts, cfg))
 		results = append(results, checkHeadlessTart(ctx, r, opts))
+		if c := checkVMStorage(opts); c != nil {
+			results = append(results, *c)
+		}
 		results = append(results, checkBroker(ctx, r, opts))
 		if cfg == nil || cfg.Server.Listen == "" { // the control plane's own vms-joined covers its Mac
 			results = append(results, checkWorkerVMsJoined(NotJoinedPath(opts), time.Now()))
@@ -864,13 +867,21 @@ func countRunningMacOSVMs(jsonOutput string) (int, error) {
 	return n, nil
 }
 
-func checkTartDiskFree(opts Options) CheckResult {
-	dir := filepath.Join(opts.homeDir(), ".tart")
+// FreeGiB is the space this user can still write on dir's volume.
+func FreeGiB(dir string) (float64, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(dir, &stat); err != nil {
+		return 0, err
+	}
+	return float64(uint64(stat.Bavail)*uint64(stat.Bsize)) / (1 << 30), nil
+}
+
+func checkTartDiskFree(opts Options) CheckResult {
+	dir := TartHome(opts)
+	freeGiB, err := FreeGiB(dir)
+	if err != nil {
 		return CheckResult{Name: "tart-disk-free", OK: true, Detail: fmt.Sprintf("could not stat %s: %v (skipped)", dir, err)}
 	}
-	freeGiB := float64(uint64(stat.Bavail)*uint64(stat.Bsize)) / (1 << 30)
 	ok := freeGiB >= minTartDiskFreeGiB
 	r := CheckResult{Name: "tart-disk-free", OK: ok, Detail: fmt.Sprintf("%.1f GiB free under %s", freeGiB, dir)}
 	if !ok {

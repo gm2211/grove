@@ -4,6 +4,10 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **A Mac can keep its VMs on another drive.** `grove worker storage /Volumes/Fast/grove-vms` waits for
+  the Mac's running jobs, moves its VMs and images there and deletes the old cached images. The drive must
+  be APFS. While it is disconnected the Mac takes no work, and it starts again once the drive is back.
+
 - **A job whose work was lost says so.** A VM with a nearly full disk deletes an ended job at once. Grove
   then reported the job as a success that left nothing. The job now has `artifactsError` with the reason,
   grove logs it, and a copy that failed because the connection dropped is tried again.
