@@ -1,0 +1,1 @@
+{"time":"2027-01-01T06:08:11.425Z","id":"c59b929d37f6f2d8","commit":"50363a0a4833aedd24fae5091b3f367d105e491b","branch":"argos/pr-fix-grove-359","host":"7cfea64e11dc","version":"0.16.0","policy":"strict","pass":false,"ms":859,"hook":"stop","partial":["changed","skip-verify"],"ci":false,"failures":[{"code":"architecture"}]}
