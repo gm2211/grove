@@ -162,6 +162,8 @@ build {
       "export HOMEBREW_NO_INSTALL_CLEANUP=1",
       "echo '==> installing git, gh, jq, node, python'",
       "brew install git gh jq node python@3.12",
+      "echo '==> installing what the formal tools below run on'",
+      "brew install openjdk@21 zstd",
       # Tailscale: install the standalone (non-App-Store) build via the `tailscale` brew FORMULA,
       # not the `tailscale-app` CASK. The cask is the sandboxed Mac-App-Store-equivalent GUI build
       # that only starts once a user is logged into the GUI session; the formula ships a plain
@@ -196,6 +198,26 @@ build {
       "sudo install -o root -g wheel -m 0755 /tmp/grove-mise /usr/local/bin/mise",
       "rm /tmp/grove-mise",
       "test \"$(/usr/local/bin/mise --version | awk '{print $1; exit}')\" = \"$GROVE_MISE_VERSION\"",
+    ]
+  }
+
+  # Specify and the tools its gate runs, each version pinned by SHA-256 in images/formal-tools. The
+  # fleet startup script brings them up to the running grove's pins at boot
+  # (internal/fleet/formaltools.go), so a new Specify needs no rebuild of this image.
+  provisioner "file" {
+    source      = "../formal-tools"
+    destination = "/tmp/grove-formal-tools"
+  }
+  provisioner "shell" {
+    inline = [
+      "set -eu",
+      "export PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+      "echo '==> installing Specify and its tools (pinned, checksum-verified)'",
+      "sudo env PATH=\"$PATH\" HOME=/var/root /bin/bash /tmp/grove-formal-tools/install.sh all",
+      # As nobody: a job is neither root nor admin.
+      "sudo chmod -R a+rX /tmp/grove-formal-tools",
+      "sudo -u nobody env PATH=\"$PATH\" TMPDIR=/tmp /bin/bash /tmp/grove-formal-tools/verify.sh",
+      "sudo rm -rf /tmp/grove-formal-tools",
     ]
   }
 

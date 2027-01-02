@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gm2211/grove/internal/privatejob"
 )
 
 // Top-level directories of the bundle: extracted at a container's root, or in a macOS job's run
@@ -146,8 +148,11 @@ func writeBundle(w io.Writer, checkout string, files map[string]string) error {
 	slices.Sort(names)
 	for _, name := range names {
 		mode := int64(0o644)
-		if strings.HasSuffix(name, "run.sh") {
+		switch {
+		case strings.HasSuffix(name, "run.sh") || name == guestBinary:
 			mode = 0o755
+		case name == privatejob.GuestKeyFile || name == privatejob.GuestInputFile:
+			mode = 0o600
 		}
 		body := files[name]
 		hdr := &tar.Header{Typeflag: tar.TypeReg, Name: path.Join(groveDir, name), Mode: mode, Size: int64(len(body)), ModTime: now}

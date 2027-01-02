@@ -20,6 +20,7 @@ import (
 	"github.com/gm2211/grove/internal/gitauth"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/orchard"
+	"github.com/gm2211/grove/internal/privatejob"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/secrets"
 	"github.com/gm2211/grove/internal/snooze"
@@ -68,6 +69,9 @@ type Options struct {
 	// Mac's VM firewall is loaded, for the fleet reconciler to keep shared VMs off one without.
 	// Nil ignores the header.
 	VMFirewalls *fleet.VMFirewalls
+	// HostLoads records, from the same syncs (GroveHostLoadHeader), which workers' Macs are
+	// overloaded, for the fleet reconciler and GET /fleet. Nil records nothing.
+	HostLoads *fleet.HostLoads
 	// Rejoins records a worker's request (WorkerRequestHeader) to have its not-joined VMs rebuilt,
 	// for the fleet reconciler to act on. Nil answers every request as not accepted.
 	Rejoins *fleet.RejoinRequests
@@ -113,7 +117,11 @@ type Options struct {
 	GPUNodes GPUNodeEnroller
 	// CloudNodes is the control plane's tunnels to cloud nodes (internal/cloudnode): the emergency
 	// cutoff closes them all and marks every node severed. Nil: there are none.
-	CloudNodes           CloudNodeSeverer
+	CloudNodes CloudNodeSeverer
+	// PrivateKeys holds private jobs' keys and sealed input until their runner takes them (POST
+	// /private/take). `grove serve` hands the same store to the dispatch service. Nil: no private
+	// jobs.
+	PrivateKeys          *privatejob.Keys
 	ControllerURL        string
 	ServerURL            string
 	IssueWorkerBootstrap func(context.Context, string) (string, error)
@@ -166,7 +174,9 @@ type Server struct {
 	// (see internal/cli/serve.go). Always non-nil — a server with no fleet configured just never
 	// gets SetEnabled/Report called on it, so GET /fleet/reconcile reports {enabled: false}.
 	fleetReconcile *FleetReconcileStatus
-	joins          *joinStore
+	// jobsRunning is the last look at which Macs run jobs, for the broker polls.
+	jobsRunning jobsRunning
+	joins       *joinStore
 }
 
 // FleetReconcile returns the Server's fleet-reconciler status sink. `grove serve` calls
@@ -247,6 +257,7 @@ func (s *Server) routes() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /fleet", s.handleFleet)
 	api.HandleFunc("GET /fleet/reconcile", s.handleFleetReconcile)
+	api.HandleFunc("GET /fleet/rollout", s.handleFleetRollout)
 	api.HandleFunc("POST /vms/{name}/recycle", s.handleRecycleVM)
 	api.HandleFunc("POST /workers/{name}/pause", s.handleWorkerPause)
 	api.HandleFunc("POST /workers/{name}/resume", s.handleWorkerResume)
@@ -292,6 +303,7 @@ func (s *Server) routes() http.Handler {
 	api.HandleFunc("POST /fleet/tailscale/update", s.handleFleetTailscaleUpdate)
 	api.HandleFunc("GET /emergency/cutoff", s.handleCutoffStatus)
 	api.HandleFunc("POST /emergency/cutoff", s.handleEngageCutoff)
+	api.HandleFunc("POST /private/take", s.handlePrivateTake)
 
 	root := http.NewServeMux()
 	root.Handle("/api/v1/", http.StripPrefix("/api/v1", s.withMiddleware(api)))

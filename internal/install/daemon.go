@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -282,7 +283,9 @@ func workerDaemonsStep(r Runner, opts Options, ds []daemon) Step {
 		Name:        "worker-daemons",
 		Privileged:  true,
 		Description: "Install the worker and broker LaunchDaemons as root's, pinned by SHA-256, and load them (they run at boot as " + user + ", with nobody logged in).",
-		Root:        func(context.Context) (string, error) { return daemonsRootScript(opts, user, ds) },
+		Root: func(ctx context.Context) (string, error) {
+			return daemonsRootScript(opts, user, daemonsToReload(ctx, r, opts, ds))
+		},
 		Check: func(ctx context.Context) (bool, error) {
 			for _, d := range ds {
 				_, installed := daemonPaths(opts, d.Label)
@@ -297,6 +300,7 @@ func workerDaemonsStep(r Runner, opts Options, ds []daemon) Step {
 			return true, nil
 		},
 		Apply: func(ctx context.Context) error {
+			ds := daemonsToReload(ctx, r, opts, ds)
 			for _, d := range ds {
 				staged, installed := daemonPaths(opts, d.Label)
 				if _, _, err := r.Run(ctx, "sudo", "install", "-o", "root", "-g", "wheel", "-m", "0644", staged, installed); err != nil {
@@ -444,6 +448,108 @@ func FindInstalledWorker(opts Options) (InstalledWorker, bool) {
 		}
 	}
 	return InstalledWorker{User: users[0], ServerURL: server}, true
+}
+
+// installedBrokerArgs is the program and arguments of this user's installed broker: its
+// LaunchDaemon, else its LaunchAgent (rootless). nil when neither is there.
+func installedBrokerArgs(opts Options) []string {
+	user, err := opts.workerUser()
+	if err != nil {
+		return nil
+	}
+	_, daemonPlist := daemonPaths(opts, brokerLabel)
+	for _, path := range []string{daemonPlist, agentPlistPath(opts, brokerLabel)} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if m := plistUserNameRE.FindSubmatch(b); m != nil && html.UnescapeString(string(m[1])) != user {
+			continue // another account's worker
+		}
+		_, rest, _ := strings.Cut(string(b), "<key>ProgramArguments</key>")
+		rest, _, _ = strings.Cut(rest, "</array>")
+		var args []string
+		for _, m := range plistStringRE.FindAllStringSubmatch(rest, -1) {
+			args = append(args, html.UnescapeString(m[1]))
+		}
+		if len(args) > 0 {
+			return args
+		}
+	}
+	return nil
+}
+
+// installedGroveBin is the grove this user's installed broker runs, while it is still there, or
+// "". The user's own copy, once there is one, is what an update installs into and comes first.
+func installedGroveBin(opts Options) string {
+	if userOwnedRegularFile(UserGroveBin(opts), opts.workerUID()) {
+		return ""
+	}
+	args := installedBrokerArgs(opts)
+	if len(args) == 0 || !filepath.IsAbs(args[0]) {
+		return ""
+	}
+	if _, err := os.Stat(args[0]); err != nil {
+		return ""
+	}
+	return args[0]
+}
+
+// installedServerURL is the --server this user's worker was installed with, or "": from the
+// installed broker, else, with none, the worker wrapper.
+func installedServerURL(opts Options) string {
+	valid := func(server string) string {
+		if u, err := url.Parse(server); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return ""
+		}
+		return server
+	}
+	if args := installedBrokerArgs(opts); args != nil {
+		for i := 1; i+1 < len(args); i++ {
+			if args[i] == "--server" {
+				return valid(args[i+1])
+			}
+		}
+		return "" // installed without --server: the grove config's server.url is used
+	}
+	b, err := os.ReadFile(workerWrapperPath(opts))
+	if err != nil {
+		return ""
+	}
+	const flag = "broker pull-login --server "
+	_, rest, ok := strings.Cut(string(b), flag)
+	if !ok {
+		return ""
+	}
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return ""
+	}
+	server, err := strconv.Unquote(quoted)
+	if err != nil {
+		return ""
+	}
+	return valid(server)
+}
+
+// daemonsToReload is the daemons the root step must install and load again: those not installed as
+// rendered, not loaded, running an older program or still doubled by a LaunchAgent. An update
+// leaves the Orchard worker current, and reloading it would drop its keychain unlock and jobs. All
+// of them when none looks off.
+func daemonsToReload(ctx context.Context, r Runner, opts Options, ds []daemon) []daemon {
+	var off []daemon
+	for _, d := range ds {
+		_, installed := daemonPaths(opts, d.Label)
+		same, err := fileHasContent(installed, d.Render)(ctx)
+		_, agentErr := os.Stat(legacyAgentPlist(opts, d.Label))
+		if err != nil || !same || agentErr == nil || !daemonLoaded(ctx, r, d) || daemonStale(ctx, r, d) {
+			off = append(off, d)
+		}
+	}
+	if len(off) == 0 {
+		return ds
+	}
+	return off
 }
 
 // RestartOrchardWorker makes this user's running Orchard worker start over, so its wrapper fetches

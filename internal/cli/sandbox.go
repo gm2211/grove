@@ -89,7 +89,16 @@ func runSandbox(ctx context.Context, f sandboxRunFlags) error {
 	// The script, the clone token and the job's named secrets come from the payload. The secrets
 	// join the job's environment here, in memory: they were never in dispatch meta, and leave
 	// only inside the bundle streamed into the sealed VM.
-	if err := req.ApplyPayload(payload); err != nil {
+	if ticket := os.Getenv("NOMAD_META_private_ticket"); ticket != "" {
+		if string(payload) != dispatch.PrivatePayload {
+			return fmt.Errorf("a private job's payload must be grove's fixed line")
+		}
+		p, err := takePrivate(ctx, ticket)
+		if err != nil {
+			return err
+		}
+		req.Private = p
+	} else if err := req.ApplyPayload(payload); err != nil {
 		return fmt.Errorf("read payload: %w", err)
 	}
 	if raw := os.Getenv("NOMAD_META_timeout_seconds"); raw != "" {

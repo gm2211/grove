@@ -75,8 +75,19 @@ func (macBackend) paths() jobPaths { return macPaths }
 func (macBackend) place() string { return "its run directory" }
 
 // runDir and controlDir are the job's directories; AllocID is validated, so they need no quoting.
-func runDir(j *job) string     { return macRunsDir + "/" + j.req.AllocID }
-func controlDir(j *job) string { return macControlDir + "/" + j.req.AllocID }
+// A private job's are on its RAM disk (privateRoot), so nothing it holds ever reaches the VM's disk.
+func runDir(j *job) string {
+	if j.req.Private != nil {
+		return privateRoot + "/runs/" + j.req.AllocID
+	}
+	return macRunsDir + "/" + j.req.AllocID
+}
+func controlDir(j *job) string {
+	if j.req.Private != nil {
+		return privateRoot + "/control/" + j.req.AllocID
+	}
+	return macControlDir + "/" + j.req.AllocID
+}
 
 // asRoot and asJobUser wrap a bash script into the command line that runs it in the VM.
 func asRoot(script string) string { return "sudo -n /bin/bash -c " + shQuote(script) }
@@ -90,6 +101,9 @@ func asJobUser(script string) string {
 // draining and deleted here instead.
 func (macBackend) create(ctx context.Context, j *job) int {
 	c, r := controlDir(j), runDir(j)
+	if j.req.Private != nil {
+		return createPrivate(ctx, j)
+	}
 	cmd := fmt.Sprintf("if [ -e %s ]; then exit %d; fi; %s && %s",
 		fleet.SealedDrainingMarkerMacOS, drainingExit,
 		asRoot(fmt.Sprintf(`set -e
@@ -147,6 +161,9 @@ echo "$grove_code" > %[1]s/exit.new && mv %[1]s/exit.new %[1]s/exit
 }
 
 func (macBackend) newLogs(j *job) jobLogs {
+	if j.req.Private != nil {
+		return privateLogs(j)
+	}
 	return &macLogs{dir: controlDir(j), stdout: &offsetStream{out: j.r.Stdout}, stderr: &offsetStream{out: j.r.stderr()}}
 }
 
@@ -207,12 +224,29 @@ exec env COPYFILE_DISABLE=1 tar -c -f - -C %[1]s artifacts`, ws, shQuote(macNoAr
 
 func (macBackend) noArtifacts(stderr string) bool { return strings.Contains(stderr, macNoArtifacts) }
 
+// macEndJobUser ends everything the job user runs. launchd restarts its agents for that user
+// (distnoted, once a program such as Python asks for it) for as long as the user's domain exists, and
+// the VM's shutdown script waits for this user to run nothing, so the domain goes first. The
+// bootout runs in the background and is waited for at most five seconds, so it can't hold up the rest.
+const macEndJobUser = `grove_uid=$(id -u ` + macJobUser + ` 2>/dev/null)
+if [ -n "$grove_uid" ]; then
+  launchctl bootout "user/$grove_uid" >/dev/null 2>&1 &
+  grove_i=0
+  while [ "$grove_i" -lt 10 ] && launchctl print "user/$grove_uid" >/dev/null 2>&1; do sleep 0.5; grove_i=$((grove_i+1)); done
+fi
+pkill -9 -U ` + macJobUser + ` 2>/dev/null`
+
 // remove marks the VM draining (no other runner may place a job in it from now on), kills what is
 // left of the job, deletes its directories, and then deletes the VM itself through Orchard: a
 // sealed macOS VM runs one job, and the fleet reconciler recreates it fresh from the image.
 func (macBackend) remove(j *job) {
-	cmd := asRoot(fmt.Sprintf("touch %s; pkill -9 -U %s 2>/dev/null; rm -rf %s %s; exit 0",
-		fleet.SealedDrainingMarkerMacOS, macJobUser, runDir(j), controlDir(j)))
+	if j.req.Private != nil {
+		removePrivate(j)
+		deleteVM(j)
+		return
+	}
+	cmd := asRoot(fmt.Sprintf("touch %s; %s; rm -rf %s %s; exit 0",
+		fleet.SealedDrainingMarkerMacOS, macEndJobUser, runDir(j), controlDir(j)))
 	if _, err := j.exec(context.Background(), commandTimeout, cmd, nil, nil, nil); err != nil {
 		j.r.say("could not clean up after the job in %s: %v", j.vm, err)
 	}
@@ -227,7 +261,9 @@ func deleteVM(j *job) {
 			time.Sleep(macDeleteBackoff)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-		err = j.r.Orchard.DeleteVM(ctx, j.vm)
+		err = fleet.RemoveVM(ctx, fleet.Remover{Orchard: j.r.Orchard}, fleet.VMRemoval{
+			Name: j.vm, Reason: "its sealed job is over", Exception: fleet.ExceptSealed,
+		})
 		cancel()
 		if err == nil {
 			j.r.say("deleted %s: a sealed macOS VM runs one job; the fleet reconciler recreates it", j.vm)

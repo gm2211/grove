@@ -35,6 +35,7 @@ internal/gitauth/             operator-armed private-repo credential (see below)
 internal/grant/               allow-list syntax (principal id, tag:<name>) shared by gitauth and secrets
 internal/registryauth/        operator-armed registry pull login for Linux pools' images (see below)
 internal/broker/              per-worker credential broker: placeholders in, real tokens out (see below)
+internal/privatejob/          private jobs: sealed frames, take-once keys in memory, admission (see below)
 internal/cutoff/              emergency kill switch: the cutoff record and the reconciler's gate (see below)
 internal/compute/             GPU shape: what a worker advertises (labels), what a job asks (JobRequest.GPU), ranking offers (docs/GPU.md)
 internal/cloudnode/           cloud nodes (docs/CLOUD.md): the control plane's outbound SSH tunnels, the node store (see below)
@@ -47,11 +48,11 @@ internal/tui/                 terminal look (lipgloss): tables, status colors, m
 internal/conformance/         Go tests that pin the spec/ models to the real packages
 internal/install/             role bootstrap planner + doctor checks (see below)
 ui/                            Vite + React + TS SPA
-images/                         Packer templates
+images/                         Packer templates; images/formal-tools: Specify and its tools, pinned, for both images (docs/IMAGES.md)
 nomad/jobs/                     parameterized Nomad job HCL
 scripts/install.sh              curl | sh → brew tap + grove install
 docs/                            INSTALL.md, OPERATIONS.md
-spec/                            27 properties: Quint models, Lean proofs, CodeQL queries; spec/check.sh (see spec/README.md)
+spec/                            30 properties: Quint models, Lean proofs, CodeQL queries; spec/check.sh (see spec/README.md)
 openspec/specs/                  the properties as OpenSpec requirements, linked to their models, theorems, Go tests and files
 .ael/                            components and forbidden imports (AEL), with a negative control
 formal/                          Specify: pinned launcher, policy, drift lock, baseline (see the last section)
@@ -228,7 +229,9 @@ variable. Same discipline as `internal/gitauth`:
   local VM name Tart clones without a registry, so it is ignored; any other name without a
   parsable registry host, e.g. "internalreg/foo", withholds the login) and at least one is in scope. The
   worker wrapper runs the hidden `grove broker pull-login`, which prints user and token on stdout
-  into a pipe the wrapper `read`s, and exports `TART_REGISTRY_*` only into the Orchard process:
+  into a pipe the wrapper `read`s, and exports `TART_REGISTRY_*` only into the Orchard process.
+  The tart shim (`groveTartShim`) asks again before a pull or a clone from a registry, reads the
+  two lines from a command substitution (never a here-document) and exports them to that one tart:
   never a file, argv, plist, wrapper text or log (the wrapper writes only the non-secret
   `registry-source` marker `grove doctor` reads). The legacy 0600 `credentials/registry` file is a
   fallback only. `grove registry pull scope --add/--remove` (`PATCH /registry/pull`, operator-only,
@@ -386,7 +389,8 @@ tokens on the way to a fixed set of upstreams and masks the tokens on the way ba
   itself, and never one of this Mac's own addresses or a network an interface of it is on
   (`Dialer.Local`; a failure to list them refuses everything). Never IPv6: the Mac's own global
   IPv6 address is "public", and a job can learn it from any what-is-my-address service.
-- Entries are in memory only, on both sides (`Registry`, `Store`), with a lease. Only a
+- Entries are in memory only, on both sides (`Registry`, `Store`), with a lease. An update of
+  `grove serve` passes them on in memory (spec B2), sealed first so none is added after the copy. Only a
   credential whose single scope is `broker` reads `GET /broker/entries`, and only its own worker's.
 - A placeholder works only from its job's VM (spec S8). The control plane sends the VM's name;
   the worker's broker resolves its bridge address on every sync (`Syncer.bind`, `TartSources` in
@@ -535,6 +539,17 @@ helper, the worker daemons and keep-awake) is an ordinary step. Keep it that way
   admin" or `grove setup --user`; without one it says once: an admin runs `sudo grove doctor --fix`
   (`RootHelperNeededHint`). `softnet-root` and `retire-other-user-stacks` are not covered.
 
+## An overloaded Mac — keep it that way
+
+`internal/fleet/hostload.go`: a worker's broker reports its Mac's load, swap and memory pressure
+(`Grove-Host-Load`, spec S5: no new route, only a bound worker credential is heard, strict parse) and
+`HostLoads` decides, on the control plane. While a Mac is overloaded, Plan and the autoscaler keep
+shared pools off it as if it were snoozed (`overloadBlock`): idle VMs go, a busy one is drained, never
+deleted under its job. Never set Orchard's pause bit for it (that needs a reason in `pauses.json`).
+`workersWithVMs` shows it as paused to the job checks and the rollout: a Mac with no VMs on purpose
+must not look like a grove that broke it (F3 would go back a version). Its jobs wait, bounded by
+`overloadWait`, never fail as unplaceable.
+
 ## Self-update — nobody upgrades grove by hand
 
 `internal/install/selfupdate.go` and `internal/cli/self_update.go`: `grove serve` and the broker
@@ -545,8 +560,10 @@ that the release workflow of this repository built these bytes on a GitHub-hoste
 commit on `main`; a hand-pushed tag's commit must also be on `main`, asked of GitHub) and the new
 binary reports the expected version. No flag, config key or environment variable skips the
 provenance check, and a failure to fetch or verify it means no update, never an unverified one. The
-Orchard binary a worker downloads goes through the same `fetchReleaseAsset`. Never while a job is pending or running (a restart drops in-memory credential
-entries); never through sudo or into a path this user doesn't own (Homebrew's is left to brew);
+Orchard binary a worker downloads goes through the same `fetchReleaseAsset`. Never while a job is pending or running, except that `grove serve`, after
+waiting 30 minutes for such a moment, hands its in-memory broker entries to the next process
+(`internal/cli/serve_handover.go`, spec B2: a pipe to the process it execs in its own place; never a
+file, a log, an argument or the environment, and never with a private job or a join request around); never through sudo or into a path this user doesn't own (Homebrew's is left to brew);
 never a development build. Never tell the operator to upgrade a machine by hand when this covers it.
 An operator can ask a worker to update now (`POST /workers/{name}/update`, `/fleet/update`,
 `internal/server/handlers_update.go`): the request rides the broker's existing poll (spec S5, no new
@@ -607,6 +624,36 @@ followers (spec S24/L12, `spec/quint/lifecycle.qnt`).
   `dispatchCommitWindow` passes. Never return a refusal while a copy may be left running.
 - `internal/conformance/lifecycle_test.go` replays each counterexample against the real service and
   `spec/mutants.py` puts each bug back; keep both passing, and change the model with the code.
+
+## `internal/privatejob` — private jobs leave nothing readable
+
+A private job (docs/PRIVATE-JOBS.md) runs a local model on words only its caller may read, in an
+offline VM of its own. Everything grove keeps or sends about it is ciphertext under a key that
+lives only in memory. Keep it that way:
+
+- The key is never in the payload, dispatch meta, `env_json`, the job record, a log, an API answer
+  or a file: only the submit body, `privatejob.Keys` (memory, taken once, expires), the runner's
+  memory and the exec channel's stdin. `Keys.Take` zeroes and forgets it.
+- `privatejob.Admit` refuses every field grove keeps in the clear and any rerun; it runs only in a
+  `network: offline` macOS pool (one job per VM). The Lean `admit` is its transcription: change
+  both together (`TestS26_AdmitIsTheLeanAdmit`).
+- The runner keeps only lines `privatejob.KeepOutput` accepts. Never relay anything else a private
+  job prints, not even "to help debugging"; say only that output was dropped.
+- `network: offline` blocks `out @host` and `out 0.0.0.0/0` in Softnet and keeps the job user on
+  `lo0` in pf. Never add an exception to either.
+- The key and the sealed input wait in `Keys` (`dispatch.submitPrivate`; the record keeps only
+  model and ticket, Nomad gets `PrivatePayload` and bookkeeping meta) and leave it once, through the
+  operator-only `POST /private/take`, to `grove sandbox run` (`internal/cli/sandbox_private.go`).
+  Never give `/private/` another scope (`route_private` in `Auth.lean`).
+- The runner (`internal/sandbox/private.go`) puts the run and control directories on a RAM disk it
+  mounts for the job, pushes key, input and its own darwin/arm64 grove only inside the bundle on
+  stdin, zeroes the key after the push, and passes on only `KeepOutput` lines of stdout (stderr is
+  dropped, counted). The guest helper (`privatejob.Guest`, `grove private-guest`) sends the model
+  server's output to /dev/null under a Seatbelt profile (writes only to the run dir, loopback only)
+  and prints only frames; a failure prints nothing. The only host directory a private guest sees is
+  `fleet.PrivateModelsPath`, read-only.
+- Each rule is a switch in `spec/lean/Grove/PrivateJob.lean` with a negative control; a new rule
+  gets a switch and a control, and the assumptions list in docs/PRIVATE-JOBS.md stays true.
 
 ## `internal/cutoff` — the emergency kill switch
 
@@ -758,6 +805,17 @@ the Grove Tart shim; `dispatch` drops old finished jobs from jobs.json (`history
 store keeps 5 GiB free (`artifacts.ErrLowDisk`). A new file grove writes again and again needs a
 bound like these, touching only regular files this user owns, never through a symlink.
 
+A worker's VMs live in `~/.tart` or the folder `grove worker storage` recorded (`worker.vmStorage`,
+`internal/install/vmstorage.go`). Only the Grove Tart shim carries it (`TART_HOME`). A missing or
+unwritable folder stops the worker (exit 78); never create it, and never fall back to `~/.tart`. The
+folder changes only while no VM runs.
+
+The control plane's own Nomad client is the exception to Nomad's 80% rule: over it, Nomad deletes a
+finished job's log at once, and with it a private job's sealed answer. It keeps its newest 50
+allocations whatever the disk use (`nomadSandboxClientGC`; `HealNomadSandboxClient` moves an older
+install, only while no sealed or private job runs), and a deleted log is `dispatch.ErrLogsGone` (410),
+never an empty one (`spec/quint/joblogs.qnt`).
+
 ## Local socket (`server.socket`)
 
 `internal/server/localsock.go` lets a client on the control-plane Mac (Argos) reach the API
@@ -873,7 +931,36 @@ review. The `assess` command itself stays read-only. Verify the latest official 
 against SHA256SUMS, compare capabilities and use that release to preview `upgrade --dry-run`,
 review and apply `upgrade`, or run `init` for a new project. Preserve customizations. Adopt
 applicable features including CI, hooks and PR previews. Check the installed version and run
-`doctor`, the full gate below and report any exclusions with reasons.
+`doctor`, the full gate below and report any exclusions with reasons. To bring the project to the
+current guidance in one step, run the release's `converge` and repeat until it exits 0. It applies
+upgrades and configuration defaults and lists each remaining item with an id and a next command.
+Use `converge --verify` to move the gate policy toward strict and `--tighten` once it runs clean.
+
+Install verification tools during onboarding, not later. `init`, `upgrade` and `doctor` list each
+required tool under `toolchain`. Run `bash formal/install-tools.sh` to install pinned,
+checksum-verified tools into `.specify/tools`, which the CLI puts on PATH. Do not use a package
+manager such as brew. If a local install is blocked, keep the requirement, the architecture policy
+and the gate policy unchanged. Never make a check optional or add a waiver because a tool is
+missing locally. Make sure CI installs the tools (`init --ci` or `upgrade --ci`), and report the
+blocked command.
+
+Every production language needs a linter that CI and a hook run. `./formal/specify assess` and
+`./formal/specify discover` list each language whose linter is missing or never run, with a setup step.
+Set it up and read the linter's output before finishing. Specify does not run linters or read their
+output.
+
+Beyond common rules, encode project properties as static checks where the property is structural,
+such as "handlers never call the database directly", "only the clock module reads system time" or
+"library code never panics". Prefer an AST-based rule over grep: the language's linter
+configuration first (Clippy `disallowed-methods`, ESLint `no-restricted-syntax`, Ruff `banned-api`),
+then a custom rule (Dylint, a go/analysis analyzer for golangci-lint, an ESLint plugin) or
+ast-grep and Semgrep for any language. `./formal/specify assess` lists the mechanism per language under
+Project rules. Name the requirement in the rule's message, add a fixture that must fail and one that
+must pass, and run the rules with the linter in CI and a hook. Keep the requirement's tests and
+formal links: Specify does not read lint results. Record the rule, or `none` with a reason when a
+linter is not a good fit, as `staticRule` on each new or changed row of the change review. Generate import boundaries from `.ael` with
+`./formal/specify boundaries` rather than writing them by hand. Leave behavior that depends on values or
+state to tests and models.
 
 Review architecture separately with `./formal/specify assess`. Model boundaries in `.ael/`, bind
 production sources, declare forbidden dependencies and add a negative control in `.ael/control.json`.
@@ -909,7 +996,7 @@ for review before accepting an agreed revision with its decision source.
 
 Run `./formal/specify start "task description"` before editing. Reconcile each affected behavior with
 `./formal/specify review --base origin/main` using the fetched target. Generate a draft with `--template`
-and complete formal/review.json with specific reasons and passing test selectors. Investigate new
+and complete the review record (in the reviewRecords folder, else formal/review.json) with specific reasons and passing test selectors. Investigate new
 symbols even in linked files. Treat unresolved rows as open work. Never edit intent to clear review.
 
 Review inferred properties with the owner. Update OpenSpec requirements before changing behavior.
@@ -917,8 +1004,10 @@ Use `./formal/specify impact --base origin/main` with the project's target branc
 requirements. Link production callers with `Implementation:`, native harnesses with `Test-source:`,
 imported contracts with `Dependency:` and tests with `Verify: test`. Attach checked `Evidence:`
 for `conform`, `refine` or `mutate`. Include a matching OpenSpec delta in the same diff when
-changing intent, selectors, bounds or bindings. A `Formal: none` waiver still needs a named
-passing test. Never introduce a verification exemption to silence a finding.
+changing intent, selectors, bounds or bindings. A passing `Verify: test` covers a requirement
+under strict. Mark a requirement `Invariant: yes` when it must also have a `Formal:` model. Add
+`Formal: none (reason)` only to an invariant or a requirement with no test. Delete waivers that
+`converge` lists as redundant. Never introduce a verification exemption to silence a finding.
 For positive Quint properties include a negative case with `expect=fails`.
 Distinguish observed results from hypothetical counterexamples. Run native tests to refresh reports.
 Regenerate configured receipts with `./formal/specify receipt` after fresh runs.

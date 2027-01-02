@@ -529,14 +529,21 @@ func (j *job) run(ctx context.Context, checkout string) int {
 
 // push copies the checkout and the job's files into the job's place in the VM.
 func (j *job) push(ctx context.Context, checkout string) int {
-	env, dropped := envScript(j.req.Env)
-	if len(dropped) > 0 {
-		j.r.say("%s served only the checkout and are not passed into the sealed VM", strings.Join(dropped, " and "))
-	}
-	files := map[string]string{
-		"run.sh":    runScriptAt(j.b.paths(), j.req.timeout(), j.req.Ref, checkout != ""),
-		"script.sh": j.req.Script,
-		"env.sh":    env,
+	var files map[string]string
+	if j.req.Private != nil {
+		// The key leaves this process only inside the bundle, and is zeroed once it is written.
+		files = privateFiles(j)
+		defer clear(j.req.Private.Key)
+	} else {
+		env, dropped := envScript(j.req.Env)
+		if len(dropped) > 0 {
+			j.r.say("%s served only the checkout and are not passed into the sealed VM", strings.Join(dropped, " and "))
+		}
+		files = map[string]string{
+			"run.sh":    runScriptAt(j.b.paths(), j.req.timeout(), j.req.Ref, checkout != ""),
+			"script.sh": j.req.Script,
+			"env.sh":    env,
+		}
 	}
 
 	ctx, cancel := context.WithCancel(ctx)

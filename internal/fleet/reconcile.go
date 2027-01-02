@@ -70,15 +70,32 @@ type Options struct {
 	// Load sizes elastic pools (see Pool.MaxPerWorker and autoscale.go). Nil keeps each elastic
 	// pool at its current size, clamped to its bounds.
 	Load *JobLoad
+	// VMBusy says which VMs run a job when Load is nil (`grove fleet`, which has no job queue to
+	// build a JobLoad from). Read at most once per Plan.
+	VMBusy func(context.Context) (map[string]bool, error)
+	// HoldWhenLoadUnknown makes a VM that is to be replaced or removed wait on a tick that couldn't
+	// tell which VMs are busy, as a loop must. False replaces it at once, for a one-off run.
+	HoldWhenLoadUnknown bool
+	// Replacements remembers the VMs waiting for their jobs across ticks. Nil remembers nothing.
+	Replacements *Replacements
 	// BrokerCAs, when set, rebuilds an idle shared VM that booted before its worker's credential
 	// broker made the CA it serves now (see BrokerCAs). Nil never does.
 	BrokerCAs *BrokerCAs
 	// VMFirewalls, when set, keeps shared VMs off a worker Mac that says its VM firewall is not
 	// loaded (see VMFirewalls). Nil blocks nothing.
 	VMFirewalls *VMFirewalls
+	// HostLoads, when set, keeps shared pools off a worker whose Mac is overloaded (see HostLoads).
+	// Nil holds nothing back.
+	HostLoads *HostLoads
 	// Rejoins, when set, rebuilds, once and only while idle, a VM its worker asked to have rebuilt
 	// because it never joined Nomad (see RejoinRequests). Nil never does.
 	Rejoins *RejoinRequests
+	// VMDisks, when set, rebuilds, only while idle, a shared VM that grew on its worker Mac's disk
+	// by more than its pool allows (see VMDiskGrowth). Nil never does.
+	VMDisks *VMDiskGrowth
+	// Allocs, when set, is the tripwire's view of Nomad: RemoveVM asks it right before deleting a
+	// VM it took for idle, and logs and lists a problem when a job is still on it. Nil: no tripwire.
+	Allocs LiveAllocs
 	// Now returns the current time; defaults to time.Now. Overridable for tests.
 	Now func() time.Time
 	// Logger receives Run's per-tick errors without stopping the loop. Defaults to log.Default().
@@ -104,7 +121,8 @@ func (o Options) logger() *log.Logger {
 // Reconciler makes Orchard match a fleet Spec: for every online, non-paused worker whose labels
 // satisfy a pool's WorkerSelector and that can get its image (see placement), it ensures pool.PerWorker VMs exist, pinned to that worker;
 // VMs that are no longer desired (worker gone offline/paused, selector no longer matches,
-// perWorker shrank) or whose spec has drifted are deleted.
+// perWorker shrank) or whose spec has drifted are deleted, a busy one once its job is done (see
+// replace.go).
 type Reconciler struct {
 	Client  orchard.Client
 	Spec    *Spec
@@ -128,6 +146,9 @@ type PlannedDelete struct {
 	Reason string
 	// Swap marks a VM removed to make room for another pool's (see SwapCooldown).
 	Swap bool
+	// Exception, when set, lets Apply delete the VM whatever Plan.Busy says (see RemoveVM); else
+	// Apply deletes it only if Plan.Busy shows it idle.
+	Exception DeleteException
 }
 
 // PlannedBlock is a pool the Reconciler refused to build VMs for, and why.
@@ -140,6 +161,16 @@ type PlannedBlock struct {
 type Plan struct {
 	Creates []PlannedCreate
 	Deletes []PlannedDelete
+	// Waiting lists the VMs that are to be replaced or removed once the job they run is done.
+	// Additive.
+	Waiting []PlannedWait
+	// Resume lists nodes drained for a replacement or removal that is no longer wanted.
+	Resume []PlannedResume
+	// Unchecked, when set, says why VMs are replaced without knowing whether they run a job.
+	Unchecked string
+	// Busy is which VMs ran a job as Plan saw it, set when there are Deletes: Apply hands it to
+	// RemoveVM, which deletes a VM with no Exception only if it shows that VM idle.
+	Busy BusyView
 	// Blocked lists pools whose VMs can't be built with the current configuration (see
 	// isolationProblem). A blocked pool gets no new VMs; its already-isolated VMs keep
 	// running, and any other VM of it is deleted, so a pool asked to be isolated never keeps an
@@ -162,6 +193,8 @@ type Plan struct {
 	// ImageMissing lists the workers each pool stays off because they could not get its image
 	// (see ImageHolds); it runs on its other workers meanwhile and tries them again later.
 	ImageMissing []ImageMissing
+	// Overloaded lists, per shared pool, the workers it stays off while their Macs are overloaded.
+	Overloaded []PlannedOverload
 	// ListedAt is when Plan started listing Orchard's workers: the pause bits above are no newer.
 	// PoolHealth compares it with when a snooze ended (snooze.Store.EndedAt).
 	ListedAt time.Time
@@ -175,7 +208,12 @@ type PlannedPause struct {
 
 // Empty reports whether applying this Plan would be a no-op.
 func (p Plan) Empty() bool {
-	return len(p.Creates) == 0 && len(p.Deletes) == 0
+	for _, w := range p.Waiting {
+		if len(w.Drain) > 0 {
+			return false
+		}
+	}
+	return len(p.Creates) == 0 && len(p.Deletes) == 0 && len(p.Resume) == 0
 }
 
 // BlockedError summarises Blocked as one error, or returns nil when no pool is blocked, so
@@ -212,7 +250,13 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 	unsafeHosts := make(map[string]string) // "pool/worker" → guestPasswordBlock
 	noImage := make(map[string]bool)       // "pool/worker" that can't get the pool's image for now
 	noFirewall := make(map[string]string)  // "pool/worker" → vmFirewallBlock
+	overloaded := make(map[string]string)  // "pool/worker" → overloadBlock
 	scaled := r.scale(workers, vms)
+	replace := &replacing{r: r}
+	listed := make(map[string]bool, len(workers))
+	for _, w := range workers {
+		listed[w.Name] = true
+	}
 
 	for _, pool := range r.Spec.Pools {
 		if pool.Machines() {
@@ -242,7 +286,8 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 
 		on, missing := r.placement(pool, pool.Image, workers)
 		plan.ImageMissing = append(plan.ImageMissing, missing...)
-		matched := false
+		matched, open := false, false
+		var overMatch []string
 		var pausedMatch []string
 		for _, worker := range workers {
 			if worker.SchedulingPaused && labelsContain(worker.Labels, pool.Selector()) {
@@ -270,6 +315,13 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				r.keepUnlessIdle(pool, worker.Name, vms, desired)
 				continue
 			}
+			if why := r.overloadBlock(pool, worker.Name); why != "" {
+				// As on a snoozed Mac: the sweep deletes the idle VMs and drains the busy ones.
+				matched = true
+				overloaded[pool.Name+"/"+worker.Name] = why
+				overMatch = append(overMatch, worker.Name+": "+why)
+				continue
+			}
 			if !on[worker.Name] {
 				// This worker can't get the pool's image for now (ImageHolds), so the pool runs on
 				// the others; with none left the pool is unmatched and its jobs fall back. A VM of
@@ -278,7 +330,7 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				r.keepBusy(pool, worker.Name, vms, desired)
 				continue
 			}
-			matched = true
+			matched, open = true, true
 
 			indexes := scaled.poolIndexes(pool.Name, worker.Name)
 			if !pool.Elastic() {
@@ -294,6 +346,10 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				spec := r.vmSpec(pool, worker, name)
 
 				existing, ok := findVM(vms, name)
+				exc := NotExcepted
+				if pool.Isolated() {
+					exc = ExceptSealed
+				}
 				reason := "spec changed"
 				if ok {
 					if why := driftReason(spec, existing); why != "" {
@@ -302,24 +358,49 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 				}
 				if ok && !specDrifted(spec, existing) {
 					why, due := r.unhealthyVMDue(existing)
+					if why != "" && exc == NotExcepted {
+						exc = ExceptDead
+					}
 					if why == "" {
 						why, due = r.staleBrokerCA(pool, worker.Name, existing), true
 					}
 					if why == "" {
 						why, due = r.rejoinRebuild(pool, worker.Name, existing), true
 					}
+					if why == "" {
+						why, due = r.diskFull(pool, worker.Name, existing), true
+					}
 					if why == "" || !due {
-						continue // already up to date, or unhealthy too recently to rebuild yet
+						// Already up to date, or unhealthy too recently to rebuild yet, unless its TTL
+						// is near: then it is replaced as soon as it is idle.
+						if pool.Isolated() {
+							continue
+						}
+						if !replace.ttlDue(ctx, existing) {
+							replace.resume(ctx, &plan, existing)
+							continue
+						}
+						why = "nearing its TTL"
+						var wait bool
+						if wait, exc = replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, why, existing); wait {
+							continue
+						}
 					}
 					reason = why
+				} else if ok && !pool.Isolated() {
+					var wait bool
+					if wait, exc = replace.waitsForJob(ctx, &plan, pool.Name, worker.Name, reason, existing); wait {
+						continue
+					}
 				}
 
 				if ok {
 					plan.Deletes = append(plan.Deletes, PlannedDelete{
-						Name:   name,
-						Pool:   pool.Name,
-						Worker: worker.Name,
-						Reason: reason,
+						Name:      name,
+						Pool:      pool.Name,
+						Worker:    worker.Name,
+						Reason:    reason,
+						Exception: exc,
 					})
 				}
 
@@ -330,6 +411,10 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 					Reason: scaled.createReasons[name],
 				})
 			}
+		}
+		if len(overMatch) > 0 {
+			sort.Strings(overMatch)
+			plan.Overloaded = append(plan.Overloaded, PlannedOverload{Pool: pool.Name, Workers: overMatch, Only: !open})
 		}
 		if len(pausedMatch) > 0 && !pool.Isolated() {
 			sort.Strings(pausedMatch)
@@ -368,23 +453,54 @@ func (r *Reconciler) Plan(ctx context.Context) (Plan, error) {
 			reason = "unsafe: " + problem
 		} else if problem, ok := noFirewall[pool+"/"+worker]; ok {
 			reason = "unsafe: " + problem
+		} else if why, ok := overloaded[pool+"/"+worker]; ok {
+			reason = "this Mac is overloaded (" + why + ")"
 		} else if why, ok := scaled.deleteReasons[vm.Name]; ok {
 			reason = why
 		} else if noImage[pool+"/"+worker] {
 			reason = "this worker can't get the pool's image; the pool runs on the others"
 		}
 
+		// A VM that is merely not wanted waits for its job like one being replaced: a paused or
+		// snoozed Mac, a smaller perWorker, a changed workerSelector, a removed pool. One that must
+		// go for safety does not, nor one of a worker the fleet no longer sees (removed, or cut off
+		// by the emergency kill switch), nor a sealed VM, which its runner looks after.
+		_, unsafeHost := unsafeHosts[pool+"/"+worker]
+		_, unfenced := noFirewall[pool+"/"+worker]
+		_, blockedPool := blocked[pool]
+		var exc DeleteException
+		switch {
+		case unsafeHost || unfenced || blockedPool:
+			exc = ExceptSafety
+		case !listed[worker]:
+			exc = ExceptCutoff
+		case IsolatedVM(vm):
+			exc = ExceptSealed
+		default:
+			var wait bool
+			if wait, exc = replace.waitsForJob(ctx, &plan, pool, hostOf(vm, worker), reason, vm); wait {
+				continue
+			}
+		}
+
 		plan.Deletes = append(plan.Deletes, PlannedDelete{
-			Name:   vm.Name,
-			Pool:   pool,
-			Worker: hostOf(vm, worker),
-			Reason: reason,
-			Swap:   scaled.swaps[vm.Name],
+			Name:      vm.Name,
+			Pool:      pool,
+			Worker:    hostOf(vm, worker),
+			Reason:    reason,
+			Swap:      scaled.swaps[vm.Name],
+			Exception: exc,
 		})
+	}
+	if len(plan.Deletes) > 0 {
+		busy, known, _ := replace.load(ctx)
+		plan.Busy = BusyView{Known: known, Busy: busy}
 	}
 
 	sort.Slice(plan.Creates, func(i, j int) bool { return plan.Creates[i].Spec.Name < plan.Creates[j].Spec.Name })
 	sort.Slice(plan.Deletes, func(i, j int) bool { return plan.Deletes[i].Name < plan.Deletes[j].Name })
+	sort.Slice(plan.Waiting, func(i, j int) bool { return plan.Waiting[i].Name < plan.Waiting[j].Name })
+	sort.Slice(plan.Resume, func(i, j int) bool { return plan.Resume[i].Name < plan.Resume[j].Name })
 
 	return plan, nil
 }
@@ -441,17 +557,31 @@ func (r *Reconciler) unhealthyVMDue(vm orchard.VM) (why string, due bool) {
 	return why, vm.CreatedAt.IsZero() || r.Options.now().Sub(vm.CreatedAt) >= FailedVMRetry
 }
 
-// Apply executes a Plan: deletes first (so a spec-changed VM's old copy is gone before its
+// Apply executes a Plan: node drains and resumes (see Plan.Waiting), then deletes (so a spec-changed VM's old copy is gone before its
 // replacement is created), then creates.
 func (r *Reconciler) Apply(ctx context.Context, plan Plan) error {
+	r.drainAndResume(ctx, plan)
 	r.drainBeforeDelete(ctx, plan.Deletes)
+	refused := map[string]bool{}
 	for _, d := range plan.Deletes {
-		if err := r.Client.DeleteVM(ctx, d.Name); err != nil {
+		err := RemoveVM(ctx, Remover{Orchard: r.Client, Allocs: r.Options.Allocs}, VMRemoval{
+			Name: d.Name, Reason: d.Reason, Exception: d.Exception, Busy: plan.Busy,
+		})
+		if errors.Is(err, ErrVMBusy) {
+			// Kept until a tick sees it idle; its replacement waits with it.
+			r.Options.logger().Printf("fleet: %v", err)
+			refused[d.Name] = true
+			continue
+		}
+		if err != nil {
 			return fmt.Errorf("delete vm %s: %w", d.Name, err)
 		}
 	}
 
 	for _, c := range plan.Creates {
+		if refused[c.Spec.Name] {
+			continue
+		}
 		spec, err := withGuestPassword(c.Spec)
 		if err != nil {
 			return fmt.Errorf("create vm %s: %w", c.Spec.Name, err)
@@ -569,6 +699,10 @@ func (r *Reconciler) Run(ctx context.Context, interval time.Duration) error {
 		}
 		lastBlocked = blocked
 
+		for _, w := range r.Options.Replacements.Announce(plan.Waiting) {
+			logger.Printf("fleet: %s is waiting for its job before it goes (%s)", w.Name, w.Reason)
+		}
+
 		if err := r.Apply(ctx, plan); err != nil {
 			logger.Printf("fleet: apply failed: %v", err)
 		}
@@ -639,7 +773,10 @@ func (r *Reconciler) vmSpec(pool Pool, w orchard.Worker, name string) orchard.VM
 
 	if pool.Isolated() {
 		spec.Softnet = true
-		spec.SoftnetBlock = []string{softnetBlockHost}
+		spec.SoftnetBlock = softnetBlock(pool)
+	}
+	if pool.PrivateModels != nil && pool.Offline() && pool.MacOS() {
+		spec.HostDirs = append(spec.HostDirs, orchard.HostDir{Name: PrivateModelsShare, Path: PrivateModelsPath, ReadOnly: true})
 	}
 
 	return spec
@@ -701,7 +838,8 @@ func findVM(vms []orchard.VM, name string) (orchard.VM, bool) {
 }
 
 // placement is the set of workers pool's VMs belong on now: every online, unpaused worker that
-// its WorkerSelector allows, that can run it (guestPasswordBlock) and that has not failed to get
+// its WorkerSelector allows, that can run it (guestPasswordBlock), whose Mac is not overloaded
+// (HostLoads) and that has not failed to get
 // image, the pool's effective image, too recently to try again (ImageHolds.missingOn). Nothing
 // here names a Mac: which Macs run a pool follows from which ones are up and what they can run.
 // missing lists the workers left out for the image, for the plan.
@@ -709,7 +847,8 @@ func (r *Reconciler) placement(pool Pool, image string, workers []orchard.Worker
 	on = map[string]bool{}
 	gone := r.Options.Images.missingOn(pool, image, r.Options.now())
 	for _, w := range workers {
-		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.Selector()) || guestPasswordBlock(pool, w) != "" {
+		if w.Offline || w.SchedulingPaused || !labelsContain(w.Labels, pool.Selector()) || guestPasswordBlock(pool, w) != "" ||
+			r.overloadBlock(pool, w.Name) != "" {
 			continue
 		}
 		if m, ok := gone[w.Name]; ok {

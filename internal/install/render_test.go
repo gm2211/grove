@@ -169,6 +169,7 @@ func TestRenderNomadSandboxClientConfig(t *testing.T) {
 		`bind_addr = "127.0.0.1"`,
 		"  http = 4656\n  rpc  = 4657\n  serf = 4658\n",
 		`  servers = ["100.64.0.5:4647"]`,
+		"  gc_disk_usage_threshold  = 100\n  gc_inode_usage_threshold = 100\n  gc_max_allocs            = 50\n",
 		`    grove_sandbox_host = "true"`,
 		"tls {\n  rpc                    = true\n  ca_file                = \"/tls/ca.pem\"\n" +
 			"  cert_file              = \"/tls/node.pem\"\n  key_file               = \"/tls/node-key.pem\"\n" +

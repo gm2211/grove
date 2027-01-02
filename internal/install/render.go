@@ -19,7 +19,11 @@ type LaunchAgentSpec struct {
 	// SessionCreate gives a LaunchDaemon its own security (audit) session instead of none. Without
 	// one, a GUI-ish child (tart run) gets attached to the console user's login session and checks
 	// in there as a foreground app: it flashed in that user's Dock and ran inside their session.
-	SessionCreate               bool
+	SessionCreate bool
+	// Background makes a LaunchAgent loadable in the user/<uid> domain of an account with no screen
+	// session. Without it launchd takes an agent for the screen session's only, and refuses to
+	// bootstrap it there ("5: Input/output error").
+	Background                  bool
 	Program                     string
 	Args                        []string
 	WorkingDir                  string
@@ -51,6 +55,12 @@ var launchAgentTemplate = template.Must(template.New("launchagent").Parse(`<?xml
 {{- if .SessionCreate}}
 	<key>SessionCreate</key>
 	<true/>
+{{- end}}
+{{- if .Background}}
+	<key>LimitLoadToSessionType</key>
+	<array>
+		<string>Background</string>
+	</array>
 {{- end}}
 {{- if .WorkingDir}}
 	<key>WorkingDirectory</key>
@@ -218,6 +228,19 @@ type NomadSandboxClientConfigSpec struct {
 	TLS    NomadTLSFiles
 }
 
+// nomadSandboxClientGC keeps a finished job's log readable whatever this disk's use. By default a
+// Nomad client deletes a finished allocation at once while its disk is over 80% full, which on a
+// Mac with a full disk is before anyone can read the log: a private job's sealed answer was lost
+// 66 ms after the job ended. This client's allocations hold only a runner's log, so deleting them
+// frees nothing worth having; the newest 50 stay, and that bounds them.
+const nomadSandboxClientGC = `
+  # Keep finished jobs' logs whatever the disk use; the newest 50 allocations bound them.
+  gc_disk_usage_threshold  = 100
+  gc_inode_usage_threshold = 100
+  gc_max_allocs            = 50
+
+`
+
 var nomadSandboxClientConfigTemplate = template.Must(template.New("nomad-sandbox-client").Parse(`# Managed by grove install. Re-run ` + "`grove install --role control-plane`" + ` to regenerate.
 #
 # The control plane's own Nomad client, for one kind of job only: ` + "`grove sandbox run`" + `, which drives
@@ -243,7 +266,7 @@ advertise {
 
 client {
   enabled = true
-  servers = ["{{.Server}}"]
+` + nomadSandboxClientGC + `  servers = ["{{.Server}}"]
   meta {
     grove_sandbox_host = "true"
   }

@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -22,10 +23,18 @@ type fsNomad struct {
 	files map[string]string
 	reads []string
 	lists int
+	// blips is how many listings fail first, as a VM whose connection to Nomad dropped does.
+	blips int
+	// onRead runs when a file is opened.
+	onRead func()
 }
 
 func (f *fsNomad) ListAllocDir(_ context.Context, _, path string) ([]nomad.AllocFile, error) {
 	f.lists++
+	if f.blips > 0 {
+		f.blips--
+		return nil, errors.New("Unexpected response code: 500 (No path to node)")
+	}
 	entries, ok := f.dirs[path]
 	if !ok {
 		return nil, fmt.Errorf("Unexpected response code: 500 (open %s: no such file or directory)", path)
@@ -35,6 +44,9 @@ func (f *fsNomad) ListAllocDir(_ context.Context, _, path string) ([]nomad.Alloc
 
 func (f *fsNomad) ReadAllocFile(_ context.Context, _, path string, limit int64) (io.ReadCloser, error) {
 	f.reads = append(f.reads, path)
+	if f.onRead != nil {
+		f.onRead()
+	}
 	return io.NopCloser(io.LimitReader(strings.NewReader(f.files[path]), limit)), nil
 }
 
@@ -125,6 +137,37 @@ func TestSharedPoolAgentJobArtifactsAreCollected(t *testing.T) {
 	}
 }
 
+// Whoever first sees the job ended may hang up during the copy. The files still reach the store and
+// the job's list.
+func TestSharedPoolArtifactsSurviveACallerThatHangsUp(t *testing.T) {
+	const dir = sharedArtifactsDir
+	nc := &fsNomad{
+		fakeNomad: &fakeNomad{},
+		dirs:      map[string][]nomad.AllocFile{dir: {{Name: "app.tar.gz", Size: 3, Mode: "-rw-r--r--"}}},
+		files:     map[string]string{dir + "/app.tar.gz": "app"},
+	}
+	svc, _ := sharedArtifactsService(t, nc, nil)
+	job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "macos", Repo: "https://example.com/r.git", Script: "true"})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	finishJob(nc.fakeNomad, 0)
+
+	ctx, hangUp := context.WithCancel(context.Background())
+	nc.onRead = hangUp
+	_, _ = svc.Get(ctx, job.ID)
+	if ctx.Err() == nil {
+		t.Fatal("the copy never started")
+	}
+	got, err := svc.Get(context.Background(), job.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.ArtifactsError != "" || len(got.Artifacts) != 1 || got.Artifacts[0].Path != "app.tar.gz" {
+		t.Fatalf("artifacts = %+v, error %q", got.Artifacts, got.ArtifactsError)
+	}
+}
+
 // A file that comes back shorter than its listing said is not stored as if it were whole.
 func TestSharedPoolArtifactCutShortIsNotStored(t *testing.T) {
 	const dir = sharedArtifactsDir
@@ -190,5 +233,46 @@ func TestSharedPoolArtifactsOnlyForSharedBuildAndAgentJobs(t *testing.T) {
 	}
 	if got.Status != StatusFailed || len(got.Artifacts) != 0 {
 		t.Fatalf("job with no ./artifacts = %s with %v", got.Status, got.Artifacts)
+	}
+}
+
+// On 2026-12-31 four agent jobs on one VM read success with an empty artifacts list: the VM's disk was
+// over Nomad's limit, so Nomad deleted each job, work included, the moment it ended. That must not
+// read like a job that left nothing.
+func TestSharedPoolJobWhoseFilesAreGoneSaysSo(t *testing.T) {
+	sharedArtifactRetryWait = 0
+	t.Cleanup(func() { sharedArtifactRetryWait = 2 * time.Second })
+	bundle := []nomad.AllocFile{{Name: "work.bundle.b64", Size: 2, Mode: "-rw-r--r--"}}
+	for _, tc := range []struct {
+		name  string
+		dirs  map[string][]nomad.AllocFile
+		blips int
+		files int
+		want  string
+	}{
+		{name: "left nothing", dirs: map[string][]nomad.AllocFile{sharedStateDir: {}}},
+		{name: "deleted by Nomad", want: "the VM deleted the job's files"},
+		{name: "a dropped connection", dirs: map[string][]nomad.AllocFile{sharedArtifactsDir: bundle}, blips: sharedArtifactTries - 1, files: 1},
+		{name: "a lost connection", dirs: map[string][]nomad.AllocFile{sharedArtifactsDir: bundle}, blips: 100, want: "No path to node"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nc := &fsNomad{fakeNomad: &fakeNomad{}, dirs: tc.dirs, blips: tc.blips, files: map[string]string{sharedArtifactsDir + "/work.bundle.b64": "Yg"}}
+			svc, _ := sharedArtifactsService(t, nc, nil)
+			job, _, err := svc.Submit(context.Background(), JobRequest{Kind: KindBuild, Pool: "macos", Repo: "https://example.com/r.git", Script: "true"})
+			if err != nil {
+				t.Fatalf("Submit: %v", err)
+			}
+			finishJob(nc.fakeNomad, 0)
+			got, err := svc.Get(context.Background(), job.ID)
+			if err != nil {
+				t.Fatalf("Get: %v", err)
+			}
+			if got.Status != StatusSuccess || len(got.Artifacts) != tc.files {
+				t.Fatalf("status = %s, artifacts = %+v; want success with %d", got.Status, got.Artifacts, tc.files)
+			}
+			if (tc.want == "") != (got.ArtifactsError == "") || !strings.Contains(got.ArtifactsError, tc.want) {
+				t.Fatalf("artifactsError = %q, want %q", got.ArtifactsError, tc.want)
+			}
+		})
 	}
 }

@@ -2,10 +2,14 @@ package install
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/gm2211/grove/internal/config"
 )
 
 // Waits of HealOrchardController, variables so tests don't sleep.
@@ -39,8 +43,8 @@ type ControllerHeal struct {
 //     ORCHARD_BOOTSTRAP_ADMIN_TOKEN in its environment, is reloaded onto it (bootout, then
 //     bootstrap: launchd keeps a job's old arguments and environment until then).
 //
-// The caller decides when: only while no job is pending or running (the reload pauses scheduling
-// for seconds; running VMs keep running and workers reconnect). After a reload it waits for
+// The caller decides when: never while a job reaches its VM through Orchard (the reload pauses
+// scheduling for seconds; running VMs keep running and workers reconnect). After a reload it waits for
 // reachable to succeed; if it never does, it puts back a plist with the arguments that were
 // running (never the token) and reloads that, so a bad render can't take the fleet down. The token
 // value is never read: only its name is compared.
@@ -53,12 +57,16 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 	if err != nil {
 		return heal, err
 	}
-	program, args, ok := expectedControllerUnit(opts, cfg)
+	if err := updateControllerOrchard(ctx, r, opts, cfgDir, cfg, &heal); err != nil {
+		return heal, err
+	}
+	program, args, ok := expectedControllerUnit(ctx, r, opts, cfg)
 	if !ok {
 		return heal, nil // nothing to render from: the doctor says so
 	}
 	plistPath := filepath.Join(opts.LaunchAgentsDir(), orchardControllerLabel+".plist")
-	want, err := renderControllerPlist(opts, cfgDir, program, args)
+	background := controllerInBackground(ctx, r, plistPath)
+	want, err := renderControllerPlist(opts, cfgDir, program, args, background)
 	if err != nil {
 		return heal, err
 	}
@@ -86,15 +94,26 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 	}
 
 	// What to go back to: the arguments that were running, with the rendered environment (so
-	// never a bootstrap token). Without them, the old plist on disk.
-	rollback := string(onDisk)
-	if run, ok := inspectRunningController(ctx, r, opts); ok && len(run.Argv) > 0 {
-		if s, err := renderControllerPlist(opts, cfgDir, run.Argv[0], run.Argv[1:]); err == nil {
-			rollback = s
-		}
+	// never a bootstrap token). Without them there is no way back, so nothing is reloaded.
+	domain, _, loaded := loadedController(ctx, r)
+	run, ok := inspectRunningController(ctx, r, opts)
+	if !loaded || !ok || len(run.Argv) == 0 {
+		return heal, errors.New("could not read the running controller's arguments, so it was not reloaded")
 	}
-	if err := reloadController(ctx, r, plistPath); err != nil {
+	rollback, err := renderControllerPlist(opts, cfgDir, run.Argv[0], run.Argv[1:], background)
+	if err != nil {
 		return heal, err
+	}
+	if err := reloadController(ctx, r, domain, plistPath); err != nil {
+		// The job is out of launchd now: never leave the fleet without a controller.
+		if werr := writeFile(plistPath, rollback); werr != nil {
+			return heal, fmt.Errorf("%w; putting the old plist back failed too: %v", err, werr)
+		}
+		heal.RolledBack = true
+		if rerr := reloadController(ctx, r, domain, plistPath); rerr != nil {
+			return heal, fmt.Errorf("%w; loading the old plist failed too: %v", err, rerr)
+		}
+		return heal, fmt.Errorf("%w; put back what was running", err)
 	}
 	heal.Restarted = true
 	if err := waitReachable(ctx, reachable); err == nil {
@@ -104,30 +123,51 @@ func HealOrchardController(ctx context.Context, r Runner, opts Options, cfgDir s
 			return heal, fmt.Errorf("the reloaded controller never answered (%v), and putting the old plist back failed: %w", err, werr)
 		}
 		heal.RolledBack = true
-		if rerr := reloadController(ctx, r, plistPath); rerr != nil {
+		if rerr := reloadController(ctx, r, domain, plistPath); rerr != nil {
 			return heal, fmt.Errorf("the reloaded controller never answered (%v), and reloading the old one failed: %w", err, rerr)
 		}
 		return heal, fmt.Errorf("the reloaded controller never answered (%v); put back what was running", err)
 	}
 }
 
+// updateControllerOrchard puts the pinned Orchard in place when fleet.yaml has a private pool and the
+// installed one can't be told to allow its model folder, so the reload that follows can. A symlink
+// is the worker app's binary, which this Mac's worker install updates.
+func updateControllerOrchard(ctx context.Context, r Runner, opts Options, cfgDir string, cfg *config.Config, heal *ControllerHeal) error {
+	fleetPath := cfg.Fleet
+	if fleetPath == "" {
+		fleetPath = filepath.Join(cfgDir, "fleet.yaml")
+	}
+	program := filepath.Join(orchardBinDir(opts), orchardBinName)
+	if _, models := fleetHostDirs(fleetPath); !models || orchardTakesHostDirPolicies(ctx, r, program) {
+		return nil
+	}
+	if info, err := os.Lstat(program); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	if err := ensureOrchardBinary(ctx, r, opts, program, io.Discard); err != nil {
+		return fmt.Errorf("update the controller's Orchard for the private pool: %w", err)
+	}
+	heal.Why = append(heal.Why, "the controller's Orchard could not allow the private pool's model folder")
+	return os.WriteFile(orchardCommitPath(program), []byte(OrchardForkCommit+"\n"), 0o644)
+}
+
 // renderControllerPlist renders the controller's LaunchAgent as the control-plane install does.
-func renderControllerPlist(opts Options, cfgDir, program string, args []string) (string, error) {
+func renderControllerPlist(opts Options, cfgDir, program string, args []string, background bool) (string, error) {
 	logDir := opts.LogDir()
 	return RenderLaunchAgent(LaunchAgentSpec{
 		Label: orchardControllerLabel, Program: program, Args: args,
 		Env:       map[string]string{"ORCHARD_HOME": controlPlaneOrchardHome(cfgDir)},
-		KeepAlive: true, RunAtLoad: true,
+		KeepAlive: true, RunAtLoad: true, Background: background,
 		StdoutPath: filepath.Join(logDir, "orchard-controller.log"),
 		StderrPath: filepath.Join(logDir, "orchard-controller.err.log"),
 	})
 }
 
-// reloadController boots the controller's job out of this user's GUI domain and back in from
+// reloadController boots the controller's job out of domain (loadedController's) and back in from
 // plistPath. Bootstrap right after bootout can fail while launchd still tears the old job down,
 // so it is retried briefly.
-func reloadController(ctx context.Context, r Runner, plistPath string) error {
-	domain := fmt.Sprintf("gui/%d", os.Getuid())
+func reloadController(ctx context.Context, r Runner, domain, plistPath string) error {
 	_, _, _ = r.Run(ctx, "launchctl", "bootout", domain+"/"+orchardControllerLabel)
 	var err error
 	for i := 0; i < 5; i++ {

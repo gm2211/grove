@@ -20,6 +20,10 @@ type Pool struct {
 	Memory    uint64   `yaml:"memory" json:"memory"` // MiB
 	DiskSize  uint64   `yaml:"disk,omitempty" json:"disk,omitempty"`
 	TTL       Duration `yaml:"ttl,omitempty" json:"ttl,omitempty"`
+	// RecycleDiskGiB rebuilds an idle VM of this pool once it holds this many GB of its worker
+	// Mac's disk (VMDisks). Unset: DefaultMacOSRecycleDiskGiB for a macOS pool, off for Linux;
+	// negative turns it off.
+	RecycleDiskGiB int `yaml:"recycleDiskGiB,omitempty" json:"recycleDiskGiB,omitempty"`
 	// Labels are sent to Orchard as the created VM's labels, in addition to the
 	// org.cirruslabs.orchard.worker-name pin grove always sets (see internal/orchard/client.go
 	// vmToV1). Orchard's scheduler treats a VM's labels as a hard selector — it only ever places
@@ -72,6 +76,10 @@ type Pool struct {
 	// Orchard worker label WorkerLabelXcode; one without Xcode still runs the pool's VMs, just
 	// without it. BuildVersion, when set, narrows sharing to Macs whose Xcode is that build.
 	HostXcode *HostXcodeConfig `yaml:"hostXcode,omitempty" json:"hostXcode,omitempty"`
+	// PrivateModels lets this pool run private jobs (docs/PRIVATE-JOBS.md) on these local models.
+	// Only for a `network: offline` macOS pool. Each worker Mac shares PrivateModelsPath read-only
+	// with the pool's guests.
+	PrivateModels *PrivateModelsConfig `yaml:"privateModels,omitempty" json:"privateModels,omitempty"`
 	// JobCPU/JobMemory are this pool's per-JOB Nomad resource defaults (MHz / MiB) — they size the
 	// `resources` block of every build/agent/shell job dispatched against this pool (see
 	// dispatch.PoolConfig, threaded through by internal/cli/serve.go's poolConfigs). These are
@@ -134,16 +142,22 @@ type PoolGPU struct {
 func (p Pool) Nodes() bool { return p.GPU != nil && p.GPU.Backend == compute.BackendCUDA }
 
 // Selector is the labels a worker must carry to run p's VMs: WorkerSelector, plus the GPU label of
-// a GPU pool, so a pool for the Mac's GPU never lands on a Mac without one.
+// a GPU pool, so a pool for the Mac's GPU never lands on a Mac without one, and the model folder's
+// label of a private pool, so its VMs never land on a Mac with no model to share.
 func (p Pool) Selector() map[string]string {
-	if p.GPU == nil {
+	if p.GPU == nil && p.PrivateModels == nil {
 		return p.WorkerSelector
 	}
-	out := make(map[string]string, len(p.WorkerSelector)+1)
+	out := make(map[string]string, len(p.WorkerSelector)+2)
 	for k, v := range p.WorkerSelector {
 		out[k] = v
 	}
-	out[compute.LabelBackend] = string(p.GPU.Backend)
+	if p.GPU != nil {
+		out[compute.LabelBackend] = string(p.GPU.Backend)
+	}
+	if p.PrivateModels != nil {
+		out[WorkerLabelPrivateModels] = "true"
+	}
 	return out
 }
 
@@ -252,7 +266,32 @@ type HostXcodeConfig struct {
 	// one it lacks as it starts, with `xcodebuild -downloadComponent` through the worker's broker
 	// proxy. Best effort: a failed download is logged and the VM still takes jobs.
 	Components []string `yaml:"components,omitempty" json:"components,omitempty"`
+	// Platforms, optional, names simulator platforms (iOS, watchOS, tvOS, visionOS) whose
+	// runtime a shared VM that mounts Xcode downloads before it takes jobs, with `xcodebuild
+	// -downloadPlatform` through the worker's broker proxy: simulator runtimes are guest-local,
+	// so sharing the app brings none, and a job user cannot install one (it needs root). Best
+	// effort, like components: a failed download is logged and the VM still takes jobs.
+	Platforms []string `yaml:"platforms,omitempty" json:"platforms,omitempty"`
 }
+
+// PrivateModelsConfig names the models a pool's private jobs may use and the server that runs
+// them, all inside PrivateModelsPath on each worker Mac.
+type PrivateModelsConfig struct {
+	// Models are directory names under PrivateModelsPath, one per model.
+	Models []string `yaml:"models" json:"models"`
+	// Server is the OpenAI-compatible model server program, relative to PrivateModelsPath (a
+	// self-contained environment there, e.g. "mlx/bin/mlx_lm.server"). It takes --host, --port,
+	// --model and --log-level.
+	Server string `yaml:"server" json:"server"`
+}
+
+// PrivateModelsPath is the one host directory a worker Mac shares with private jobs' guests,
+// read-only, as "grove-models": a fixed place outside every home directory, so a model share can
+// never carry a host secret.
+const PrivateModelsPath = "/Users/Shared/grove-models"
+
+// PrivateModelsShare is the share's name: the guest sees it at /Volumes/My Shared Files/grove-models.
+const PrivateModelsShare = "grove-models"
 
 // DefaultHostXcodePath is the Xcode a worker Mac shares with its VMs, and the one its
 // WorkerLabelXcode label reports.
@@ -261,6 +300,11 @@ const DefaultHostXcodePath = "/Applications/Xcode.app"
 // WorkerLabelXcode is the Orchard worker label (key) whose value is the ProductBuildVersion of the
 // Xcode installed on that Mac, set by the worker wrapper each time it starts. Absent: no Xcode.
 const WorkerLabelXcode = "xcode"
+
+// WorkerLabelPrivateModels is the Orchard worker label (key) a Mac carries, with the value "true",
+// while PrivateModelsPath holds something, set by the worker wrapper each time it starts. A pool
+// with privateModels runs only on such a Mac (Pool.Selector).
+const WorkerLabelPrivateModels = "private-models"
 
 // Built-in per-job Nomad resource defaults (MHz / MiB) used when a pool doesn't set
 // jobCPU/jobMemory in fleet.yaml. Deliberately modest — enough for a typical CI/agent script

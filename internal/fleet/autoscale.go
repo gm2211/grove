@@ -31,7 +31,7 @@ const (
 type JobLoad struct {
 	// Waiting counts, per pool, the jobs waiting unplaced in it.
 	Waiting map[string]int
-	// Busy has an entry for each VM whose Nomad node has joined: true while it runs a job. A VM
+	// Busy has an entry for each VM whose Nomad node has joined: true while it has a job, running or being set up. A VM
 	// whose node is down or disconnected with a job still on it is in Busy as true too.
 	Busy map[string]bool
 	// IdleSince is when each joined, idle VM was first seen idle.

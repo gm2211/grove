@@ -155,3 +155,42 @@ func TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes(t *testing.T) {
 		t.Fatalf("a version it no longer runs: %+v", got)
 	}
 }
+
+// 2027-01-01: an update rebuilt a Mac's VMs, the check found none up, and the rollout stopped for a
+// version that was fine.
+func TestWatch_VMsStillBootingAfterAnUpdateProveNothing(t *testing.T) {
+	notReady := Result{Done: true, VMs: []VMResult{{VM: "l", Status: StatusOK}, {VM: "m", Status: StatusNotReady, Detail: "no node"}}}
+	for name, res := range map[string]Result{"no VM": noVM, "not in Nomad": notReady} {
+		f := newWatchWorld()
+		f.pass(time.Hour)
+		f.version, f.answer = "0.1.9", res
+		f.pass(CheckAfterUpdate + 5*time.Minute)
+		if got := f.Proof("a", "0.1.9"); got != (Proof{}) {
+			t.Errorf("%s: proof while VMs boot: %+v", name, got)
+		}
+		f.answer = passed
+		f.pass(BootRetry + time.Minute)
+		if got := f.Proof("a", "0.1.9"); got != (Proof{Passed: true}) {
+			t.Errorf("%s: not proven soon after the VMs came up: %+v", name, got)
+		}
+	}
+}
+
+func TestWatch_BootingExcusesOnlyVMsThatAreNotUpAndNotForLong(t *testing.T) {
+	f := newWatchWorld()
+	f.pass(time.Hour)
+	f.version, f.answer = "0.1.9", noVM
+	f.pass(BootGrace + 2*time.Minute)
+	if got := f.Proof("a", "0.1.9"); got != (Proof{Failing: true}) {
+		t.Errorf("no VM came up within the grace: %+v", got)
+	}
+
+	f = newWatchWorld()
+	f.pass(time.Hour)
+	f.version = "0.1.9"
+	f.answer = Result{Done: true, VMs: []VMResult{{VM: "l", Status: StatusNotReady}, {VM: "m", Status: StatusFailed, Detail: "exit 1"}}}
+	f.pass(CheckAfterUpdate + 2*time.Minute)
+	if got := f.Proof("a", "0.1.9"); got != (Proof{Failing: true}) {
+		t.Errorf("a VM that took the job and did not run it: %+v", got)
+	}
+}

@@ -3,6 +3,8 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,10 +55,75 @@ const (
 	// GroveRefusedHeader names the version the worker went back from, so a rollout of it stops
 	// even when the control plane has restarted since.
 	GroveRefusedHeader = "Grove-Refused"
+	// GroveHostLoadHeader carries how loaded the worker's whole Mac is (fleet.HostLoad), so that grove
+	// can hold back from an overloaded one; a grove older than this header sends none.
+	GroveHostLoadHeader = "Grove-Host-Load"
 	// GroveSitesHeader lists the sites beyond the base list that jobs reached through the worker's
 	// broker (broker.Sites), comma-separated.
 	GroveSitesHeader = "Grove-Other-Sites"
+	// GroveVMDisksHeader carries how many GB of the worker Mac's disk each of its running VMs
+	// holds ("name=gb,name=gb"), so the fleet reconciler can rebuild an idle one that grew past
+	// its pool's limit (fleet.VMDisks). Names and numbers only.
+	GroveVMDisksHeader = "Grove-Vm-Disks"
 )
+
+// maxVMDisks bounds the VMs one report names.
+const maxVMDisks = 32
+
+// FormatVMDisks writes sizes as the GroveVMDisksHeader value, by name, for a stable header.
+func FormatVMDisks(sizes map[string]int) string {
+	names := make([]string, 0, len(sizes))
+	for n := range sizes {
+		if validVMDiskName(n) && sizes[n] >= 0 {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	if len(names) > maxVMDisks {
+		names = names[:maxVMDisks]
+	}
+	parts := make([]string, len(names))
+	for i, n := range names {
+		parts[i] = n + "=" + strconv.Itoa(sizes[n])
+	}
+	return strings.Join(parts, ",")
+}
+
+// ParseVMDisks reads a GroveVMDisksHeader value strictly: a malformed pair is left out, never
+// guessed at.
+func ParseVMDisks(v string) map[string]int {
+	out := map[string]int{}
+	if v == "" {
+		return nil
+	}
+	for _, pair := range strings.Split(v, ",") {
+		if len(out) >= maxVMDisks {
+			break
+		}
+		name, gb, ok := strings.Cut(pair, "=")
+		n, err := strconv.Atoi(gb)
+		if !ok || err != nil || n < 0 || n > 1_000_000 || !validVMDiskName(name) {
+			continue
+		}
+		out[name] = n
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func validVMDiskName(n string) bool {
+	if n == "" || len(n) > 63 {
+		return false
+	}
+	for _, c := range n {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
 
 // Update modes: how a grove keeps itself current.
 const (
@@ -96,12 +163,16 @@ type GroveReport struct {
 	// Keychain is whether the reporting worker Mac's login keychain is unlocked for its VMs
 	// ("unlocked", "locked" or "unlock-failed"; "" when it doesn't say).
 	Keychain string `json:"keychain,omitempty"`
+	// HostLoad is how loaded the reporting worker's Mac is; nil when it doesn't say.
+	HostLoad *fleet.HostLoad `json:"hostLoad,omitempty"`
 	// Refused is the version this machine went back from because no job ran on it, until
 	// it runs a newer one; else "".
 	Refused string `json:"refused,omitempty"`
 	// OtherSites are the sites beyond the base list that jobs reached from this worker since its
 	// broker started. For an operator's eyes: a site's name can say what a job works on.
 	OtherSites []string `json:"otherSites,omitempty"`
+	// VMDisks is how many GB of this worker Mac's disk each running VM holds, by VM name.
+	VMDisks map[string]int `json:"vmDisks,omitempty"`
 }
 
 // SetHeaders writes r into h as the report headers.
@@ -119,8 +190,14 @@ func (r GroveReport) SetHeaders(h http.Header) {
 	set(GroveVMFirewallHeader, r.VMFirewall)
 	set(GroveKeychainHeader, r.Keychain)
 	set(GroveRefusedHeader, r.Refused)
+	if r.HostLoad != nil {
+		set(GroveHostLoadHeader, r.HostLoad.String())
+	}
 	if len(r.OtherSites) > 0 {
 		h.Set(GroveSitesHeader, strings.Join(r.OtherSites, ","))
+	}
+	if v := FormatVMDisks(r.VMDisks); v != "" {
+		h.Set(GroveVMDisksHeader, v)
 	}
 	if !r.CheckedAt.IsZero() {
 		h.Set(GroveUpdateCheckedHeader, r.CheckedAt.UTC().Format(time.RFC3339))
@@ -139,6 +216,10 @@ func ParseGroveReport(h http.Header) (GroveReport, bool) {
 		Refused:     cleanReportField(h.Get(GroveRefusedHeader)),
 	}
 	r.OtherSites = broker.ParseSites(h.Get(GroveSitesHeader))
+	r.VMDisks = ParseVMDisks(h.Get(GroveVMDisksHeader))
+	if l, ok := fleet.ParseHostLoad(h.Get(GroveHostLoadHeader)); ok {
+		r.HostLoad = &l
+	}
 	if v := h.Get(GroveVMFirewallHeader); v == fleet.VMFirewallLoaded || v == fleet.VMFirewallMissing {
 		r.VMFirewall = v
 	}
@@ -338,6 +419,19 @@ func (s *Server) observeVMFirewall(r *http.Request, worker string) {
 	}
 	if s.opts.VMFirewalls.Observe(worker, rep.VMFirewall) {
 		slog.Info("server: worker reported its VM firewall", "worker", worker, "state", rep.VMFirewall)
+	}
+}
+
+// observeHostLoad records how loaded a worker says its Mac is, for the fleet reconciler
+// (fleet.HostLoads). Like observeVMFirewall, only for a bound worker credential.
+func (s *Server) observeHostLoad(r *http.Request, worker string) {
+	rep, ok := ParseGroveReport(r.Header)
+	if !ok || rep.HostLoad == nil || s.opts.HostLoads == nil {
+		return
+	}
+	if s.opts.HostLoads.Observe(worker, *rep.HostLoad) {
+		_, over := s.opts.HostLoads.Overloaded(worker)
+		s.log.Warn("server: whether grove holds back from an overloaded worker changed", "worker", worker, "overloaded", over, "load", rep.HostLoad.String())
 	}
 }
 

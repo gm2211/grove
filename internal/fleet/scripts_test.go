@@ -82,13 +82,16 @@ func TestBuildStartupScript_LinuxMatchesV010(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Turning Tailscale off, the home fence, the broker block, the login-shell exit guard, the
-	// arm64 cpu_total_compute and the docker registry-login block are the intended changes since
+	// arm64 cpu_total_compute, the docker registry-login block and Nomad's GC settings are the intended changes since
 	// v0.1.10: every Linux VM is recreated once to get them. Everything else must stay
 	// byte-identical.
 	got := BuildStartupScript(Pool{Name: "linux"}, "mac1", "linux-mac1-0", "")
 	got = strings.Replace(got, linuxCPUTotalComputeScript, "  grove_cpu_total_compute=\"\"\n", 1)
 	got = strings.Replace(got, linuxDockerAuthScript+"\n", "", 1)
 	got = strings.Replace(got, tailscaleOffScript+"\n", "", 1)
+	var gc strings.Builder
+	writeNomadGCConfig(&gc, "/etc/nomad.d")
+	got = strings.Replace(got, gc.String(), "", 1)
 	got = strings.Replace(got, homeFenceScript(Pool{Name: "linux"})+"\n"+brokerScript()+"\n", "", 1)
 	got = strings.TrimSuffix(got, loginShellExitScript)
 	if got != string(want) {
@@ -175,6 +178,24 @@ esac
 		if !strings.Contains(got, want) {
 			t.Errorf("sudo log missing %q: %s", want, got)
 		}
+	}
+}
+
+// A shared VM's Nomad keeps ended jobs' logs past its default of 80% disk, from before it starts.
+func TestBuildStartupScript_KeepsEndedJobsLogs(t *testing.T) {
+	for _, pool := range []Pool{{Name: "linux"}, {Name: "macos"}} {
+		script := BuildStartupScript(pool, "mac1", pool.Name+"-mac1-0", "")
+		tee, restart := "grove_priv tee /etc/nomad.d/grove-gc.hcl", "systemctl restart nomad"
+		if pool.MacOS() {
+			tee, restart = "grove_priv tee /usr/local/etc/nomad.d/grove-gc.hcl", "launchctl kickstart -k system/com.grove.nomad"
+		}
+		at := strings.Index(script, tee)
+		if at < 0 || at > strings.LastIndex(script, restart) || !strings.Contains(script[at:], nomadGCConfig) {
+			t.Errorf("%s: Nomad's GC settings missing, or written after it restarts:\n%s", pool.Name, script)
+		}
+	}
+	if !strings.Contains(nomadGCConfig, "gc_disk_usage_threshold  = 95\n") || !strings.Contains(nomadGCConfig, "gc_max_allocs            = 50\n") {
+		t.Errorf("GC settings = %s", nomadGCConfig)
 	}
 }
 
@@ -1026,6 +1047,45 @@ func TestBuildStartupScript_HostXcodeComponentsDownloadThroughTheBroker(t *testi
 	} {
 		if strings.Contains(script, "-downloadComponent") {
 			t.Errorf("%s: startup script downloads components", name)
+		}
+	}
+}
+
+func TestBuildStartupScript_HostXcodePlatformsInstallAsRootThroughTheBroker(t *testing.T) {
+	pool := Pool{Name: "macos", HostXcode: &HostXcodeConfig{Platforms: []string{"iOS"}}}
+
+	with := buildStartupScriptFor(pool, "mac1", "macos-mac1-0", Options{}, "17A123")
+	for _, want := range []string{
+		"for grove_platform in 'iOS'; do",
+		`xcodebuild -downloadPlatform "$grove_platform"`,
+		"grove_priv env https_proxy=",
+		fmt.Sprintf(`grove_platform_proxy="http://$grove_platform_gateway:%d"`, broker.Port),
+		"jobs that need it will fail",
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("startup script is missing %q", want)
+		}
+	}
+	section := with[strings.Index(with, "# Simulator runtimes for the shared Xcode"):]
+	section = section[:strings.Index(section, "\ndone\n")]
+	if strings.Contains(section, "exit 1") {
+		t.Errorf("a runtime download must never fail the startup script:\n%s", section)
+	}
+	// After Xcode is selected, and before Nomad takes jobs.
+	if strings.Index(with, "xcode-select --switch") > strings.Index(with, "-downloadPlatform") {
+		t.Error("the runtime is downloaded before Xcode is selected")
+	}
+	if i := strings.LastIndex(with, "launchctl kickstart -k system/com.grove.nomad"); i >= 0 && i < strings.Index(with, "-downloadPlatform") {
+		t.Error("Nomad starts before the runtime is downloaded")
+	}
+
+	for name, script := range map[string]string{
+		"no Xcode on this Mac": buildStartupScriptFor(pool, "mac2", "macos-mac2-0", Options{}, ""),
+		"no platforms":         buildStartupScriptFor(Pool{Name: "macos", HostXcode: &HostXcodeConfig{}}, "mac1", "macos-mac1-0", Options{}, "17A123"),
+		"sealed":               buildStartupScriptFor(Pool{Name: "macos", Network: NetworkIsolated, HostXcode: pool.HostXcode}, "mac1", "macos-mac1-0", Options{}, "17A123"),
+	} {
+		if strings.Contains(script, "-downloadPlatform") {
+			t.Errorf("%s: startup script downloads a simulator runtime", name)
 		}
 	}
 }

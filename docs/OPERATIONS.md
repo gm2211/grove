@@ -6,12 +6,14 @@ Nothing long-lived is cleaned in place — it's replaced. See ARCHITECTURE.md's 
 hygiene" section for the full mechanism; the short version:
 
 1. Every worker VM has an Orchard **TTL** (fork feature, e.g. `ttl: 12h` in `fleet.yaml`).
-2. A couple of minutes before it expires, grove's reconciler drains the VM's Nomad node (2h
-   deadline), so no new job lands on it. At expiry Orchard deletes the VM, running its
-   **ShutdownScript** (fork feature) inside the guest first, which waits for zero allocations
-   before letting the delete proceed. With Nomad ACLs on, the VM's own token is read-only, so it
-   can't drain itself (or any other node); without ACLs the script still runs
-   `nomad node drain -self` itself. Orchard never learns Nomad exists.
+2. 2 hours before it expires (half the TTL, if that is shorter), grove's reconciler replaces the
+   VM: at once when it is idle, else it drains its Nomad node and replaces it once the job is done.
+   The TTL is the backstop: at expiry Orchard deletes a VM still there, running its
+   **ShutdownScript** (fork feature) inside the guest first. The script does not wait for jobs: one
+   still running at the TTL is cut off (and run again if it may be). This takes Nomad mutual TLS and
+   a token; without them grove only drains the node a couple of minutes before the TTL. With Nomad ACLs on, the VM's
+   own token is read-only, so it can't drain itself (or any other node); without ACLs the script
+   runs `nomad node drain -self` itself. Orchard never learns Nomad exists.
 3. grove's fleet reconciler notices the VM is gone (or spec drifted) and recreates it from the
    pool's `image`.
 
@@ -46,8 +48,7 @@ With `nomad.token` set, the fleet reconciler also gives each VM it creates:
 
 - **its own node token** (Nomad policy `grove-node-read`: `node` and `agent` read, nothing
   writable, no namespace access, named `grove-vm/<vm>`). It sits only in the VM's shutdown script
-  environment, never on the VM's disk, so the script can watch its allocations finish and jobs
-  never see it. Draining is the control plane's job: grove drains a VM's node before it deletes
+  environment, never on the VM's disk, so jobs never see it. Draining is the control plane's job: grove drains a VM's node before it deletes
   the VM and before its TTL, so a VM can't drain, mark ineligible or purge any node, its own
   included. Tokens minted under the old `grove-node` policy (node write) keep working until their
   VMs are recycled; the upgrade recreates them all. The reconciler revokes a VM's token once
@@ -139,8 +140,8 @@ left alone):
 A drained node stays ineligible for good, across restarts and re-registrations: Nomad never
 places another job there. A purge would not do: a live node comes straight back, within seconds,
 on the identity it holds (`internal/install/nomadtls_integration_test.go` shows both). Its running
-jobs keep the usual 2-hour drain deadline, so a VM deleted with `orchard delete` doesn't lose
-them. Each one is logged as `roll call took a Nomad node out of service`, with the reason. Once
+jobs keep the usual 2-hour drain deadline, but those of a VM deleted with `orchard delete` are
+lost with it. Each one is logged as `roll call took a Nomad node out of service`, with the reason. Once
 the node goes down, the down-node sweeper purges it.
 
 Upgrading an existing control plane is re-running the installer. Nomad restarts onto TLS, the
@@ -231,6 +232,11 @@ a changed root step is printed in the log, never run), and restart themselves. `
 does it on demand, `grove update --check` only looks. Turn it off with `update: {auto: false}`
 in config.yaml.
 
+On a fleet that always has a job, `grove serve` waits 30 minutes for a moment without one and then
+updates anyway. It hands the jobs' credentials to the new version in memory, so waiting and running
+jobs keep them; for a few seconds nobody can submit a job, and `--follow` drops off. It still waits
+while a private job is around or a Mac waits on a join approval.
+
 Where grove is Homebrew's, the brew user runs `brew upgrade grove`; the daemons notice the newer
 binary within ten minutes and restart onto it by themselves once idle. A worker whose user can't
 upgrade Homebrew (argos, with the brew prefix owned by an admin) is updated from the control plane
@@ -249,9 +255,12 @@ failed look-up (no network) is a warning, never a failure.
 A new release reaches the fleet in this order: one worker, then the others one at a time, then GPU
 nodes and the control plane. The worker on the control plane's own machine goes last of the workers,
 since both run the same binary. Each step waits until the control plane's test job has run on the
-worker before it. If it keeps failing there, the rollout stops: the other machines stay on the
-version they have, the worker shows as a `job-check-failed` problem, and the next release starts
+worker before it. VMs still booting after the update get 20 minutes to come up. If the job fails
+there, the rollout stops: the other machines stay on the version they have, the worker shows as a `job-check-failed` problem, and the next release starts
 again with the first worker. The log of `grove serve` says what a rollout waits for (`rollout: waiting`).
+`GET /api/v1/fleet/rollout` (any reader) says the same as data: the release being moved, each
+worker's place in the order, what it waits for, which machine stopped it and why, and the control
+plane last. Argos's "Update Grove everywhere" screen reads it.
 
 - Offline, paused and snoozed workers, and those with `update.auto: false`, are passed over. One that
   comes back updates then.
@@ -306,7 +315,7 @@ Map shows it (`grove on <worker>`, flagged when it trails the control plane's), 
 
 The request names no version and carries no code: the worker looks up the latest release on GitHub
 itself and installs it only if it is newer and its checksum and build provenance verify, exactly
-as its hourly round does. It waits until no job is using its broker, then restarts. The request is
+as its hourly round does. It waits until no job runs on that Mac (below), then restarts. The request is
 dropped once the worker reports a look-up or a new version, or after 24 hours. Only an operator
 can ask, and only a broker credential bound to its machine is asked.
 
@@ -320,7 +329,17 @@ restarting its worker, or `grove update`), and every later update can come from 
 
 A restart of the Orchard worker loses a keychain unlock typed into the Map (it lives in that
 process's session), so a Mac that relies on it needs the unlock again after an update that changed
-the worker wrapper.
+the worker wrapper, the Orchard build or the Tart its Grove Tart copy is made from.
+
+What a worker's broker does on its own (an update, the restart onto a new grove, going back to an
+earlier one) waits until no job runs on that Mac. The control plane says so in the answer to each
+poll, and a job still being set up (pulling its image) counts. Grove can't keep new jobs off a Mac
+meanwhile, so after two hours of waiting it goes ahead. A Tailscale update you asked for waits the
+same way, but for up to 24 hours: its restart drops the tailnet under a job's VM for a moment, and a
+Mac that is always busy still gets security fixes. When an answer can't tell, the last one holds for
+two minutes. With no word from the control plane (an older one, or out of reach) the broker waits
+only for jobs that use a credential. A job placed after the wait ends can still be cut off. A command
+run on the Mac (`grove update`, `grove install`) acts at once.
 
 ### Updating Tailscale from the control plane
 
@@ -336,8 +355,8 @@ the same way. To update:
 - the API (Argos): `POST /api/v1/workers/{name}/tailscale/update`, `POST /api/v1/fleet/tailscale/update`,
   operator scope.
 
-The request names no version and carries no code. The worker waits until no job is using its
-broker (tailscaled's restart drops the tailnet for a moment), then hands it to the Mac's root
+The request names no version and carries no code. The worker waits until no job runs on its Mac
+(tailscaled's restart drops the tailnet for a moment), then hands it to the Mac's root
 helper, which works out everything else itself, as root, from what is on disk:
 
 | Variant | What the helper does |
@@ -386,8 +405,20 @@ After pushing a new tag:
 
 1. Update the pool's `image:` in `~/.config/grove/fleet.yaml` on the control plane.
 2. Either wait for TTL-driven recycling to pick it up naturally, or recycle pool VMs immediately
-   (`POST /api/v1/vms/{name}/recycle` per VM, or delete them directly — the reconciler notices spec
-   drift and recreates against the new image either way).
+   (`POST /api/v1/vms/{name}/recycle` per VM, or delete them directly, which cuts off their jobs).
+   You need do neither: the reconciler notices spec drift, replaces each idle VM at once and each
+   busy one when its job is done (below).
+
+**Changing or shrinking the fleet does not cut jobs off.** A VM that no longer matches `fleet.yaml`,
+or is no longer wanted (a paused or snoozed Mac, a smaller `perWorker`, a changed `workerSelector`, a
+removed pool), has its Nomad node drained while it runs a job and goes once idle; Nomad stops what
+is still running 2 hours after the drain. VMs deleted for safety (a Mac that can't run the pool
+safely, a blocked pool) and VMs of a Mac grove no longer sees (removed, or cut off) go at once.
+
+`grove fleet plan` shows a waiting VM as `~ wait`, `grove serve` logs it once, and
+`GET /api/v1/fleet/reconcile` lists it under `lastPlan.waiting`. Changing the spec back (or resuming the Mac) makes the
+node take jobs again. To replace it now, delete the VM. A `grove fleet apply` that can't read
+Nomad says so and replaces at once. Without Nomad mutual TLS and a token nothing waits.
 
 **An image that can't be pulled does not take the pool down.** If the image a pool names can't be
 pulled (never pushed, deleted, a registry login that doesn't cover it), `grove serve` puts the pool
@@ -440,11 +471,10 @@ grove worker pause <name>      # POST /api/v1/workers/{name}/pause
 grove worker resume <name>     # POST /api/v1/workers/{name}/resume
 ```
 
-A paused worker is not a quiet worker that keeps its VMs. The fleet reconciler no longer plans
-VMs for a paused worker, so on its next tick (30 seconds) it drains each of that Mac's Nomad
-nodes and then deletes the VMs (the same drain-then-delete as a recycle, with a 2 hour
-deadline). Jobs running there get that long to finish. Resume it and the reconciler builds the
-VMs again.
+A paused worker keeps no idle VMs. The fleet reconciler no longer plans VMs for it, so on its next
+tick (30 seconds) it drains each of that Mac's Nomad nodes, deletes the idle VMs, and deletes each
+busy one once its job is done (2 hours at the latest). Resume it and the reconciler builds the VMs
+again, and a VM still waiting takes jobs again.
 
 Why a pool of one worker fails fast: if every worker matching a pool is paused by an operator or
 by health, and nothing else could run its jobs, those jobs are failed after about 3 minutes with
@@ -454,6 +484,33 @@ A pool with another free worker never fails because one is paused.
 Pause and resume go through the control plane's API when `server.url` and `server.token` are set
 on the machine, which records why the worker is paused (see below); otherwise `grove worker`
 talks to Orchard directly and warns that no reason is on record.
+
+## An overloaded Mac
+
+A worker Mac often does other work too: the control plane, an agent's own builds, someone's desktop.
+Its broker reports every 30 seconds how loaded the whole Mac is, and grove holds back from one that
+has too much to do:
+
+| | Overloaded, for 2 minutes | Calm, for 10 minutes |
+|---|---|---|
+| 5-minute load average | 3.5 or more per core | under 2 per core |
+| Memory | pressure critical, or pressure at warning with as much swapped out as the Mac has memory | pressure normal |
+
+Any one of the left column is enough; coming back needs all of the right one. For example, a 10-core,
+32 GB Mac at load 50 with 50 GB swapped out is overloaded on both counts.
+
+While a Mac is overloaded it is treated like a snoozed one: no new job lands there, its idle shared
+VMs are removed (which gives their memory back), and a busy VM goes once its job is done, after 2
+hours at the latest. It takes jobs again by itself. If it is overloaded again within 2 hours of
+coming back, it must stay calm twice as long: 20 minutes. Sealed pools are left alone, and a
+Mac that reports nothing (an older grove, or the first minutes after the control plane restarts) is
+not held back.
+
+The pool runs on its other Macs. A job that has to wait shows why (`waiting for a free macos worker
+(overloaded: studio: load 51 on 10 cores)`), and its 30 minute pending timeout starts when the overload
+ends, or 2 hours after it was submitted if that comes first. The Map shows the Mac as overloaded, and
+`GET /fleet` carries `overloaded` (since when, and why) on the worker, so another scheduler on that Mac
+can hold back as well: grove can only stop its own work.
 
 ## Snoozing your own Mac
 
@@ -470,7 +527,8 @@ grove worker ls                           # SNOOZED column;  grove status lists 
 
 A snooze lasts at most 24 hours (the server enforces it) and ends by itself: the worker is
 resumed when it lapses. While it runs the worker is paused, so its VMs drain and are removed
-exactly as for a pause, and the Nomad nodes are drained at once rather than on the next tick.
+exactly as for a pause (a busy one once its job is done), and the Nomad nodes are drained at once
+rather than on the next tick.
 
 Jobs do not fail because of a snooze, and the queue belongs to the pool, never to one worker:
 
@@ -488,12 +546,13 @@ Jobs do not fail because of a snooze, and the queue belongs to the pool, never t
   `pool X: all machines snoozed until HH:MM; waiting`, and its no-VM timeout starts when the
   snooze ends.
 
-By default running jobs finish first (the nodes drain). With `--now`: build and shell jobs on the
+The Mac's nodes are drained, so no new job lands there, and each VM is removed once its job is done
+(2 hours at the latest). With `--now`: build and shell jobs on the
 worker (the ones `retryLost` allows, true by default for them) are redispatched to the same pool,
 with nothing pinning them to the old worker, and the old copy is stopped and purged (the job
 shows `evictions`); a sealed pool's job is stopped and rerun in another machine's VM, recorded
 as an `evicted` attempt. Agent jobs are never interrupted: they stay running and are reported
-as `leftRunning`. An evicted attempt is not a loss: it does not count toward quarantine, the 3
+as `leftRunning`, and their VM goes once they end. An evicted attempt is not a loss: it does not count toward quarantine, the 3
 attempts, or the machine-health rules.
 
 How a snooze coexists with other pauses. Orchard has one pause bit per worker; the control plane
@@ -776,7 +835,8 @@ grove registry pull disable     # wipes it from the control plane and, next tick
   (`ghcr.io/gm2211/grove-macos-worker@sha256:…`) on the host before any VM exists, so the broker
   can't help; instead the worker's wrapper fetches the login from the control plane at start
   (`GET /broker/entries?vmImagePull=1` with the worker's own broker credential) and exports it
-  into the Orchard worker's environment only. Add the image repositories to the scope, without
+  into the Orchard worker's environment only. The worker's Tart shim asks again just before each
+  pull, or clone from a registry, so one failed answer doesn't last. Add the image repositories to the scope, without
   re-entering the token:
 
   ```bash
@@ -787,8 +847,9 @@ grove registry pull disable     # wipes it from the control plane and, next tick
   A worker is handed the login only when every VM image of the pools that select it is on the
   armed registry host (Tart would present it to any host; a name with no "/" is a local VM name, which Tart clones without a registry, so it is ignored; any other name without a parsable registry host, such as "internalreg/foo", withholds the login) and at least one is inside the scope. A
   job or VM identity never gets it. **Rotation:** `enable` with a new token, or a scope change,
-  reaches a worker at its next Orchard worker restart (`sudo launchctl kickstart -k
-  system/com.grove.orchard-worker`, or a reboot), not before. `grove doctor` on the Mac reports the
+  reaches a worker at its next image pull. A withdrawn login stays in the Orchard worker's
+  environment, as the fallback, until it restarts (`sudo launchctl kickstart -k
+  system/com.grove.orchard-worker`, or a reboot). `grove doctor` on the Mac reports the
   source of its login (control plane, legacy file, none).
 - Not covered: sealed (`network: isolated`) pools pull inside their own VM (`internal/sandbox`) and
   take no registry login yet.
@@ -852,8 +913,8 @@ never dialed: the Mac's own global IPv6 address counts as public, and the broker
 Mac, so it would reach every service the Mac listens on. A host with only IPv6 addresses is
 refused with a message saying so.
 
-Entries live in memory only, on the control plane and on each broker. A control-plane restart
-forgets every token, and running jobs get them back when their submitter sends them again
+Entries live in memory only, on the control plane and on each broker. An update hands them to the
+new version, in memory too; any other control-plane restart forgets every token, and running jobs get them back when their submitter sends them again
 (`PUT /api/v1/jobs/{id}/credentials`). The broker pulls its worker's list every 30 seconds from
 `GET /api/v1/broker/entries`, with a device credential whose only scope is `broker` and whose name
 is the worker's; no other credential, operator's included, can read that route. That credential
@@ -1506,9 +1567,33 @@ and every worker's broker run a disk guard every 30 minutes (`internal/install/d
 | Tart's image and IPSW cache (worker Macs) | `~/.tart/cache` | entries no clone opened in 7 days are pruned (`tart prune --entries caches --older-than 7`); VMs are never touched |
 | Job history (control plane) | `~/.local/state/grove/jobs.json` | finished jobs drop after 30 days, and the oldest beyond 5000 (never within 24 h of their end) |
 | Artifacts (control plane) | `artifacts.dir` | per job and per retention as below, and never below 5 GiB free on the volume |
+| A VM's own disk (worker Macs) | the Tart VM under `~/.tart/vms` | a shared VM that has grown by `recycleDiskGiB` GB or more since its first reading, taken 15 minutes after it started (40 for a macOS pool, off for Linux unless set in fleet.yaml; negative turns it off), is rebuilt by the fleet reconciler once idle, never under a job; its size alone never rebuilds it, since Tart counts the blocks a clone shares with its image; its broker reports the size on each sync |
+
+`~/.tart` above is the default. To keep a worker Mac's VMs and images on another drive, run on that Mac:
+
+```
+grove worker storage /Volumes/Fast/grove-vms   # move there
+grove worker storage                           # show the folder and the space left
+grove worker storage default                   # back to ~/.tart
+```
+
+It snoozes the worker, waits for its jobs (`--wait`, 2 h), switches, restarts the worker, wakes it and
+deletes the old folder's cached images, which are pulled again into the new one. VMs grove didn't make
+stay where they are and are listed. The drive must be APFS (any other format copies a whole disk image
+per VM). The folder is `worker.vmStorage` in config.yaml. While the drive is missing the worker refuses
+to start rather than fill the Mac's own disk; `grove doctor`'s `vm-storage` row says so, and the worker
+starts by itself once the drive is back. If that row says the worker can't write there though you can,
+macOS is refusing a background program: allow it under System Settings > Privacy & Security > Full Disk
+Access.
 
 On Linux the units log to the journal, which journald bounds. Nomad bounds its own allocation
-directories and task logs (garbage collection at 80% disk, 10 × 10 MB of logs per task), and a
+directories and task logs (10 × 10 MB of logs per task). A shared VM keeps its newest 50 ended jobs
+until its disk is 95% full (`grove-gc.hcl`): at Nomad's own 80%, which an image can pass by itself, a
+job's log was gone seconds after it ended. An ended job leaves only its `./artifacts` and its log: its
+checkout, build output and temp files are deleted. `grove logs` says so when a log is gone. The control
+plane's own Nomad client, which runs sealed and private jobs, keeps its newest 50 finished jobs' logs
+whatever the disk use: at 80% Nomad would delete a log the moment its job ended, before anyone could
+read it. `grove serve` moves an older install to that by itself. A
 VM's disk is bounded by its size and goes with the VM. `grove doctor`'s `tart-disk-free` row says
 how much room a worker Mac has left.
 
@@ -1581,7 +1666,8 @@ copies out of sealed VMs. Only sealed pools' builds produce artifacts today.
 `grove install --role control-plane` renders the controller's LaunchAgent (or systemd unit) with
 the flags grove's config expects: `orchard controller run --listen <tailnet-ip>:6120
 --insecure-no-tls`, plus `--insecure-allow-host-dirs` only when `fleet.yaml` has a pool with
-`hostXcode`. Orchard reads no environment variable for any of that (only `PORT`, and
+`hostXcode` or `privateModels`, and
+`--host-dir-policies=/Users/Shared/grove-models:ro` only for `privateModels`. Orchard reads no environment variable for any of that (only `PORT`, and
 `ORCHARD_HOME` for its data), and launchd/systemd never source
 `~/.config/grove/orchard-controller/env`. An older grove rendered the unit with bare
 `controller run`, so a controller restarted from that unit listens on `:6120` on every interface
@@ -1592,8 +1678,10 @@ until the job is reloaded. `grove doctor` (`orchard-controller-unit`) and `grove
 running controller that differs from the rendered unit; install never restarts it.
 
 On macOS, `grove serve` does the steps below by itself (`install.HealOrchardController`, checked
-every 30 minutes, only while no job is pending or running): it rewrites a plist that differs from
-the rendered one, reloads a controller that runs other flags or holds
+every 30 minutes, or every minute while a job keeps it from acting). It waits for a moment with no
+pending or running job; after half an hour without one it acts while shared-pool jobs run, since those
+go through Nomad, but never while a sealed or private pool's job does. It rewrites a plist that
+differs from the rendered one, reloads a controller that runs other flags or holds
 `ORCHARD_BOOTSTRAP_ADMIN_TOKEN`, waits up to two minutes for the controller to answer, and
 otherwise puts back a plist with the arguments that were running (never the token) and reloads
 that. It reloads at most once a day and logs what it did. Deleting the `bootstrap-admin` service
@@ -1612,6 +1700,8 @@ Restart onto the rendered unit (control plane, as the user that owns the control
 3. Reload the job (macOS): `launchctl bootout gui/$(id -u)/com.grove.orchard-controller`, then
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.grove.orchard-controller.plist`
    (Linux: `systemctl --user daemon-reload && systemctl --user restart grove-orchard-controller`).
+   An account with no screen session has its agents in `user/$(id -u)` instead of `gui/$(id -u)`:
+   use the one where `launchctl print <domain>/com.grove.orchard-controller` answers.
    Use bootout/bootstrap, not `kickstart`: only a reload picks up the new arguments and drops the
    old environment.
 4. Verify: `grove doctor` shows `orchard-controller`, `orchard-controller-unit` and

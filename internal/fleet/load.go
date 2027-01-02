@@ -253,9 +253,14 @@ func (s *Spec) Validate() error {
 			return fmt.Errorf("pool %q: allowDockerSocket is no longer supported (it gave jobs root on the VM, past the network fence); remove it from fleet.yaml", p.Name)
 		}
 		switch p.Network {
-		case "", NetworkShared, NetworkIsolated:
+		case "", NetworkShared, NetworkIsolated, NetworkOffline:
 		default:
-			return fmt.Errorf("pool %q: network must be %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, p.Network)
+			return fmt.Errorf("pool %q: network must be %q, %q or %q, got %q", p.Name, NetworkShared, NetworkIsolated, NetworkOffline, p.Network)
+		}
+		if p.PrivateModels != nil {
+			if err := validatePrivateModels(p); err != nil {
+				return fmt.Errorf("pool %q: %w", p.Name, err)
+			}
 		}
 	}
 
@@ -273,6 +278,31 @@ func (s *Spec) Validate() error {
 		}
 	}
 
+	return nil
+}
+
+var (
+	privateModelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	privateServerRE    = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$`)
+)
+
+// validatePrivateModels: private models only in an offline macOS pool, plain model names, and a
+// server path inside the share.
+func validatePrivateModels(p Pool) error {
+	if !p.Offline() || !p.MacOS() {
+		return fmt.Errorf("privateModels needs a network: %s macOS pool", NetworkOffline)
+	}
+	if len(p.PrivateModels.Models) == 0 {
+		return fmt.Errorf("privateModels.models names no model")
+	}
+	for _, m := range p.PrivateModels.Models {
+		if !privateModelNameRE.MatchString(m) || m == "." || m == ".." {
+			return fmt.Errorf("privateModels.models: %q is not a plain directory name", m)
+		}
+	}
+	if !privateServerRE.MatchString(p.PrivateModels.Server) {
+		return fmt.Errorf("privateModels.server must be a plain path inside %s", PrivateModelsPath)
+	}
 	return nil
 }
 
@@ -395,8 +425,22 @@ func validateHostXcodeExtras(config HostXcodeConfig) error {
 		}
 		seen[c] = true
 	}
+	seenPlatform := map[string]bool{}
+	for _, p := range config.Platforms {
+		if !hostXcodePlatforms[p] {
+			return fmt.Errorf("hostXcode.platforms entries must be one of iOS, watchOS, tvOS, visionOS, got %q", p)
+		}
+		if seenPlatform[p] {
+			return fmt.Errorf("hostXcode.platforms lists %q twice", p)
+		}
+		seenPlatform[p] = true
+	}
 	return validateHostXcodeBuild(config.BuildVersion)
 }
+
+// hostXcodePlatforms is the closed set `xcodebuild -downloadPlatform` takes: each name goes
+// into the guest's startup script.
+var hostXcodePlatforms = map[string]bool{"iOS": true, "watchOS": true, "tvOS": true, "visionOS": true}
 
 // validateHostXcodeBuild checks hostXcode.buildVersion, which is optional.
 func validateHostXcodeBuild(build string) error {

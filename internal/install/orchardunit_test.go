@@ -20,13 +20,28 @@ const hostXcodeFleet = `pools:
     hostXcode: {}
 `
 
+const privateModelsFleet = `pools:
+  - name: private
+    os: macos
+    image: ghcr.io/example/macos:latest
+    perWorker: 1
+    network: offline
+    privateModels:
+      models: [some-model]
+      server: mlx/bin/mlx_lm.server
+`
+
 func TestOrchardControllerArgs(t *testing.T) {
-	got := strings.Join(OrchardControllerArgs("100.64.0.1:6120", false), " ")
+	got := strings.Join(OrchardControllerArgs("100.64.0.1:6120", false, false), " ")
 	if want := "controller run --listen 100.64.0.1:6120 --insecure-no-tls"; got != want {
 		t.Errorf("args = %q, want %q", got, want)
 	}
-	got = strings.Join(OrchardControllerArgs("100.64.0.1:6120", true), " ")
+	got = strings.Join(OrchardControllerArgs("100.64.0.1:6120", true, false), " ")
 	if want := "controller run --listen 100.64.0.1:6120 --insecure-no-tls --insecure-allow-host-dirs"; got != want {
+		t.Errorf("args = %q, want %q", got, want)
+	}
+	got = strings.Join(OrchardControllerArgs("100.64.0.1:6120", true, true), " ")
+	if want := "controller run --listen 100.64.0.1:6120 --insecure-no-tls --insecure-allow-host-dirs --host-dir-policies=/Users/Shared/grove-models:ro"; got != want {
 		t.Errorf("args = %q, want %q", got, want)
 	}
 }
@@ -91,6 +106,19 @@ func TestControlPlanePlan_ControllerPlistHostDirsFollowsFleet(t *testing.T) {
 	plist, _ := planControllerUnit(t, "darwin", hostXcodeFleet)
 	if !strings.Contains(plist, "<string>--insecure-allow-host-dirs</string>") {
 		t.Errorf("a hostXcode pool needs --insecure-allow-host-dirs:\n%s", plist)
+	}
+}
+
+// The private pool's VMs mount the model folder, which Orchard refuses without the flag.
+func TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels(t *testing.T) {
+	plist, _ := planControllerUnit(t, "darwin", privateModelsFleet)
+	for _, want := range []string{"<string>--insecure-allow-host-dirs</string>", "<string>--host-dir-policies=/Users/Shared/grove-models:ro</string>"} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("a privateModels pool needs %s:\n%s", want, plist)
+		}
+	}
+	if plist, _ := planControllerUnit(t, "darwin", hostXcodeFleet); strings.Contains(plist, "grove-models") {
+		t.Errorf("the model folder is shared with no privateModels pool:\n%s", plist)
 	}
 }
 

@@ -477,3 +477,22 @@ func TestSpecValidate_HostXcodeComponents(t *testing.T) {
 		}
 	}
 }
+
+func TestSpecValidate_HostXcodePlatforms(t *testing.T) {
+	spec := func(platforms ...string) Spec {
+		return Spec{Pools: []Pool{{
+			Name: "macos", Image: "image", PerWorker: 1,
+			HostXcode: &HostXcodeConfig{Platforms: platforms},
+		}}}
+	}
+	ok := spec("iOS", "watchOS")
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("Validate() refused platforms: %v", err)
+	}
+	for _, bad := range [][]string{{"ios"}, {"$(id)"}, {""}, {"iOS", "iOS"}, {"macOS"}} {
+		refused := spec(bad...)
+		if err := refused.Validate(); err == nil {
+			t.Errorf("Validate() accepted platforms %q", bad)
+		}
+	}
+}

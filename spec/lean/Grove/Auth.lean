@@ -67,7 +67,8 @@ def operatorOnly (p : Str) : Bool :=
   startsWith p "/join/deny/".toList ||
   p == "/join/pending".toList || p == "/fleet/update".toList || p == "/fleet/tailscale/update".toList ||
   startsWith p "/vms/".toList || startsWith p "/workers/".toList ||
-  startsWith p "/github/".toList || startsWith p "/registry/".toList
+  startsWith p "/github/".toList || startsWith p "/registry/".toList ||
+  startsWith p "/private/".toList
 
 def dispatchRoute (m : Method) (p : Str) : Bool :=
   (m == .POST && p == "/jobs".toList) ||
@@ -366,6 +367,13 @@ theorem route_github (m : Method) : requiredScope m "/github/sourcing".toList = 
 
 theorem route_registry_pull (m : Method) : requiredScope m "/registry/pull".toList = .operator := by
   cases m <;> decide
+
+-- private jobs: a waiting job's key leaves grove serve's memory only to the operator (its runner)
+theorem route_private_take (m : Method) : requiredScope m "/private/take".toList = .operator := by
+  cases m <;> decide
+
+theorem route_private (m : Method) (rest : Str) :
+    requiredScope m ("/private/".toList ++ rest) = .operator := by route_scope
 
 -- snooze and wake: that worker's holder, or the operator
 theorem route_snooze (m : Method) (n : Str) (hv : validWorkerName n = true) :

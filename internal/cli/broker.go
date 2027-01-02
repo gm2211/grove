@@ -163,21 +163,27 @@ func runBroker(cmd *cobra.Command, _ []string) error {
 	selfUpdate := newSelfUpdateState()
 	selfUpdate.Turn(server.GroveHold) // until the control plane has answered
 	tailscale := newTailscaleState()
+	sources := brokerSources(install.ExecRunner{})
+	brokerVMDisks = cachedVMDisks(5*time.Minute, sources.DiskGB)
 	syncer := &broker.Syncer{
 		Fetch:    brokerFetch(serverURL, ca.MadeAt(), config.ResolveBrokerToken, unlocks.offer, selfUpdate, tailscale),
-		Sources:  brokerSources(install.ExecRunner{}),
+		Sources:  sources,
 		Store:    store,
 		Interval: brokerSyncInterval,
 	}
 	go unlocks.run(ctx)
 	relay := &broker.NomadRelay{Target: nomadRelayTarget(nomadURL, serverURL, lookupNomadHost)}
-	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Sync, Synced: syncer.Synced, NomadRelay: true, Sites: &brokerSites}
+	proxy := &broker.Proxy{Store: store, CA: ca, Resync: syncer.Resync, Synced: syncer.Synced, NomadRelay: true, Sites: &brokerSites}
 	go syncer.Run(ctx)
-	// No entries: no job on this Mac is using a credential that a restart would drop.
-	go runAutoUpdate(ctx, "broker", func(context.Context) bool { return store.Len() == 0 }, restartSelf, selfUpdate, true, nil)
-	go runWorkerGuard(ctx, selfUpdate, func() bool { return store.Len() == 0 }, time.Minute)
-	// The same idle for Tailscale: its restart drops the tailnet under a job's VM for a moment.
-	go runTailscaleUpdates(ctx, func(context.Context) bool { return store.Len() == 0 }, tailscale)
+	// What restarts things here on its own waits until no job runs on this Mac; with no word from
+	// the control plane, until no entries: no job is using a credential that a restart would drop.
+	gate := func(atMost time.Duration) *idleGate {
+		return &idleGate{st: selfUpdate, unknown: func() bool { return store.Len() == 0 }, atMost: atMost, now: time.Now}
+	}
+	go runAutoUpdate(ctx, "broker", gate(busyRestartWait).idle, restartSelf, selfUpdate, true, nil)
+	goBack := gate(busyRestartWait)
+	go runWorkerGuard(ctx, selfUpdate, func() bool { return goBack.idle(ctx) }, time.Minute)
+	go runTailscaleUpdates(ctx, gate(tailscaleBusyWait).idle, tailscale)
 	// Logs, the binaries self-update keeps and Tart's image cache must not fill this Mac's disk.
 	go install.WorkerDiskGuard(install.ExecRunner{}, install.Options{}).Run(ctx)
 
@@ -237,6 +243,12 @@ var brokerVMFirewall = cachedVMFirewall(time.Minute, func(ctx context.Context) s
 	return install.VMFirewallState(ctx, install.ExecRunner{}, install.Options{})
 })
 
+// brokerHostLoad is how loaded this Mac is, for the broker's report; nil when it can't tell. Tests
+// replace it.
+var brokerHostLoad = func(ctx context.Context) *fleet.HostLoad {
+	return install.HostLoad(ctx, install.ExecRunner{}, install.Options{})
+}
+
 // cachedVMFirewall asks check at most once per ttl. "missing" is reported only once two checks in
 // a row said so: the control plane deletes this Mac's idle shared VMs on that word, and one odd
 // answer (launchctl asked while the loader runs) must not do that.
@@ -261,6 +273,29 @@ func cachedVMFirewall(ttl time.Duration, check func(context.Context) string) fun
 			misses++
 		}
 		return reported
+	}
+}
+
+// brokerVMDisks is how many GB each of this Mac's running VMs holds, for the broker's report;
+// nil when unknown. runBroker points it at the worker's Tart; tests replace it.
+var brokerVMDisks = func(context.Context) map[string]int { return nil }
+
+// cachedVMDisks asks Tart at most once per ttl and keeps the last answer through a failure.
+func cachedVMDisks(ttl time.Duration, ask func(context.Context) (map[string]int, error)) func(context.Context) map[string]int {
+	var mu sync.Mutex
+	var at time.Time
+	var last map[string]int
+	return func(ctx context.Context) map[string]int {
+		mu.Lock()
+		defer mu.Unlock()
+		if !at.IsZero() && time.Since(at) < ttl {
+			return last
+		}
+		at = time.Now()
+		if sizes, err := ask(ctx); err == nil {
+			last = sizes
+		}
+		return last
 	}
 }
 
@@ -315,7 +350,9 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 			r := selfUpdate.Report()
 			r.VMFirewall = brokerVMFirewall(ctx)
 			r.Keychain = brokerKeychain()
+			r.HostLoad = brokerHostLoad(ctx)
 			r.OtherSites = brokerSites.Others()
+			r.VMDisks = brokerVMDisks(ctx)
 			report = &r
 		}
 		var tsReport *server.TailscaleReport
@@ -334,6 +371,9 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 		}
 		resp, err := c.BrokerSyncRequest(ctx, caMade, report, tsReport, req.HeaderValue())
 		if err != nil {
+			if selfUpdate != nil && ctx.Err() == nil {
+				selfUpdate.unreached(time.Now())
+			}
 			return nil, err
 		}
 		mu.Lock()
@@ -369,6 +409,7 @@ func brokerFetch(serverURL string, caMade time.Time, token func(context.Context)
 			selfUpdate.Turn(resp.GroveRollout)
 			selfUpdate.heard(resp.JobCheck)
 			selfUpdate.ordered(resp.OwnerOrder)
+			selfUpdate.heardJobs(resp.JobsRunning)
 			if resp.UpdateGrove {
 				selfUpdate.Request()
 			}

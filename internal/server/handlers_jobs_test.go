@@ -410,6 +410,39 @@ func TestJobLogs_NoAllocationYet_NonFollow_Returns200Pending(t *testing.T) {
 	}
 }
 
+// A log Nomad deleted answers 410, not an empty 200.
+func TestJobLogs_ADeletedLogIsGone(t *testing.T) {
+	ds := &fakeDispatch{
+		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1", Status: dispatch.StatusSuccess}},
+		logsFunc: func(context.Context, string, bool) (io.ReadCloser, error) {
+			return nil, dispatch.ErrLogsGone
+		},
+		logLinesFunc: func(context.Context, string, bool) (<-chan dispatch.LogLine, error) {
+			return nil, dispatch.ErrLogsGone
+		},
+	}
+	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs", nil))
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "log is gone") {
+		t.Fatalf("status = %d, body = %q; want 410 saying the log is gone", rec.Code, rec.Body.String())
+	}
+	ndjson := func(query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/jobs/job-1/logs"+query, nil)
+		req.Header.Set("Accept", "application/x-ndjson")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := ndjson(""); rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "log is gone") {
+		t.Fatalf("NDJSON: status = %d, body = %q; want 410 saying the log is gone", rec.Code, rec.Body.String())
+	}
+	// A follower still waits for the job's outcome, so it gets an empty stream that says why.
+	if rec := ndjson("?follow=1"); rec.Code != http.StatusOK || rec.Header().Get(JobLogHeader) != "gone" || rec.Body.Len() != 0 {
+		t.Fatalf("follow: status = %d, %s = %q, body = %q", rec.Code, JobLogHeader, rec.Header().Get(JobLogHeader), rec.Body.String())
+	}
+}
+
 // TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending is the NDJSON-mode counterpart of the
 // above.
 func TestJobLogs_NoAllocationYet_NDJSON_Returns200Pending(t *testing.T) {
@@ -616,6 +649,48 @@ func TestJobLogs_NDJSON_SinceOffsetSkipsEarlierLines(t *testing.T) {
 	}
 	if got[0].Line != "line-two" || got[1].Line != "line-three" {
 		t.Errorf("got = %+v, want [line-two, line-three]", got)
+	}
+}
+
+// The two streams are read side by side, so their order can differ from one request to the next. A
+// reader that resumes each stream from its own offset still gets every line once.
+func TestJobLogs_NDJSON_EachStreamResumesOnItsOwn(t *testing.T) {
+	out := func(s string) dispatch.LogLine { return dispatch.LogLine{Stream: "stdout", Line: s} }
+	errl := func(s string) dispatch.LogLine { return dispatch.LogLine{Stream: "stderr", Line: s} }
+	polls := [][]dispatch.LogLine{
+		{errl("cloning"), errl("started"), out("init")},
+		{out("init"), out("result"), errl("cloning"), errl("started")},
+	}
+	poll := 0
+	ds := &fakeDispatch{
+		jobs: map[string]*dispatch.Job{"job-1": {ID: "job-1"}},
+		logLinesFunc: func(context.Context, string, bool) (<-chan dispatch.LogLine, error) {
+			return linesChanOf(polls[poll]...), nil
+		},
+	}
+	srv := newTestServer(nil, nil, ds, Options{InsecureNoAuth: true})
+	since := map[string]int64{}
+	var got []string
+	for ; poll < len(polls); poll++ {
+		req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/jobs/job-1/logs?sinceStdout=%d&sinceStderr=%d", since["stdout"], since["stderr"]), nil)
+		req.Header.Set("Accept", "application/x-ndjson")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		for dec := json.NewDecoder(rec.Body); dec.More(); {
+			var ln struct {
+				StreamOffset int64  `json:"streamOffset"`
+				Stream       string `json:"stream"`
+				Line         string `json:"line"`
+			}
+			if err := dec.Decode(&ln); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			since[ln.Stream] = ln.StreamOffset + 1
+			got = append(got, ln.Line)
+		}
+	}
+	if want := "cloning,started,init,result"; strings.Join(got, ",") != want {
+		t.Fatalf("lines = %v, want %s", got, want)
 	}
 }
 

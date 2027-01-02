@@ -13,7 +13,6 @@ reach only their allowed destinations, never argv, a log, an API response, the j
 spec. Named secrets and the private-repo token SHALL travel only in the dispatch payload, never
 dispatch meta.
 
-- Formal: none (taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh)
 - Verify: test TestSubmit_NamedSecretsTravelOnlyInThePayload
 - Verify: test TestRedispatch_KeepsSecretsInThePayload
 - Verify: test TestRedispatch_MovesAnOlderDispatchsSecretsOutOfMeta

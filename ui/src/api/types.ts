@@ -52,6 +52,8 @@ export interface Job {
   startedAt?: string | null;
   finishedAt?: string | null;
   artifacts?: Artifact[];
+  // Why an ended job's ./artifacts could not be copied back. Unset when it simply left nothing.
+  artifactsError?: string;
   meta?: Record<string, string>;
   // Set only while status is "pending": why Nomad hasn't placed this job yet (constraint
   // filtered / resources exhausted / no nodes available), derived from its blocked evaluation.
@@ -101,6 +103,8 @@ export interface FleetEntry {
   snoozedUntil?: string;
   snoozeMode?: string;
   pauseReasons?: string[];
+  /** Worker entries only: set while grove gives the Mac no new jobs because it is overloaded. */
+  overloaded?: { since: string; reason: string };
   /** Worker entries only: the grove its broker last reported, and any update asked of it. */
   grove?: WorkerGrove;
   /** Worker entries only: the Tailscale its Mac runs, the latest release, and any update asked. */
@@ -169,8 +173,8 @@ export interface WorkerGrove extends GroveReport {
 
 /** A VM that can't take jobs, and why (GET /fleet `problems`, grove's fleet.Problems). */
 export interface FleetProblem {
-  kind: "needs-unlock" | "boot-loop" | "image-unavailable" | "failed" | "not-joined" | "worker-offline" | "job-check-failed" | "went-back";
-  /** Empty for a worker-offline, job-check-failed or went-back problem, which is about a whole Mac. */
+  kind: "needs-unlock" | "boot-loop" | "image-unavailable" | "failed" | "not-joined" | "worker-offline" | "job-check-failed" | "went-back" | "overloaded" | "deleted-under-job";
+  /** Empty for a worker-offline, job-check-failed, went-back or overloaded problem, which is about a whole Mac. */
   vm: string;
   pool?: string;
   worker?: string;

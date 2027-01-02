@@ -1,0 +1,16 @@
+# Lints Formula/grove.rb, which GoReleaser generates on each release (.goreleaser.yaml `brews`).
+# The settings follow Homebrew's own formula style, which that generator writes.
+AllCops:
+  NewCops: enable
+  SuggestExtensions: false
+  TargetRubyVersion: 3.3
+  Include:
+    - "Formula/**/*.rb"
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes
+
+Naming/HeredocDelimiterNaming:
+  ForbiddenDelimiters:
+    # Homebrew forbids these and writes EOS.
+    - "/^(END|EOD|EOF)$/"

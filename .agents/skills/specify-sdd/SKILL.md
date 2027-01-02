@@ -33,10 +33,30 @@ blocked, name the missing decision or evidence and the smallest useful next chec
    local hooks and PR previews. Model components in `.ael/`, bind production files, declare
    forbidden dependencies and add a negative control in `.ael/control.json`. Ensure CI runs AEL.
    Record a reason and reviewer for any unsupported language waiver. A scaffold alone is incomplete.
-   Run the full gate as described below and report excluded features, reasons and remaining gaps.
+   Install every tool that `doctor` lists under `toolchain` with `bash formal/install-tools.sh`
+   (pinned, checksum-verified, project-local, no package manager). If a local install is blocked,
+   keep requirements and policies unchanged, make sure CI installs the tools and report the blocked
+   command. Never make a check optional because a tool is missing locally. Run the full gate as
+   described below and report excluded features, reasons and remaining gaps. To bring any project to
+   the current guidance, run the verified release's `converge` and repeat until it exits 0. It
+   applies the upgrade and configuration defaults and lists `remaining` and `advisory` items, each
+   with an `id` and a `next` command, such as migrating a legacy `.spec` contract, binding an
+   unbound surface or setting up a linter. Work through `remaining` before finishing. Use
+   `converge --verify` to place the gate policy on the ratchet toward strict, pay down the listed
+   problems and pass `--tighten` once `ratchet.ready` is tighter than the policy. Never loosen a
+   policy by hand.
 3. Run `assess` with the current release. On upgrade compare old and new capabilities against
    existing evidence. Prioritize contradictions, undocumented invariants and production paths that
-   can bypass a verified function. In an empty project start with contrasting examples.
+   can bypass a verified function. In an empty project start with contrasting examples. Set up a
+   linter for each language that `assess` lists as missing or configured, run it in CI and a hook,
+   and read its output before finishing. Specify does not run linters. Encode structural project
+   properties, such as "the API never calls the database directly", as AST-based lint rules:
+   built-in options such as Clippy `disallowed-methods` or ESLint `no-restricted-syntax` first, then
+   Dylint, go/analysis analyzers, ESLint plugins, ast-grep or Semgrep (`assess` lists the mechanism
+   under Project rules). Give each rule a failing and a passing fixture, name the requirement in its
+   message and keep the requirement's tests. Record the rule, or `none` with a reason, as
+   `staticRule` on new or changed change review rows. Generate import boundaries from `.ael` with
+   `boundaries`.
 4. Look for instrumentation, dashboards, alerts and incidents. Use authorized read-only logs,
    metrics and traces. Map observable outcomes to requirements. For sanitized caller events run
    `assess --observations events.jsonl`. Without a spec, omit requirement IDs and propose
@@ -49,11 +69,14 @@ blocked, name the missing decision or evidence and the smallest useful next chec
    proposing a change. Use `drift` to review changed paths. For offline HTML walkthroughs, run
    `investigate --walkthrough --deep` and follow the brief.
 6. Use the installed CLI's `guide` for current syntax and topics. Start with one behavior, write the
-   requirement first, and link evidence from the production path. Run native tests locally, refresh
-   configured receipts and run `gate --base <ref> --no-cache` against the target before pushing.
-   Quick hooks skip reports. Report proof scope, tests, assumptions and gaps separately. Preserve
-   existing checks. Separate intended behavior, inferred hypotheses, observed executions and
-   verified results. Never promote a repeated observation into a requirement without review.
+   requirement first, and link evidence from the production path. Under strict a passing
+   `Verify: test` covers a requirement; mark one `Invariant: yes` when it must also have a `Formal:`
+   model. Add `Formal: none (reason)` only to an invariant or a requirement with no test, and delete
+   waivers that `converge` lists as redundant. Run native tests locally, refresh configured receipts
+   and run `gate --base <ref> --no-cache` against the target before pushing. Quick hooks skip
+   reports. Report proof scope, tests, assumptions and gaps separately. Preserve existing checks.
+   Separate intended behavior, inferred hypotheses, observed executions and verified results. Never
+   promote a repeated observation into a requirement without review.
 7. After committing, run `pr-spec --base origin/main --format markdown` with the fetched PR target.
    Include the marked output in the PR description even without CI. On updates, save the latest
    description and pass `--body current.md` to refresh the section. Review stdout before publishing

@@ -44,6 +44,8 @@ type FleetEntry struct {
 	// Grove is set on worker entries: the grove its broker last reported, and any update an
 	// operator asked of it (handlers_update.go).
 	Grove *WorkerGrove `json:"grove,omitempty"`
+	// Overloaded is set on worker entries while grove holds back from the Mac for its load.
+	Overloaded *fleet.Overload `json:"overloaded,omitempty"`
 	// Tailscale is set on worker entries: the Tailscale its Mac runs, the latest release, and any
 	// update an operator asked of it (handlers_tailscale.go).
 	Tailscale *WorkerTailscale `json:"tailscale,omitempty"`
@@ -157,6 +159,12 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 			entry.Tailscale.UpdateError, entry.Tailscale.UpdateBlocked = "", ""
 		}
 		entry.SSH = s.workerSSH(wrk.Name, operator)
+		if o, ok := s.opts.HostLoads.Overloaded(wrk.Name); ok && !wrk.Offline {
+			entry.Overloaded = &o
+			if entry.Status == "online" {
+				entry.Status = "overloaded"
+			}
+		}
 		if entry.SnoozedUntil != nil {
 			resp.Totals.WorkersSnoozed++
 			snoozed[wrk.Name] = true
@@ -219,6 +227,13 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 	resp.Problems = append(fleet.Problems(vms, nodes, now), fleet.HeldProblems(missing, vms)...)
 	resp.Problems = append(resp.Problems,
 		fleet.WorkerProblems(workers, func(name string) bool { return snoozed[name] }, now)...)
+	for _, e := range resp.Workers {
+		if e.Overloaded != nil && !e.Cordoned {
+			resp.Problems = append(resp.Problems, fleet.OverloadProblem(e.Name, *e.Overloaded))
+		}
+	}
+	// A VM deleted under a live allocation (fleet.RemoveVM's tripwire): grove's busy view was wrong.
+	resp.Problems = append(resp.Problems, fleet.TripwireProblems(now)...)
 	// A worker whose broker says its keychain is locked, unless one of its VMs already says so.
 	unlockListed := map[string]bool{}
 	for _, p := range resp.Problems {

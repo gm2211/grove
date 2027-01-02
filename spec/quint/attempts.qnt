@@ -9,6 +9,8 @@ module attempts {
   const retryLost: bool
   const maxEvictions: int   // how many --now snoozes the owners make while the job runs
   const maxDrains: int      // how many VMs are found shutting down
+  const budget: bool        // one attempt record for the whole job; false only in L5's negative
+                            // control, a runner that starts a fresh record on every rerun
 
   pure val MaxAttempts = 3         // dispatch.MaxAttempts
   pure val QuarantineMachines = 2  // dispatch.QuarantineMachines
@@ -59,10 +61,10 @@ module attempts {
     val l2 = if (st) lostOn.union(Set(m)) else lostOn
     val n = o2.select(o => o.kind != "evicted").length()
     all {
-      outcomes' = o2, lostOn' = l2,
+      outcomes' = if (budget or outcomes == List()) o2 else List(), lostOn' = l2,
       status' = if (l2.size() >= QuarantineMachines) "quarantined"
                 else if (not(retryLost)) "lost"
-                else if (n >= MaxAttempts) "gaveUp"
+                else if (budget and n >= MaxAttempts) "gaveUp"
                 else "running",
     },
     evictions' = evictions, drains' = drains,
@@ -89,5 +91,8 @@ module attempts {
   temporal terminates = fairness implies eventually(terminal)
 }
 
-module attemptsRetry { import attempts(retryLost = true, maxEvictions = 2, maxDrains = 1).* }
-module attemptsNoRetry { import attempts(retryLost = false, maxEvictions = 2, maxDrains = 1).* }
+module attemptsRetry { import attempts(retryLost = true, maxEvictions = 2, maxDrains = 1, budget = true).* }
+module attemptsNoRetry { import attempts(retryLost = false, maxEvictions = 2, maxDrains = 1, budget = true).* }
+// L5's negative control: a runner that starts a fresh attempt record on every rerun never reaches
+// MaxAttempts, so a job lost before its script starts reruns forever.
+module attemptsNoBudget { import attempts(retryLost = true, maxEvictions = 2, maxDrains = 1, budget = false).* }

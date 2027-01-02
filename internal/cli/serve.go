@@ -10,8 +10,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,6 +34,7 @@ import (
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/orchard"
+	"github.com/gm2211/grove/internal/privatejob"
 	"github.com/gm2211/grove/internal/registryauth"
 	"github.com/gm2211/grove/internal/rollout"
 	"github.com/gm2211/grove/internal/sandbox"
@@ -66,6 +70,10 @@ func init() {
 }
 
 func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Duration, noFleetReconcile bool) error {
+	credentials := broker.NewRegistry(0)
+	if err := takeOver(credentials); err != nil {
+		slog.Error("serve: the previous grove's job credentials are lost; jobs that still need one fail", "err", err)
+	}
 	cfg, cfgPath, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -161,8 +169,11 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		}
 		return spec.ComputeOffers(workers, gpuNodes()), nil
 	}
-	ds, err := dispatch.New(nc, dispatch.Options{PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
-		ImageResolver: &registryauth.Resolver{Store: registryStore}})
+	// One key store for private jobs, held in memory only: dispatch puts each job's key and input
+	// in it, and POST /private/take hands them to the job's runner once.
+	privateKeys := privatejob.NewKeys()
+	ds, err := dispatch.New(nc, dispatch.Options{PrivateKeys: privateKeys, CredentialEntries: credentials, PoolHealth: poolHealth, Compute: computeOffers, Artifacts: ac, ArtifactRetention: cfg.Artifacts.Retention, Pools: pools, RepoAuth: gitAuthStore, Secrets: secretStore,
+		ImageResolver: &registryauth.Resolver{Store: registryStore}, AllowedImages: allowedImages(cfg.Fleet)})
 	if err != nil {
 		return fmt.Errorf("dispatch service: %w", err)
 	}
@@ -236,7 +247,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts := server.Options{
 		Token: cfg.Server.Token, Version: Version, SelfUpdate: selfUpdate, TailscaleUpdate: tailscaleSelf,
 		ControllerURL: cfg.Orchard.URL, ServerURL: cfg.Server.URL,
-		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore,
+		GitAuth: gitAuthStore, RegistryAuth: registryStore, Secrets: secretStore, Pauses: pauseStore, PrivateKeys: privateKeys,
 		Cutoff: cutoffStore, Compute: computeOffers,
 	}
 	// One record of each worker broker's CA, written by its syncs and read by the reconciler.
@@ -244,6 +255,8 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	serverOpts.BrokerCAs = brokerCAs
 	vmFirewalls := &fleet.VMFirewalls{}
 	serverOpts.VMFirewalls = vmFirewalls
+	hostLoads := &fleet.HostLoads{}
+	serverOpts.HostLoads = hostLoads
 	rejoins := &fleet.RejoinRequests{}
 	serverOpts.Rejoins = rejoins
 	var jobChecks *nomadprobe.Watch
@@ -251,7 +264,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	if prober := newNomadProber(cfg, nc, gated, cutoffStore); prober != nil {
 		serverOpts.NomadProbe = prober // never a typed nil in the interface
 		jobChecks = &nomadprobe.Watch{Prober: prober, Workers: func(ctx context.Context) ([]orchard.Worker, error) {
-			return workersWithVMs(ctx, cfg.Fleet, gated)
+			return workersWithVMs(ctx, cfg.Fleet, gated, hostLoads)
 		}}
 		serverOpts.JobChecks = jobChecks.Problems
 		runner := install.ExecRunner{}
@@ -356,14 +369,48 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 			return false
 		}
 	}
-	go runAutoUpdate(ctx, "serve", idle, restartSelf, selfUpdate, false, hold)
+	api := newAPIServer(addr, srv)
+	var local *http.Server
+	// With jobs around it hands their broker entries to the next process instead (serve_handover.go).
+	// Not with a private job around: its key is handed to nobody but its runner.
+	safe := func(ctx context.Context) bool {
+		if srv.ActiveJoins() > 0 || privateKeys.Held() > 0 || !credentials.HandoverFits() {
+			return false
+		}
+		jobs, err := ds.List(ctx)
+		if err != nil {
+			return false
+		}
+		return !slices.ContainsFunc(jobs, func(j dispatch.Job) bool {
+			return j.Request.Private != nil && (j.Status == dispatch.StatusPending || j.Status == dispatch.StatusRunning)
+		})
+	}
+	var handingOver atomic.Bool
+	stop := func() {
+		handingOver.Store(true)
+		stopServers(api, local)
+	}
+	restart := func() {
+		restartServe(ctx, idle, safe, func() error { return handOver(credentials, stop, execSelf) }, time.Sleep)
+	}
+	gate := &serveGate{idle: idle, safe: safe, atMost: serveBusyWait, now: time.Now}
 	go keepLastGood(ctx, install.ServerGuardDir(filepath.Dir(cfgPath)), lastGoodAfter)
 	// Logs launchd never rotates and the binaries self-update keeps must not fill this disk.
 	go install.ServeDiskGuard(install.ExecRunner{}, install.Options{}).Run(ctx)
 	// Restarting this machine's tailscaled cuts every worker off the control plane for a moment.
 	go runTailscaleUpdates(ctx, idle, tailscaleSelf)
-	// The controller reload pauses scheduling for seconds, so it waits for idle too.
-	go runControllerHeal(ctx, filepath.Dir(cfgPath), oc, idle)
+	// The controller reload pauses scheduling for seconds, so it waits for idle too, but not
+	// forever: on a fleet that always has a job it settles for one no job reaches its VM through.
+	go runControllerHeal(ctx, filepath.Dir(cfgPath), oc, func(ctx context.Context) controllerBusy {
+		if srv.ActiveJoins() > 0 {
+			return controllerInUse
+		}
+		jobs, err := ds.List(ctx)
+		if err != nil {
+			return controllerInUse
+		}
+		return controllerUse(jobs, pools)
+	})
 
 	// Recreate TTL-recycled VMs: ARCHITECTURE.md's "Recycling / hygiene" step 3 says grove's fleet
 	// reconciler notices a deleted VM and recreates it, but until now `grove serve` never actually
@@ -384,7 +431,13 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		loop.registry = registryStore
 		loop.brokerCAs = brokerCAs
 		loop.vmFirewalls = vmFirewalls
+		loop.hostLoads = hostLoads
 		loop.rejoins = rejoins
+		loop.vmDisks = &fleet.VMDiskGrowth{Disks: fleet.VMDisksFunc(func(worker, vm string) (int, bool) {
+			rep, _ := srv.WorkerGroveReport(worker)
+			gb, ok := rep.VMDisks[vm]
+			return gb, ok
+		})}
 		loop.gpuNodes = machineNodePool(srv.GPUNodePool, cloudNodes)
 		loop.nomadNodes = nc
 		// Image names and Orchard's messages only; without it the pool just isn't kept on its last
@@ -413,7 +466,7 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 		if err != nil {
 			return fmt.Errorf("server.socket: %w", err)
 		}
-		local := newAPIServer("", srv)
+		local = newAPIServer("", srv)
 		local.ConnContext = server.LocalConnContext
 		go func() {
 			if err := local.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -424,7 +477,33 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	}
 
 	slog.Info("grove serve: listening", "addr", addr, "version", Version)
-	return newAPIServer(addr, srv).ListenAndServe()
+	// Started only here: stop reads local, which is set by now.
+	go runAutoUpdate(ctx, "serve", gate.ready, restart, selfUpdate, false, hold)
+	err = api.ListenAndServe()
+	if handingOver.Load() && errors.Is(err, http.ErrServerClosed) {
+		select {} // the newer grove takes this process's place any moment, or the updater ends it
+	}
+	return err
+}
+
+// stopServers stops taking connections and gives the requests being answered serveStopWait.
+func stopServers(servers ...*http.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), serveStopWait)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, s := range servers {
+		if s == nil {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if s.Shutdown(ctx) != nil { // a log follower never finishes by itself
+				_ = s.Close()
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // operatorTokenSetter is the part of *server.Server a token reload needs.
@@ -546,13 +625,21 @@ type fleetReconcileLoop struct {
 	// (shared with the HTTP server), so VMs that booted trusting an older one are rebuilt.
 	brokerCAs   *fleet.BrokerCAs
 	vmFirewalls *fleet.VMFirewalls
+	// hostLoads says which workers' Macs are overloaded (shared with the HTTP server).
+	hostLoads *fleet.HostLoads
 	// rejoins is the not-joined VMs each worker asked to have rebuilt (shared with the HTTP
 	// server).
 	rejoins *fleet.RejoinRequests
+	// vmDisks is how much disk each worker's VMs hold, from its broker's reports, so an idle VM
+	// that grew past its pool's limit is rebuilt.
+	vmDisks *fleet.VMDiskGrowth
 
 	// nomadNodes lists Nomad's nodes, to tell each worker which of its VMs never joined; nil
 	// skips that.
 	nomadNodes nomad.Client
+
+	// replacements remembers the VMs waiting for their jobs before they are replaced.
+	replacements fleet.Replacements
 
 	// jobs, vmLoads and tracker feed elastic pools' autoscaling (see fleet.JobLoad); nil leaves
 	// elastic pools at their current size.
@@ -669,9 +756,15 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 	}
 
 	options.Load = l.jobLoad(ctx, time.Now())
+	options.HoldWhenLoadUnknown = true
+	options.Replacements = &l.replacements
 	options.BrokerCAs = l.brokerCAs
 	options.VMFirewalls = l.vmFirewalls
+	options.HostLoads = l.hostLoads
 	options.Rejoins = l.rejoins
+	if l.vmDisks != nil {
+		options.VMDisks = l.vmDisks
+	}
 	options.GPUNodes = l.gpuNodes
 	if l.registry != nil {
 		options.RegistryPull = l.registry
@@ -741,6 +834,10 @@ func (l *fleetReconcileLoop) tick(ctx context.Context) {
 		}
 	} else {
 		l.warnedRollCall.clear()
+	}
+
+	for _, w := range l.replacements.Announce(plan.Waiting) {
+		slog.Info("serve: fleet reconciler: VM is waiting for its job before it is replaced", "vm", w.Name, "reason", w.Reason)
 	}
 
 	if !plan.Empty() {
@@ -813,6 +910,14 @@ func refusedSummary(refused map[string]string) string {
 // reconciler's per-tick Info log — only called when the plan actually does something.
 func planSummary(plan fleet.Plan) string {
 	parts := make([]string, 0, len(plan.Creates)+len(plan.Deletes))
+	for _, w := range plan.Waiting {
+		if len(w.Drain) > 0 {
+			parts = append(parts, "~drain "+w.Name+" ("+w.Reason+")")
+		}
+	}
+	for _, n := range plan.Resume {
+		parts = append(parts, "~resume "+n.Name)
+	}
 	for _, c := range plan.Creates {
 		part := "+create " + c.Spec.Name
 		if c.Reason != "" {
@@ -824,6 +929,27 @@ func planSummary(plan fleet.Plan) string {
 		parts = append(parts, "-delete "+d.Name+" ("+d.Reason+")")
 	}
 	return strings.Join(parts, " / ")
+}
+
+// allowedImages answers each pool's `environments.allow` from fleet.yaml as it is now
+// (dispatch.Options.AllowedImages), so allowing an image needs no restart of `grove serve`. While
+// the file can't be read or doesn't validate it keeps the last list that did.
+func allowedImages(fleetPath string) func(pool string) ([]string, bool) {
+	var mu sync.Mutex
+	var last map[string][]string
+	return func(pool string) ([]string, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if spec, err := fleet.Load(fleetPath); err == nil {
+			last = make(map[string][]string, len(spec.Pools))
+			for _, p := range spec.Pools {
+				if p.Environments != nil {
+					last[p.Name] = p.Environments.Allow
+				}
+			}
+		}
+		return last[pool], last != nil
+	}
 }
 
 // poolConfigs reads cfg.Fleet (fleet.yaml) and returns the configured pools' EnsureJobs config, so
@@ -862,6 +988,11 @@ func poolConfigs(cfg *config.Config) ([]dispatch.PoolConfig, error) {
 			pc.AllowedImages = p.Environments.Allow
 		}
 		pc.Toolchains = p.Toolchains != nil && p.Toolchains.Enabled
+		pc.Offline = p.Offline()
+		if p.PrivateModels != nil && p.Offline() && p.MacOS() {
+			pc.PrivateModels = slices.Clone(p.PrivateModels.Models)
+			pc.PrivateServer = p.PrivateModels.Server
+		}
 		pc.Xcode = p.HostXcode != nil && p.MacOS() && !p.Isolated()
 		if p.GPU != nil && !p.Isolated() {
 			pc.GPU = p.GPU.Backend
@@ -983,7 +1114,7 @@ func newSSHProber() *sshprobe.Prober {
 }
 
 // workersWithVMs lists the workers that some pool of the fleet makes VMs on.
-func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client) ([]orchard.Worker, error) {
+func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client, loads *fleet.HostLoads) ([]orchard.Worker, error) {
 	spec, err := fleet.Load(fleetPath)
 	if err != nil {
 		return nil, err
@@ -997,6 +1128,11 @@ func workersWithVMs(ctx context.Context, fleetPath string, orch orchard.Client) 
 		labels := w.Labels
 		if labels == nil {
 			labels = map[string]string{} // nil means "unknown" to VMImagesFor
+		}
+		if _, over := loads.Overloaded(w.Name); over {
+			// It has no VMs on purpose, like a paused one: a test job that can't run there must not
+			// make the worker go back from its grove, nor stop a rollout.
+			w.SchedulingPaused = true
 		}
 		if len(spec.VMImagesFor(labels)) > 0 {
 			out = append(out, w)
@@ -1035,7 +1171,7 @@ func newNomadProber(cfg *config.Config, nc nomad.Client, orch orchard.Client, se
 			return orch.ListVMs(ctx)
 		},
 	}
-	if loads, ok := nomad.AsNodeLoads(nc); ok {
+	if loads, ok := nomad.AsRunningVMs(nc); ok {
 		p.Loads = loads
 	}
 	return p

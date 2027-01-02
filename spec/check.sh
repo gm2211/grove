@@ -46,16 +46,20 @@ check S1  snooze.qnt   snoozeMBT                invariant snoozedMeansPaused    
 check L2  snooze.qnt   snoozeMBT                temporal  eventuallyConsistent         holds
 check L2  snooze.qnt   snoozeMBTFresh           temporal  eventuallyConsistent         holds
 check L3  dispatch.qnt dispatchFixed            temporal  terminates                   holds
+check L3  dispatch.qnt dispatchRunForever       temporal  terminates                   fails
 check L4  dispatch.qnt dispatchFixed            invariant neverFailedForSnooze         holds
 check L4  dispatch.qnt dispatchFixed            invariant neverLost                    holds
+check L4  dispatch.qnt dispatchClockRuns        invariant neverLost                    fails
 check L4  dispatch.qnt dispatchFixed            temporal  runsAfterSnooze              holds
 check L4  dispatch.qnt dispatchBuggy            invariant neverFailedForSnooze         fails
 check L4  dispatch.qnt dispatchBuggy            temporal  runsAfterSnooze              fails
 check L4  dispatch.qnt dispatchOperator         temporal  operatorPauseFailsFast       holds
 check S2  attempts.qnt attemptsRetry            invariant accounting                   holds
 check S2  attempts.qnt attemptsNoRetry          invariant accounting                   holds
+check S2  attempts.qnt attemptsNoBudget         invariant accounting                   fails
 check L5  attempts.qnt attemptsRetry            temporal  terminates                   holds
 check L5  attempts.qnt attemptsNoRetry          temporal  terminates                   holds
+check L5  attempts.qnt attemptsNoBudget         temporal  terminates                   fails
 check S23 reschedule.qnt rescheduleRetry        invariant accounting                   holds
 check S23 reschedule.qnt rescheduleNoRetry      invariant accounting                   holds
 check S23 reschedule.qnt reschedulePoisoned     invariant accounting                   holds
@@ -66,6 +70,7 @@ check S23 reschedule.qnt rescheduleBeforeNoRetry invariant endedMeansStopped    
 check L11 reschedule.qnt rescheduleRetry        temporal  terminates                   holds
 check L11 reschedule.qnt rescheduleNoRetry      temporal  terminates                   holds
 check L11 reschedule.qnt reschedulePoisoned     temporal  terminates                   holds
+check L11 reschedule.qnt rescheduleNoBudget     temporal  terminates                   fails
 check S24 lifecycle.qnt lifecycleFixed          invariant safe                         holds
 check S24 lifecycle.qnt lifecycleFixedNoRetry   invariant safe                         holds
 check S24 lifecycle.qnt lifecycleBefore         invariant oneLiveCopy                  fails
@@ -81,9 +86,24 @@ check L12 lifecycle.qnt lifecycleFixedNoRetry   temporal  settles               
 check L12 lifecycle.qnt lifecycleBefore         temporal  settles                      fails
 check L7  fleet.qnt    fleetTTL                 invariant noJobOnRecyclingVM           holds
 check L7  fleet.qnt    fleetTTL                 invariant drainedBeforeRecycle         holds
+check L7  fleet.qnt    fleetTTL                 invariant noJobCutByTTL                holds
 check L7  fleet.qnt    fleetTTL                 temporal  alwaysComesBack              holds
+check L7  fleet.qnt    fleetNoRecreate          temporal  alwaysComesBack              fails
+check L7  fleet.qnt    fleetTTLOnly             invariant noJobCutByTTL                fails
+check L7  fleet.qnt    fleetTTLBackstop         invariant noJobOnRecyclingVM           holds
+check L7  fleet.qnt    fleetTTLBackstop         invariant drainedBeforeRecycle         holds
 check L7  fleet.qnt    fleetTTLDrainDown        invariant noJobOnRecyclingVM           fails
 check L10 fleet.qnt    fleetTTL                 temporal  unhealthyIsRebuilt           holds
+check L10 fleet.qnt    fleetNoRebuild           temporal  unhealthyIsRebuilt           fails
+check F7  fleet.qnt    vmDeleteFixed            invariant noDeleteUnderJob             holds
+check F7  fleet.qnt    vmDeletePendingIdle      invariant noDeleteUnderJob             fails
+check F7  fleet.qnt    vmDeleteNoGuardSpec      invariant noDeleteUnderJob             fails
+check F7  fleet.qnt    vmDeleteNoGuardPause     invariant noDeleteUnderJob             fails
+check F7  fleet.qnt    vmDeleteNoGuardShrink    invariant noDeleteUnderJob             fails
+check F7  fleet.qnt    vmDeleteNoGuardSelector  invariant noDeleteUnderJob             fails
+check F7  fleet.qnt    vmDeleteNoGuardRemoval   invariant noDeleteUnderJob             fails
+check F7  fleet.qnt    vmDeleteNoGuardTTL       invariant noDeleteUnderJob             fails
+check F7  fleet.qnt    vmDeleteNoGuardAutoscale invariant noDeleteUnderJob             fails
 check S3  enrol.qnt    identityFixed            invariant noForeignIdentity            holds
 check S3  enrol.qnt    identityFixed            invariant noAttackerInProd             holds
 check S3  enrol.qnt    identityBefore           invariant noForeignIdentity            fails
@@ -92,22 +112,46 @@ check S3  enrol.qnt    identityFixed            invariant noAttackerInGPUPool   
 check S3  enrol.qnt    identityBefore           invariant noAttackerInGPUPool          fails
 check S4  enrol.qnt    identityFixed            invariant rollCallLeavesOnlyAccounted  holds
 check S4  enrol.qnt    identityBefore           invariant rollCallLeavesOnlyAccounted  holds
+check S4  enrol.qnt    identityLaxRollCall      invariant rollCallLeavesOnlyAccounted  fails
 check L8  enrol.qnt    certsTolerant            invariant neverExpires                 holds
 check L8  enrol.qnt    certsTooManyFailures     invariant neverExpires                 fails
 check L9  enrol.qnt    joinFixed                temporal  joins                        holds
 check L9  enrol.qnt    joinBefore               temporal  joins                        fails
+check I9  joblogs.qnt  joblogsFixed             invariant safe                         holds
+check I9  joblogs.qnt  joblogsBefore            invariant newestLogsAlwaysKept         fails
+check I9  joblogs.qnt  joblogsBefore            invariant neverCalledEmpty             fails
+check I9  joblogs.qnt  joblogsUngated           invariant noJobCut                     fails
+check I9  joblogs.qnt  joblogsUngated           invariant safe                         fails
+check I10 vmlogs.qnt   vmlogsFixed              invariant safe                         holds
+check I10 vmlogs.qnt   vmlogsBefore             invariant safe                         fails
+check I10 vmlogs.qnt   vmlogsBefore             invariant newestLogsKept               fails
+check I10 vmlogs.qnt   vmlogsOnlyThreshold      invariant newestLogsKept               fails
+check I10 vmlogs.qnt   vmlogsOnlyCleaned        invariant newestLogsKept               fails
+check A2  lostwork.qnt lostworkFixed            invariant honest                       holds
+check A2  lostwork.qnt lostworkBefore           invariant honest                       fails
+check A2  lostwork.qnt lostworkBefore           invariant lostIsSaid                   fails
+check A2  lostwork.qnt lostworkOnlyDir          invariant lostIsSaid                   fails
+check A2  lostwork.qnt lostworkOnlyReports      invariant lostIsSaid                   fails
+check A3  logresume.qnt logresumeFixed           invariant complete                     holds
+check A3  logresume.qnt logresumeBefore          invariant complete                     fails
+check A3  logresume.qnt logresumeBefore          invariant neverTwice                   fails
+check A3  logresume.qnt logresumeBefore          invariant nothingMissed                fails
+check B2  handover.qnt handoverFixed            invariant safe                         holds
+check B2  handover.qnt handoverBefore           invariant safe                         fails
+check B2  handover.qnt handoverUnsealed         invariant noTokenLost                  fails
 
-# S5-S9 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof
+# S5-S9, S26-S27 (S8: the lookup and header swap; its VM address binding is Go tests only): Lean checks every proof
 # (a `sorry` would be an error here). Specify's gate audits the linked theorems' transitive axioms.
 if grep -rn 'sorry' "$spec/lean/Grove" >/dev/null; then
 	echo "spec/lean contains sorry" >&2
 	fail=1
 fi
 (cd "$spec/.." && lake build) || fail=1
-row S5-9 lean "Grove.Auth/ArtifactPath/Broker" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
+row S5-9,S26-27 lean "Grove.Auth/ArtifactPath/Broker/PrivateJob" proved "$([ $fail = 0 ] && echo proved || echo FAILED)"
 
 # The Lean decisions run as this binary; the Go tests below compare the real packages with it.
-export GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"
+GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"
+export GROVE_SPEC_BIN
 # Model-based conformance: sample traces of the fixed snooze model and replay each against the real
 # code (TestSnoozeConformsToModel); then put each old bug back and require that the tests catch it.
 traces=$(mktemp -d)
@@ -134,7 +178,7 @@ row S1 mutants "old bugs caught by conformance" "$total/$total" "$killed/$total"
 mkdir -p "$spec/../reports"
 (cd "$spec/.." && GROVE_SNOOZE_TRACES="$traces" go test -count=1 -json \
 	./internal/conformance ./internal/dispatch ./internal/sandbox ./internal/fleet ./internal/server \
-	./internal/broker ./internal/nomadprobe ./internal/rollout ./internal/install ./internal/artifacts ./internal/orchard ./internal/ownerkey ./nomad/jobs ./scripts |
+	./internal/broker ./internal/cli ./internal/nomad ./internal/privatejob ./internal/nomadprobe ./internal/rollout ./internal/install ./internal/artifacts ./internal/orchard ./internal/ownerkey ./internal/lintrules ./nomad/jobs ./scripts ./images/formal-tools ./cmd/grove |
 	python3 -B "$spec/gotest-junit.py" >reports/junit.xml) && linked=passed || linked=FAILED
 row Go tests "linked packages, reports/junit.xml" passed "$linked"
 [ "$linked" = passed ] || fail=1

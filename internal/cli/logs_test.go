@@ -88,6 +88,45 @@ func TestStreamLogsToStdout_FollowStreamsAndExitsWithJobStatus(t *testing.T) {
 	}
 }
 
+// A log Nomad deleted is said to be gone, and a follower still gets the job's own exit code.
+func TestStreamLogsToStdout_SaysALogIsGone(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/jobs/job-1/logs", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("follow") == "" {
+			http.Error(w, "this job's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline", http.StatusGone)
+			return
+		}
+		w.Header().Set("X-Grove-Job-Log", "gone")
+		writeNDJSON(t, w)
+	})
+	mux.HandleFunc("/api/v1/jobs/job-1", func(w http.ResponseWriter, _ *http.Request) {
+		exitCode := 65
+		if err := json.NewEncoder(w).Encode(dispatch.Job{ID: "job-1", Status: dispatch.StatusFailed, ExitCode: &exitCode}); err != nil {
+			t.Errorf("encode job: %v", err)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	cmd := &cobra.Command{}
+	var stdout, stderr strings.Builder
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetContext(context.Background())
+	client := apiclient.New(srv.URL, "")
+
+	if err := streamLogsToStdout(cmd, client, "job-1", false); err == nil || !strings.Contains(err.Error(), "log is gone") {
+		t.Errorf("logs: err = %v, want it to say the log is gone", err)
+	}
+	var exitErr *ExitError
+	if err := streamLogsToStdout(cmd, client, "job-1", true); !errors.As(err, &exitErr) || exitErr.Code != 65 {
+		t.Errorf("follow: err = %v, want exit 65", err)
+	}
+	if !strings.Contains(stderr.String(), "log is gone") || stdout.String() != "" {
+		t.Errorf("follow: stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+}
+
 // TestStreamLogsToStdout_FollowSuccessExitsZero mirrors the same flow for a job that succeeds:
 // streamLogsToStdout must return nil (not an *ExitError) with no failure summary printed.
 func TestStreamLogsToStdout_FollowSuccessExitsZero(t *testing.T) {

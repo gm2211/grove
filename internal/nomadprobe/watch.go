@@ -24,6 +24,11 @@ const (
 	CheckAfterUpdate = 5 * time.Minute
 	// CheckRetry is how soon a failed or refused check is repeated.
 	CheckRetry = 10 * time.Minute
+	// BootGrace is how long after a worker first reports a version its VMs may still be on their
+	// way up: an update can rebuild them, and a VM that is not up says nothing about the version.
+	BootGrace = 20 * time.Minute
+	// BootRetry is how soon a check that found the VMs not up yet is repeated.
+	BootRetry = 2 * time.Minute
 	// UnhealthyAfter is how long checks must keep failing before the worker is a problem. Booting
 	// new VMs after an update takes well under this.
 	UnhealthyAfter = 30 * time.Minute
@@ -48,12 +53,21 @@ type Watch struct {
 
 type check struct {
 	version string
+	since   time.Time // when the worker first reported version
 	due     time.Time
 	failing time.Time // when the checks began to fail; zero while they pass
 	detail  string
 	passed  string // the grove version on which a check last passed
 	// broken: checks were failing already when this version arrived, so they say nothing about it.
 	broken bool
+	// notUp: the last check failed only because VMs were not up, within BootGrace of the version.
+	notUp bool
+}
+
+// booting says the worker's VMs may still be coming up after its update, so its failure proves
+// nothing yet.
+func (c *check) booting(now time.Time) bool {
+	return c.notUp && !c.broken && now.Sub(c.since) < BootGrace
 }
 
 // Proof is what the checks say about a worker's grove version. Broken: they were failing before it
@@ -65,7 +79,7 @@ func (w *Watch) Proof(worker, version string) Proof {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	c := w.checks[worker]
-	if c == nil || c.version != version {
+	if c == nil || c.version != version || c.booting(w.now()) {
 		return Proof{}
 	}
 	failing := !c.failing.IsZero()
@@ -153,7 +167,7 @@ func (w *Watch) due(workers []orchard.Worker) []string {
 		if v := w.Version(wrk.Name); v != "" && v != c.version {
 			// The first report after this control plane started is no update, but costs one check.
 			c.broken = !c.failing.IsZero()
-			c.version, c.due = v, now.Add(CheckAfterUpdate)
+			c.version, c.since, c.notUp, c.due = v, now, false, now.Add(CheckAfterUpdate)
 		}
 		w.checks[wrk.Name] = c
 		if !now.Before(c.due) {
@@ -180,12 +194,17 @@ func (w *Watch) record(worker string, res Result) {
 			slog.Info("job check: the worker runs jobs again", "worker", worker)
 		}
 		c.due, c.failing, c.detail = now.Add(CheckEvery), time.Time{}, ""
-		c.passed, c.broken = c.version, false
+		c.passed, c.broken, c.notUp = c.version, false, false
 	default:
 		if c.failing.IsZero() {
 			c.failing = now
 		}
-		c.due, c.detail = now.Add(CheckRetry), detail
+		c.due, c.detail, c.notUp = now.Add(CheckRetry), detail, onlyNotUp(res)
+		if c.booting(now) {
+			c.due = now.Add(BootRetry)
+			slog.Info("job check: the worker's VMs are not up yet", "worker", worker, "grove", c.version, "why", detail)
+			return
+		}
 		slog.Warn("job check: a test job did not run", "worker", worker, "grove", c.version, "why", detail)
 	}
 }
@@ -213,6 +232,20 @@ func failure(res Result) (detail string, counts bool) {
 		why = append(why, v.VM+": "+v.Detail)
 	}
 	return strings.Join(why, "; "), true
+}
+
+// onlyNotUp says res failed for nothing but VMs that are not running or not in Nomad yet. A VM that
+// took the test job and did not run it is another matter.
+func onlyNotUp(res Result) bool {
+	if len(res.VMs) == 0 {
+		return res.Note == noteNoVM
+	}
+	for _, v := range res.Failed() {
+		if v.Status != StatusNotReady {
+			return false
+		}
+	}
+	return true
 }
 
 // Problems lists the workers whose checks have failed for UnhealthyAfter or longer, by name.

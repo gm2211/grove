@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 )
 
 // BuildPlan assembles the ordered step list for opts.Role. It fails fast (before returning any
@@ -40,6 +41,15 @@ func BuildPlan(r Runner, opts Options, out io.Writer) ([]Step, error) {
 				return nil, fmt.Errorf("this Mac's worker runs as %s, not this account: `grove doctor --fix` (or `grove setup`) from this admin account checks and repairs it as %s; `grove setup --rejoin` would set up a second worker here instead", owner, owner)
 			}
 			return nil, errors.New("this Mac has no worker installed yet, so it needs --controller and --token; `grove setup` supplies both when it joins")
+		}
+		if opts.ServerURL == "" {
+			// An unattended re-install passes no --server; rendering without the installed one
+			// would change the wrapper and the broker's job, and restart the worker.
+			opts.ServerURL = installedServerURL(opts)
+		}
+		if opts.GroveBin == "" && os.Getenv(UnattendedEnv) != "" {
+			// Likewise the grove the daemons run: looked up afresh, it can be another one.
+			opts.GroveBin = installedGroveBin(opts)
 		}
 		var cfgErr error
 		if opts, cfgErr = applyRootlessConfig(opts); cfgErr != nil {

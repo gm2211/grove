@@ -6,7 +6,7 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5_broker_only_entries",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -15,7 +15,7 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S5b_cutoff_only_cutoff",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
@@ -24,31 +24,86 @@
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S6_snooze_scope_only_its_worker",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
     "api-scopes/S7 Scope boundaries hold": {
       "links": [
         {
+          "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.route_private",
+          "expect": "holds",
+          "definition": "6723da038e22442e"
+        },
+        {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_dispatch_cannot_shell",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         },
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_operator_routes_need_operator",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         },
         {
           "link": "lean spec/lean/Grove/Auth.lean Grove.Auth.S7_read_cannot_dispatch",
           "expect": "holds",
-          "definition": "831c05980e17d8e2"
+          "definition": "6723da038e22442e"
         }
       ]
     },
-    "artifacts/A1 The artifact store keeps free space": {
-      "waived": "one free-space comparison before and during a copy; the tests drive Put with a faked volume"
+    "artifacts/A2 A job whose artifacts are lost says so": {
+      "links": [
+        {
+          "link": "quint spec/quint/lostwork.qnt honest invariant tlc main=lostworkBefore",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt honest invariant tlc main=lostworkFixed",
+          "expect": "holds",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkBefore",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkOnlyDir",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        },
+        {
+          "link": "quint spec/quint/lostwork.qnt lostIsSaid invariant tlc main=lostworkOnlyReports",
+          "expect": "fails",
+          "definition": "file:dac8ab6e142b53f4"
+        }
+      ]
+    },
+    "artifacts/A3 A log read in pieces is complete": {
+      "links": [
+        {
+          "link": "quint spec/quint/logresume.qnt complete invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt complete invariant tlc main=logresumeFixed",
+          "expect": "holds",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt neverTwice invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        },
+        {
+          "link": "quint spec/quint/logresume.qnt nothingMissed invariant tlc main=logresumeBefore",
+          "expect": "fails",
+          "definition": "file:e55cac742b8838f7"
+        }
+      ]
     },
     "artifacts/S9 An artifact path stays inside": {
       "links": [
@@ -59,8 +114,24 @@
         }
       ]
     },
-    "broker/B1 The sites jobs reach are recorded for operators only": {
-      "waived": "a bounded set of names and one scope check, with no state worth a model; pinned by the broker's and the server's tests"
+    "broker/B2 An update of the control plane loses no job's token": {
+      "links": [
+        {
+          "link": "quint spec/quint/handover.qnt noTokenLost invariant tlc main=handoverUnsealed",
+          "expect": "fails",
+          "definition": "file:a060fc496d8f0fd7"
+        },
+        {
+          "link": "quint spec/quint/handover.qnt safe invariant tlc main=handoverBefore",
+          "expect": "fails",
+          "definition": "file:a060fc496d8f0fd7"
+        },
+        {
+          "link": "quint spec/quint/handover.qnt safe invariant tlc main=handoverFixed",
+          "expect": "holds",
+          "definition": "file:a060fc496d8f0fd7"
+        }
+      ]
     },
     "broker/S8 The broker swaps safely": {
       "links": [
@@ -76,25 +147,27 @@
         }
       ]
     },
-    "dispatch/H1 The job history is bounded": {
-      "waived": "an age and count filter over terminal records, taken under each job's lock; S24's model covers the records that stay"
-    },
     "dispatch/L11 Shared-pool jobs terminate": {
       "links": [
         {
+          "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleNoBudget",
+          "expect": "fails",
+          "definition": "file:99f75e1275e8a147"
+        },
+        {
           "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleNoRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=reschedulePoisoned",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt terminates temporal tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         }
       ]
     },
@@ -122,7 +195,12 @@
         {
           "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt terminates temporal tlc main=dispatchRunForever",
+          "expect": "fails",
+          "definition": "file:05a865f84c7cfe35"
         }
       ]
     },
@@ -131,130 +209,139 @@
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverFailedForSnooze invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
+        },
+        {
+          "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchClockRuns",
+          "expect": "fails",
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt neverLost invariant tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchFixed",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt operatorPauseFailsFast temporal tlc main=dispatchOperator",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchBuggy",
           "expect": "fails",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
         },
         {
           "link": "quint spec/quint/dispatch.qnt runsAfterSnooze temporal tlc main=dispatchFixed",
           "expect": "holds",
-          "definition": "file:127686ed58f86399"
+          "definition": "file:05a865f84c7cfe35"
         }
       ]
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
       "links": [
         {
+          "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsNoBudget",
+          "expect": "fails",
+          "definition": "file:1518a5f523d5eefd"
+        },
+        {
           "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsNoRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         },
         {
           "link": "quint spec/quint/attempts.qnt terminates temporal tlc main=attemptsRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         }
       ]
-    },
-    "dispatch/S11 A job's image is allow-listed and pinned": {
-      "waived": "input validation and template rendering, covered by Go tests"
     },
     "dispatch/S2 Attempt accounting is fair": {
       "links": [
         {
+          "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsNoBudget",
+          "expect": "fails",
+          "definition": "file:1518a5f523d5eefd"
+        },
+        {
           "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsNoRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         },
         {
           "link": "quint spec/quint/attempts.qnt accounting invariant tlc main=attemptsRetry",
           "expect": "holds",
-          "definition": "file:0a4a0ce800347332"
+          "definition": "file:1518a5f523d5eefd"
         }
       ]
-    },
-    "dispatch/S22 Only _grovetool writes the toolchain cache": {
-      "waived": "host permissions and input validation, covered by Go tests"
     },
     "dispatch/S23 A lost shared-pool job runs within its budget": {
       "links": [
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleBefore",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleNoRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=reschedulePoisoned",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt accounting invariant tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleBefore",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleNomadReplaces",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt atMostMaxRuns invariant tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt endedMeansStopped invariant tlc main=rescheduleBeforeNoRetry",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt endedMeansStopped invariant tlc main=rescheduleNoRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt noUnwatchedRun invariant tlc main=rescheduleBefore",
           "expect": "fails",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         },
         {
           "link": "quint spec/quint/reschedule.qnt noUnwatchedRun invariant tlc main=rescheduleRetry",
           "expect": "holds",
-          "definition": "file:3bb04aa2de8f40a3"
+          "definition": "file:99f75e1275e8a147"
         }
       ]
     },
@@ -337,85 +424,211 @@
         }
       ]
     },
-    "dispatch/S25 A worker's test job is the control plane's own": {
-      "waived": "request handling and rate limits, covered by Go tests"
+    "fleet/F6 A changed spec waits for the job": {
+      "links": [
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteFixed",
+          "expect": "holds",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardSpec",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeletePendingIdle",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        }
+      ]
     },
-    "fleet/F1 Each worker is proven to run jobs": {
-      "waived": "a schedule over the clock and the prober's answers, with no model yet; pinned by nomadprobe's Watch tests"
-    },
-    "fleet/F2 Updates go one worker at a time": {
-      "waived": "an ordering over observed versions and probe results, with no model yet; pinned by internal/rollout's tests"
-    },
-    "fleet/F3 A worker goes back to what worked": {
-      "waived": "one decision over a recorded copy and the control plane's answer, with no model yet; pinned by install.GoBack's, the worker guard's and internal/rollout's tests"
-    },
-    "fleet/F4 Going back stops at the oldest safe version": {
-      "waived": "one comparison against a constant compiled into the release; pinned by the go-back tests"
-    },
-    "fleet/F5 The owner signs an unusual rollback": {
-      "waived": "a signature check and a once-only record, with no state worth a model; pinned by ownerkey's and the worker guard's tests"
+    "fleet/F7 No VM is deleted under a job": {
+      "links": [
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteFixed",
+          "expect": "holds",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardAutoscale",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardPause",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardRemoval",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardSelector",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardShrink",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardSpec",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeleteNoGuardTTL",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noDeleteUnderJob invariant tlc main=vmDeletePendingIdle",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        }
+      ]
     },
     "fleet/L10 A broken VM is rebuilt": {
       "links": [
         {
+          "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetNoRebuild",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
           "link": "quint spec/quint/fleet.qnt unhealthyIsRebuilt temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:f120fc21bb89e1f4"
         }
       ]
-    },
-    "fleet/L6 Reconcile converges": {
-      "waived": "property test over 500 random fleets against the real reconciler"
     },
     "fleet/L7 A VM is drained before it is recycled": {
       "links": [
         {
+          "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetNoRecreate",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
           "link": "quint spec/quint/fleet.qnt alwaysComesBack temporal tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLBackstop",
+          "expect": "holds",
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt drainedBeforeRecycle invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobCutByTTL invariant tlc main=fleetTTL",
+          "expect": "holds",
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobCutByTTL invariant tlc main=fleetTTLOnly",
+          "expect": "fails",
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTL",
           "expect": "holds",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:f120fc21bb89e1f4"
+        },
+        {
+          "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLBackstop",
+          "expect": "holds",
+          "definition": "file:f120fc21bb89e1f4"
         },
         {
           "link": "quint spec/quint/fleet.qnt noJobOnRecyclingVM invariant tlc main=fleetTTLDrainDown",
           "expect": "fails",
-          "definition": "file:24143cdfa43bbe4d"
+          "definition": "file:f120fc21bb89e1f4"
         }
       ]
     },
-    "install/I1 Downloads are pinned and verified": {
-      "waived": "a table of pins and one compare, with no state to model; the tests drive the planner through the fake runner"
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "links": [
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsBefore",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyCleaned",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt newestLogsKept invariant tlc main=vmlogsOnlyThreshold",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt safe invariant tlc main=vmlogsBefore",
+          "expect": "fails",
+          "definition": "file:f3666bba62db3ee1"
+        },
+        {
+          "link": "quint spec/quint/vmlogs.qnt safe invariant tlc main=vmlogsFixed",
+          "expect": "holds",
+          "definition": "file:f3666bba62db3ee1"
+        }
+      ]
     },
-    "install/I2 A worker's login keychain is reported and unlocked, never stored": {
-      "waived": "a status word relayed through a file and a header, with no state machine to model; the tests drive the wrapper text, the reader and the control plane end to end"
-    },
-    "install/I3 grove's own files never fill a host's disk": {
-      "waived": "periodic housekeeping over files with no shared state to model; the tests drive each rule on real files and the fake runner"
+    "install/I9 A finished sealed or private job's log can still be read": {
+      "links": [
+        {
+          "link": "quint spec/quint/joblogs.qnt neverCalledEmpty invariant tlc main=joblogsBefore",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt newestLogsAlwaysKept invariant tlc main=joblogsBefore",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt noJobCut invariant tlc main=joblogsUngated",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt safe invariant tlc main=joblogsFixed",
+          "expect": "holds",
+          "definition": "file:283100950eedc7c4"
+        },
+        {
+          "link": "quint spec/quint/joblogs.qnt safe invariant tlc main=joblogsUngated",
+          "expect": "fails",
+          "definition": "file:283100950eedc7c4"
+        }
+      ]
     },
     "node-identity/L8 Certificates are renewed in time": {
       "links": [
         {
           "link": "quint spec/quint/enrol.qnt neverExpires invariant tlc main=certsTolerant",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt neverExpires invariant tlc main=certsTooManyFailures",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         }
       ]
     },
@@ -424,12 +637,12 @@
         {
           "link": "quint spec/quint/enrol.qnt joins temporal tlc main=joinBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt joins temporal tlc main=joinFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         }
       ]
     },
@@ -438,32 +651,32 @@
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInGPUPool invariant tlc main=identityBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInGPUPool invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInProd invariant tlc main=identityBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noAttackerInProd invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noForeignIdentity invariant tlc main=identityBefore",
           "expect": "fails",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt noForeignIdentity invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         }
       ]
     },
@@ -472,20 +685,19 @@
         {
           "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityBefore",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
         },
         {
           "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityFixed",
           "expect": "holds",
-          "definition": "file:46a4dbeb8ab65ba2"
+          "definition": "file:b60b65ca1153703a"
+        },
+        {
+          "link": "quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted invariant tlc main=identityLaxRollCall",
+          "expect": "fails",
+          "definition": "file:b60b65ca1153703a"
         }
       ]
-    },
-    "orchard/O1 An exec without an exit status is not a success": {
-      "waived": "one decision over the frames of a closed stream; the test serves both cases from a fake Orchard"
-    },
-    "orchard/O2 A worker's Orchard account is bound to it and minimal": {
-      "waived": "a constructor with no state; the test checks its output for several names"
     },
     "pause-state/L1 A resumed Mac works again": {
       "links": [
@@ -549,17 +761,23 @@
         }
       ]
     },
-    "release/R1 The Homebrew formula installs only this repository's releases": {
-      "waived": "the formula is generated text with no state to model; the test reads the committed file"
+    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.main_safe",
+          "expect": "holds",
+          "definition": "44972fe14e171bde"
+        }
+      ]
     },
-    "release/R2 A release from one Mac pushes only a tag": {
-      "waived": "a shell script over git and two other scripts, with no state to model; the tests run it against a throwaway origin"
-    },
-    "release/R3 The previous release reads what this one saves": {
-      "waived": "a round trip of each file between two source trees; the TestStateCompat tests run it and the script runs them across releases"
-    },
-    "secrets/S10 Secrets reach one place": {
-      "waived": "taint flow is checked by the five CodeQL queries in spec/codeql, run by spec/check.sh"
+    "private-jobs/S27 Only sealed frames leave a private job's VM": {
+      "links": [
+        {
+          "link": "lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.kept_is_frame",
+          "expect": "holds",
+          "definition": "44972fe14e171bde"
+        }
+      ]
     }
   },
   "review": {
@@ -575,7 +793,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "api-scopes/S5b A cutoff credential is narrow": {
       "intent": "4a73ace1bb9a10bf",
@@ -589,7 +808,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "api-scopes/S6 A snooze scope is narrow": {
       "intent": "fe5db78bb5d24bec",
@@ -603,10 +823,11 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "api-scopes/S7 Scope boundaries hold": {
-      "intent": "baaa40959e0eb095",
+      "intent": "bde7acbc0eba1e6c",
       "tests": [
         "TestSpec_NoSpellingOfAnOperatorRouteGetsPastAuth",
         "TestSpec_RequiredScopeMatchesLean",
@@ -618,7 +839,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "artifacts/A1 The artifact store keeps free space": {
       "intent": "b1ac16d033e56117",
@@ -634,6 +856,39 @@
       "bounds": [],
       "models": []
     },
+    "artifacts/A2 A job whose artifacts are lost says so": {
+      "intent": "8daa780bde1a6376",
+      "tests": [
+        "TestSharedPoolAgentJobArtifactsAreCollected",
+        "TestSharedPoolArtifactsSurviveACallerThatHangsUp",
+        "TestSharedPoolJobWhoseFilesAreGoneSaysSo",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/dispatch/shared_artifacts.go",
+        "Test-source internal/dispatch/shared_artifacts_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/lostwork.qnt dac8ab6e142b53f4a6023f0be4c037946457b561ce4ac223c0944aceac7a5fd8"
+      ]
+    },
+    "artifacts/A3 A log read in pieces is complete": {
+      "intent": "d5bf0aafc8fdd3cf",
+      "tests": [
+        "TestJobLogs_NDJSON_EachStreamResumesOnItsOwn",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/handlers_jobs.go",
+        "Test-source internal/server/handlers_jobs_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/logresume.qnt e55cac742b8838f75bf7f1e522cb789da5f67b767ab30524a5ff342b982f6e86"
+      ]
+    },
     "artifacts/S9 An artifact path stays inside": {
       "intent": "8c62a69582137305",
       "tests": [
@@ -646,7 +901,8 @@
         "Test-source internal/server/spec_conformance_test.go"
       ],
       "bounds": [],
-      "models": []
+      "models": [],
+      "invariant": true
     },
     "broker/B1 The sites jobs reach are recorded for operators only": {
       "intent": "9427f90dd28b2366",
@@ -668,6 +924,49 @@
       "bounds": [],
       "models": []
     },
+    "broker/B2 A job's new placeholder is not refused for want of a sync": {
+      "intent": "800c770e4403ae22",
+      "tests": [
+        "TestProxyServesAnEntryThatAppearedJustAfterASync",
+        "TestResync_ArrivingDuringAFetchGetsALaterOne",
+        "TestResync_ManyUnknownPlaceholdersShareOneFetch",
+        "TestResync_ReturnsWhenItsContextIsCancelled",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/proxy.go",
+        "Implementation internal/broker/sync.go",
+        "Implementation internal/cli/broker.go",
+        "Test-source internal/broker/resync_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "broker/B2 An update of the control plane loses no job's token": {
+      "intent": "252d0b5d7c6e4623",
+      "tests": [
+        "TestRegistryHandover_CarriesEveryEntryAndTakesNoMore",
+        "TestRegistryHandover_RefusesWhatItCannotCarry",
+        "TestServeGate_WaitsForIdleThenGoesAheadOnlyWhenSafe",
+        "TestServeHandover_AFailureBeforeStoppingChangesNothing",
+        "TestServeHandover_StopsAnsweringBeforeItIsReplaced",
+        "TestServeHandover_TheNextProcessHasTheTokens",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/handover.go",
+        "Implementation internal/broker/registry.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/cli/serve_handover.go",
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/broker/handover_test.go",
+        "Test-source internal/cli/serve_handover_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/handover.qnt a060fc496d8f0fd7c4c8239c586fb747a92090fce7d98eb2e2c83b7c36130de8"
+      ]
+    },
     "broker/S8 The broker swaps safely": {
       "intent": "eff1fa785ccec58c",
       "tests": [
@@ -687,33 +986,56 @@
         "Test-source internal/broker/sync_test.go"
       ],
       "bounds": [],
+      "models": [],
+      "invariant": true
+    },
+    "cli/C1 A failed command exits non-zero and says why once": {
+      "intent": "420d0e15e15e3c46",
+      "tests": [
+        "TestMain_ExitErrorExitsWithItsCodeAndNoGroveLine",
+        "TestMain_FailedCommandPrintsOneGroveLineAndExitsOne",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation cmd/grove/main.go",
+        "Test-source cmd/grove/main_test.go"
+      ],
+      "bounds": [],
       "models": []
     },
     "dispatch/H1 The job history is bounded": {
-      "intent": "bf597e7de7bb3960",
+      "intent": "280bca065bcb0506",
       "tests": [
         "TestExpireHistoryBoundsTheJobHistory",
         "TestStorePersistRemovesItsPartialCopyOnFailure",
+        "TestStorePut_AFailedWriteIsTriedAgain",
+        "TestStorePut_AWaitingJobDoesNotRewriteTheHistoryEachTime",
+        "TestStorePut_EveryOtherChangeIsWrittenAtOnce",
         "report: reports/junit.xml"
       ],
       "bindings": [
         "Implementation internal/dispatch/history.go",
         "Implementation internal/dispatch/retention.go",
         "Implementation internal/dispatch/store.go",
-        "Test-source internal/dispatch/history_test.go"
+        "Test-source internal/dispatch/history_test.go",
+        "Test-source internal/dispatch/store_test.go"
       ],
       "bounds": [],
       "models": []
     },
     "dispatch/L11 Shared-pool jobs terminate": {
       "intent": "c3e39e2aeca0e6fe",
-      "tests": [],
+      "tests": [
+        "TestReschedule_BudgetEndsItLostAfterMaxAttempts",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
-        "Implementation internal/dispatch/reschedule.go"
+        "Implementation internal/dispatch/reschedule.go",
+        "Test-source internal/dispatch/reschedule_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/reschedule.qnt 3bb04aa2de8f40a341d008fba379685cb97534255b0619de1f6a26ce26c4ac5d"
+        "spec/quint/reschedule.qnt 99f75e1275e8a147311ebb1664ae87d597b2db0c0453a3ba6e2a918ea151fb63"
       ]
     },
     "dispatch/L12 Every submit settles": {
@@ -733,13 +1055,19 @@
     },
     "dispatch/L3 Every job finishes": {
       "intent": "1bdcdada62d0c393",
-      "tests": [],
+      "tests": [
+        "TestCancel_MarksCanceledAndStopsQuerying",
+        "TestGet_ReconcilesFromAllocations",
+        "TestGet_StuckPendingPastTimeoutMarksLost",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
-        "Implementation internal/dispatch/service.go"
+        "Implementation internal/dispatch/service.go",
+        "Test-source internal/dispatch/service_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
+        "spec/quint/dispatch.qnt 05a865f84c7cfe35b9306a16f2fcc1c49c0dcff8d2f51e972fbce46b8495a377"
       ]
     },
     "dispatch/L4 A snooze never fails a job": {
@@ -755,36 +1083,52 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/dispatch.qnt 127686ed58f863993e40957dec89668d70c3196a4195cf6b9c89eb8ab4a0b420"
-      ]
+        "spec/quint/dispatch.qnt 05a865f84c7cfe35b9306a16f2fcc1c49c0dcff8d2f51e972fbce46b8495a377"
+      ],
+      "invariant": true
     },
     "dispatch/L5 Sealed-pool jobs terminate": {
       "intent": "0551da7adc859598",
-      "tests": [],
+      "tests": [
+        "TestRunMacOS_Timeout",
+        "TestRun_QuarantinesAJobLostOnTwoMachines",
+        "TestRun_RerunsALostJobOnAnotherMachine",
+        "report: reports/junit.xml"
+      ],
       "bindings": [
         "Implementation internal/sandbox/attempts.go",
-        "Implementation internal/sandbox/runner.go"
+        "Implementation internal/sandbox/runner.go",
+        "Test-source internal/sandbox/retry_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
+        "spec/quint/attempts.qnt 1518a5f523d5eefdd14af9f5ccfa0b6b20a34506fa1fc6189b1b0807c08c5b36"
       ]
     },
     "dispatch/S11 A job's image is allow-listed and pinned": {
-      "intent": "430707cf17dd2766",
+      "intent": "15c3fbf51364ce97",
       "tests": [
+        "TestAllowedImagesFollowsTheFleetFile",
+        "TestDispatchAsksForAJobImage",
         "TestFallback_EnvironmentNeverFallsBack",
         "TestSubmit_CallerMetaImageIsNeverForwarded",
         "TestSubmit_PinsAnEnvironmentTagToItsDigest",
+        "TestSubmit_ReadsTheImageAllowListAtEachSubmit",
         "TestSubmit_RejectsATagItCannotResolve",
         "TestSubmit_RejectsEnvironmentThePoolCannotHonour",
         "TestValidateEnvironmentImage",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/cli/dispatch.go",
+        "Implementation internal/cli/serve.go",
         "Implementation internal/dispatch/environment.go",
         "Implementation internal/dispatch/fallback.go",
+        "Implementation internal/dispatch/placement.go",
+        "Implementation internal/dispatch/service.go",
         "Implementation internal/registryauth/resolve.go",
+        "Test-source internal/cli/dispatch_test.go",
+        "Test-source internal/cli/serve_images_test.go",
         "Test-source internal/dispatch/environment_tag_test.go",
         "Test-source internal/dispatch/environment_test.go"
       ],
@@ -807,8 +1151,9 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/attempts.qnt 0a4a0ce800347332bddeda4b59839861af6b94012448b6d2184bb823c9efacfe"
-      ]
+        "spec/quint/attempts.qnt 1518a5f523d5eefdd14af9f5ccfa0b6b20a34506fa1fc6189b1b0807c08c5b36"
+      ],
+      "invariant": true
     },
     "dispatch/S22 Only _grovetool writes the toolchain cache": {
       "intent": "97b78c5f60153ab4",
@@ -846,8 +1191,9 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/reschedule.qnt 3bb04aa2de8f40a341d008fba379685cb97534255b0619de1f6a26ce26c4ac5d"
-      ]
+        "spec/quint/reschedule.qnt 99f75e1275e8a147311ebb1664ae87d597b2db0c0453a3ba6e2a918ea151fb63"
+      ],
+      "invariant": true
     },
     "dispatch/S24 One job has one watched copy": {
       "intent": "020b34cd0837351c",
@@ -869,7 +1215,8 @@
       "bounds": [],
       "models": [
         "spec/quint/lifecycle.qnt 02c6fa8ad48cd7a0df57d04414ac85c688a350b4101536c0d60b2c7ff1716b21"
-      ]
+      ],
+      "invariant": true
     },
     "dispatch/S25 A worker's test job is the control plane's own": {
       "intent": "5d8ef2797627555f",
@@ -878,14 +1225,18 @@
         "TestBrokerEntries_ProbeNeverForGPUNodesOrUnboundCredentials",
         "TestProbeJobIsOneFixedCommandOnOneNode",
         "TestRequest_DedupesRateLimitsAndOneRunPerWorker",
+        "TestRunNomadProbe",
+        "TestRun_AnAcceptedJobGetsTimeToPullItsImage",
         "TestRun_NeverTouchesAnotherWorkersVMsOrSealedGPUOrStoppedOnes",
         "TestRun_OneVMPassesAndTheJobIsPurged",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/install/nomadjoin.go",
         "Implementation internal/nomadprobe/prober.go",
         "Implementation internal/server/handlers_broker_probe.go",
         "Implementation nomad/jobs/probe.nomad.hcl",
+        "Test-source internal/install/nomadjoin_test.go",
         "Test-source internal/nomadprobe/prober_test.go",
         "Test-source internal/server/handlers_broker_probe_test.go",
         "Test-source nomad/jobs/probe_test.go"
@@ -894,13 +1245,15 @@
       "models": []
     },
     "fleet/F1 Each worker is proven to run jobs": {
-      "intent": "fdeb3a8901b4f6ba",
+      "intent": "53ccdf0d5afb42b4",
       "tests": [
         "TestWatch_AnUpdateThatLeavesNoVMIsAProblemUntilAJobRuns",
+        "TestWatch_BootingExcusesOnlyVMsThatAreNotUpAndNotForLong",
         "TestWatch_ChecksAfterAnUpdateAndOnSchedule",
         "TestWatch_LeavesOfflineAndPausedWorkersAlone",
         "TestWatch_OnlyTheWorkersOwnFailuresCount",
         "TestWatch_ProofTellsAnUpdatesFailuresFromOlderOnes",
+        "TestWatch_VMsStillBootingAfterAnUpdateProveNothing",
         "report: reports/junit.xml"
       ],
       "bindings": [
@@ -913,6 +1266,7 @@
     "fleet/F2 Updates go one worker at a time": {
       "intent": "1e82e6a9471e78c0",
       "tests": [
+        "TestAFleetThatIsAwayAtStartIsNotThrough",
         "TestAVersionThatBreaksTheFirstWorkerGoesNoFurther",
         "TestAWorkerBrokenBeforeProvesNothing",
         "TestOneWorkerThenTheRestThenTheControlPlane",
@@ -926,12 +1280,32 @@
       "bounds": [],
       "models": []
     },
+    "fleet/F2b The rollout says where a release is": {
+      "intent": "533c76c0b0326eb5",
+      "tests": [
+        "TestFleetRollout",
+        "TestStatusFollowsTheOrder",
+        "TestStatusNamesTheStop",
+        "TestStatusNamesWorkersOutOfTheOrder",
+        "TestStatusUnprovenIsNotAStop",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/rollout/rollout.go",
+        "Implementation internal/server/handlers_rollout.go",
+        "Test-source internal/rollout/status_test.go",
+        "Test-source internal/server/handlers_rollout_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "fleet/F3 A worker goes back to what worked": {
-      "intent": "31a4dbf20e5a3122",
+      "intent": "ff47986b7fd40cec",
       "tests": [
         "TestAVersionAWorkerWentBackFromIsOver",
         "TestGoBack_OneStepToTheRecordedCopy",
         "TestRollout_EachWorkerHearsItsOwnTurn",
+        "TestWorkerGuard_ANetworkOutageIsNotTheReleasesFault",
         "report: reports/junit.xml"
       ],
       "bindings": [
@@ -997,6 +1371,157 @@
       "bounds": [],
       "models": []
     },
+    "fleet/F6 A changed spec waits for the job": {
+      "intent": "f62ae06aac3113b0",
+      "tests": [
+        "TestDrainNodeToReplace_MarksTheDrain",
+        "TestFleetReconcileStatus_ListsWaitingVMs",
+        "TestPrintPlan_ShowsVMsWaitingForTheirJobs",
+        "TestReplace_ABusyVMWaitsForItsJob",
+        "TestReplace_ARemovedVMWaitsForItsJob",
+        "TestReplace_ARemovedVMsWaitIsBounded",
+        "TestReplace_AResumedWorkersWaitingVMTakesJobsAgain",
+        "TestReplace_AVMOfAHiddenWorkerOrAnUnsafeOneGoesAtOnce",
+        "TestReplace_RevertedSpecMakesTheNodeEligibleAgain",
+        "TestReplace_WaitIsBounded",
+        "TestSnooze_DrainIsMarkedSoItCanBeUndone",
+        "TestVMLoads_DownNodeWithLiveAllocIsBusy",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/fleet.go",
+        "Implementation internal/fleet/autoscale.go",
+        "Implementation internal/fleet/replace.go",
+        "Implementation internal/nomad/nodes.go",
+        "Implementation internal/server/handlers_fleet_reconcile.go",
+        "Implementation internal/server/handlers_snooze.go",
+        "Test-source internal/cli/fleet_wait_test.go",
+        "Test-source internal/fleet/replace_test.go",
+        "Test-source internal/nomad/client_test.go",
+        "Test-source internal/nomad/vmloads_test.go",
+        "Test-source internal/server/fleet_wait_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
+      ]
+    },
+    "fleet/F7 No VM is deleted under a job": {
+      "intent": "c6c51276bb1ef435",
+      "tests": [
+        "TestApply_ARefusedDeleteKeepsTheVMAndSkipsItsReplacement",
+        "TestContract_FieldsBusyDetectionReadsExist",
+        "TestContract_FieldsFleetReadsExist",
+        "TestContract_FixtureMatchesV1VM",
+        "TestContract_FixturesMatchAPIStructs",
+        "TestContract_ListNodeSummaries",
+        "TestContract_ListVMs",
+        "TestContract_LiveAllocsCountsJobsOnTheVMsNodes",
+        "TestContract_NodeStatusHasNoAllocations",
+        "TestContract_ShutdownScriptReadsNoFieldNomadOmits",
+        "TestContract_VMLoadsAndRunningVMs",
+        "TestF7_NoTriggerDeletesABusyVM",
+        "TestLintRule_ForbidsDeleteVMOutsideRemoveVM",
+        "TestRemoveVM_NamedExceptionsDeleteABusyVM",
+        "TestRemoveVM_OnlyAnIdleVMGoesWithoutAnException",
+        "TestRemoveVM_TripwireFiresWhenNomadStillHasAJob",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/fleet.go",
+        "Implementation internal/cli/vm.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/replace.go",
+        "Implementation internal/fleet/rollcall.go",
+        "Implementation internal/fleet/vmdelete.go",
+        "Implementation internal/health/health.go",
+        "Implementation internal/lintrules/testdata/allowed/allowed.go",
+        "Implementation internal/lintrules/testdata/forbidden/forbidden.go",
+        "Implementation internal/nomad/nodes.go",
+        "Implementation internal/sandbox/macos.go",
+        "Implementation internal/server/handlers_cutoff.go",
+        "Implementation internal/server/handlers_fleet.go",
+        "Implementation internal/server/handlers_keychain.go",
+        "Implementation internal/server/handlers_vms.go",
+        "Test-source internal/fleet/contract_test.go",
+        "Test-source internal/fleet/vmdelete_test.go",
+        "Test-source internal/lintrules/lintrules_test.go",
+        "Test-source internal/nomad/contract_test.go",
+        "Test-source internal/orchard/contract_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
+      ]
+    },
+    "fleet/F8 A VM that outgrew its disk is rebuilt when idle": {
+      "intent": "44f06f515897cc22",
+      "tests": [
+        "TestGroveReportCarriesVMDisks",
+        "TestPlan_RebuildsAnIdleVMThatOutgrewItsDisk",
+        "TestRecycleDiskGiB_DefaultsToMacOSOnly",
+        "TestTartSourcesDiskGB",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/broker/source.go",
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/types.go",
+        "Implementation internal/fleet/vmdisk.go",
+        "Implementation internal/server/handlers_update.go",
+        "Test-source internal/broker/source_test.go",
+        "Test-source internal/fleet/vmdisk_test.go",
+        "Test-source internal/server/vm_disks_report_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "fleet/F9 grove holds back from an overloaded Mac": {
+      "intent": "463f120b851861ad",
+      "tests": [
+        "TestBrokerSyncReportsTheHostLoad",
+        "TestFleet_ShowsAnOverloadedWorker",
+        "TestHostLoad_WhatCountsAsOverloaded",
+        "TestHostLoads_AWorkerThatSaysNothingIsNotHeldBack",
+        "TestHostLoads_BacksOffAndComesBackWithoutFlapping",
+        "TestOverload_JobsWaitButNotForever",
+        "TestParseHostLoad_ReadsSysctl",
+        "TestPlan_EveryMacOverloadedIsNotUnmatched",
+        "TestPlan_HoldsBackFromAnOverloadedMac",
+        "TestPlan_ScalesUpBesideAnOverloadedMac",
+        "TestPoolHealth_WaitReasonNamesAnOverloadedMac",
+        "TestWorkersWithVMs_AnOverloadedOneIsLeftAlone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/broker.go",
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/fleet/hostload.go",
+        "Implementation internal/fleet/poolhealth.go",
+        "Implementation internal/fleet/problems.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/install/hostload.go",
+        "Implementation internal/server/handlers_broker.go",
+        "Implementation internal/server/handlers_fleet.go",
+        "Implementation internal/server/handlers_update.go",
+        "Implementation internal/server/server.go",
+        "Implementation ui/src/api/types.ts",
+        "Implementation ui/src/components/StatusPill.tsx",
+        "Implementation ui/src/components/StuckVMs.tsx",
+        "Implementation ui/src/lib/fleetModel.ts",
+        "Implementation ui/src/pages/Map.tsx",
+        "Test-source internal/cli/serve_overload_test.go",
+        "Test-source internal/dispatch/overload_wait_test.go",
+        "Test-source internal/fleet/hostload_test.go",
+        "Test-source internal/install/hostload_test.go",
+        "Test-source internal/server/broker_hostload_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "fleet/L10 A broken VM is rebuilt": {
       "intent": "f43644a9feb97b37",
       "tests": [
@@ -1013,7 +1538,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
       ]
     },
     "fleet/L6 Reconcile converges": {
@@ -1030,18 +1555,23 @@
       "models": []
     },
     "fleet/L7 A VM is drained before it is recycled": {
-      "intent": "c274234679aa3218",
+      "intent": "9ce12f96e519a699",
       "tests": [
+        "TestReplace_AShortTTLIsReplacedAtHalfItsLife",
+        "TestReplace_AVMNearItsTTLIsReplacedOnceIdle",
+        "TestReplace_TTLIsLeftToOrchardWhenBusyVMsCantBeTold",
         "TestRollCall_DrainsAVMAheadOfItsTTL",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation internal/fleet/replace.go",
         "Implementation internal/fleet/rollcall.go",
+        "Test-source internal/fleet/replace_test.go",
         "Test-source internal/fleet/rollcall_test.go"
       ],
       "bounds": [],
       "models": [
-        "spec/quint/fleet.qnt 24143cdfa43bbe4dee2a83eb34f84f503ff277d016819b04d7a66a0962926b2e"
+        "spec/quint/fleet.qnt f120fc21bb89e1f4d3905c8085b5d45274c667c47d6e063ceb6405201c5fffc8"
       ]
     },
     "install/I1 Downloads are pinned and verified": {
@@ -1057,6 +1587,71 @@
       "bindings": [
         "Implementation internal/install/download.go",
         "Test-source internal/install/download_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I10 A shared VM keeps ended jobs' logs": {
+      "intent": "194b1a0f6d4280f8",
+      "tests": [
+        "TestAJobStartingDoesNotCutAnotherJobsCleanupShort",
+        "TestAnEndedJobLeavesOnlyItsArtifacts",
+        "TestBuildStartupScript_KeepsEndedJobsLogs",
+        "TestStreamLogsToStdout_SaysALogIsGone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/apiclient/apiclient.go",
+        "Implementation internal/cli/logs.go",
+        "Implementation internal/fleet/scripts.go",
+        "Implementation nomad/jobs/agent.nomad.hcl",
+        "Implementation nomad/jobs/build.nomad.hcl",
+        "Implementation nomad/jobs/shell.nomad.hcl",
+        "Test-source internal/cli/logs_test.go",
+        "Test-source internal/fleet/scripts_test.go",
+        "Test-source nomad/jobs/macjobs_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/vmlogs.qnt f3666bba62db3ee11966ca6505920a82079fb7700a0cbbdd8ae109d17e59a365"
+      ]
+    },
+    "install/I11 The Windows GPU-node installer never stores a login password": {
+      "intent": "2edf62edee08dfd3",
+      "tests": [
+        "TestInstallWindowsEmbedded",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation scripts/embed.go",
+        "Implementation scripts/install-windows.ps1",
+        "Test-source scripts/embed_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I12 A worker's VMs stay in the folder chosen for them": {
+      "intent": "48b4f4b8b95b6c2f",
+      "tests": [
+        "TestMoveWorkerStorage",
+        "TestPrepareVMStorage_NeedsAnAPFSFolderOfThisUser",
+        "TestVMStorage_BadConfigNeverMeansTheDefaultPlace",
+        "TestVMStorage_MissingDriveIsRefusedNeverReplaced",
+        "TestVMStorage_ShimHandsTartTheChosenFolder",
+        "TestVMStorage_TheStartCheckSaysWhetherTheWorkerCanWrite",
+        "TestVMStorage_WrapperStopsOnlyWithoutTheFolder",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/config.go",
+        "Implementation internal/cli/worker_storage.go",
+        "Implementation internal/config/config.go",
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/vmstorage.go",
+        "Implementation internal/install/worker.go",
+        "Test-source internal/cli/worker_storage_test.go",
+        "Test-source internal/install/vmstorage_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1095,6 +1690,128 @@
       "bounds": [],
       "models": []
     },
+    "install/I4 A worker's Tart is never older than grove's pinned Tart": {
+      "intent": "2385b4ba1132f5c6",
+      "tests": [
+        "TestCheckTart_FlagsAnOldTart",
+        "TestInstalledTartSource_PicksTheNewestTart",
+        "TestTartStep_LeavesACurrentTartAlone",
+        "TestTartStep_UpdatesAnOldTartWhenHomebrewIsForeign",
+        "TestTartStep_UpgradesTheUsersOwnHomebrewTart",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/tartinstall.go",
+        "Test-source internal/install/tartupdate_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I5 A worker asks again for its image login": {
+      "intent": "37f939d3f65a39b8",
+      "tests": [
+        "TestGroveTartShim_FetchesTheImageLoginForAPull",
+        "TestGroveTartShim_KeepsTheLoginOffDisk",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/tartheadless.go",
+        "Implementation internal/install/worker.go",
+        "Test-source internal/install/tartshim_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I6 An update restarts the Orchard worker only for a change it needs": {
+      "intent": "0a1a740ddeade075",
+      "tests": [
+        "TestInstalledServerURL_IgnoresAnotherUsersDaemon",
+        "TestTartHeadlessStep_ANewTartStillRebuildsAndRestarts",
+        "TestTartHeadlessStep_StaleShimRestartsNothing",
+        "TestWorkerDaemonsRootScript_LeavesACurrentWorkerRunning",
+        "TestWorkerPlan_ReinstallKeepsTheInstalledServerURL",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/install/common.go",
+        "Implementation internal/install/daemon.go",
+        "Implementation internal/install/tartheadless.go",
+        "Test-source internal/install/update_restart_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I7 What a worker does on its own waits for the jobs on its Mac": {
+      "intent": "5ac89335e8d04e65",
+      "tests": [
+        "TestBrokerEntries_SayWhetherAJobRunsOnTheWorker",
+        "TestBrokerFetchHearsWhetherJobsRunHere",
+        "TestIdleGateBelievesTheControlPlaneOverCredentials",
+        "TestIdleGateFallsBackToCredentials",
+        "TestIdleGateKeepsTheLastWordUntilItRunsOut",
+        "TestIdleGateWaitsForJobsAtMostTwoHours",
+        "TestJobsRunningWhileAnotherPollIsReading",
+        "TestNothingToDoStartsNoWait",
+        "TestWorkerPlan_UnattendedReinstallKeepsTheInstalledGrove",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/idle_gate.go",
+        "Implementation internal/cli/self_update_loop.go",
+        "Implementation internal/install/daemon.go",
+        "Implementation internal/server/handlers_jobsrunning.go",
+        "Test-source internal/cli/idle_gate_test.go",
+        "Test-source internal/install/update_restart_test.go",
+        "Test-source internal/server/handlers_jobsrunning_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I8 An operator unlocks a worker's keychain from the command line": {
+      "intent": "577f0fe662445a6b",
+      "tests": [
+        "TestReadUnlockPassword_StdinIsOneLineKeptExactly",
+        "TestReportUnlock_AWrongPasswordFails",
+        "TestWaitForUnlock_StopsOnceTheBrokerReportsAfterTheSend",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/worker_unlock.go",
+        "Test-source internal/cli/worker_unlock_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "install/I9 A finished sealed or private job's log can still be read": {
+      "intent": "a1d06cc2d9fc32c6",
+      "tests": [
+        "TestHealNomadSandboxClient_KeepsFinishedJobsLogs",
+        "TestHealNomadSandboxClient_LeavesOthersAlone",
+        "TestHealNomadSandboxClient_PutsTheOldConfigBack",
+        "TestJobLogs_ADeletedLogIsGone",
+        "TestLogs_ADeletedLogIsNotAnEmptyOne",
+        "TestRenderNomadSandboxClientConfig",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/serve_controller_heal.go",
+        "Implementation internal/dispatch/service.go",
+        "Implementation internal/install/nomadclientheal.go",
+        "Implementation internal/install/render.go",
+        "Implementation internal/server/handlers_jobs.go",
+        "Test-source internal/dispatch/service_test.go",
+        "Test-source internal/install/nomadclientheal_test.go",
+        "Test-source internal/install/render_test.go",
+        "Test-source internal/server/handlers_jobs_test.go"
+      ],
+      "bounds": [],
+      "models": [
+        "spec/quint/joblogs.qnt 283100950eedc7c4026dd53b529e72aa44e616ff236893d3d731ab719757e422"
+      ]
+    },
     "node-identity/L8 Certificates are renewed in time": {
       "intent": "b1564a87d2866147",
       "tests": [
@@ -1108,8 +1825,9 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
-      ]
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
+      ],
+      "invariant": true
     },
     "node-identity/L9 New VMs join": {
       "intent": "fce1f4e56e0583f6",
@@ -1125,7 +1843,7 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
       ]
     },
     "node-identity/S3 A pool's identity stays in its pool": {
@@ -1141,8 +1859,9 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
-      ]
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
+      ],
+      "invariant": true
     },
     "node-identity/S4 The roll call leaves only real VMs": {
       "intent": "83929b1ad6c27ab1",
@@ -1157,8 +1876,9 @@
       ],
       "bounds": [],
       "models": [
-        "spec/quint/enrol.qnt 46a4dbeb8ab65ba23dbc394df3cda3a50df1622dc544a85385cbb997028fab6d"
-      ]
+        "spec/quint/enrol.qnt b60b65ca1153703accef237a7dbdc3022e15ee63bf7aff3f5ad10e37a6879a49"
+      ],
+      "invariant": true
     },
     "orchard/O1 An exec without an exit status is not a success": {
       "intent": "4b4f922cac706ad5",
@@ -1237,7 +1957,145 @@
       "bounds": [],
       "models": [
         "spec/quint/snooze.qnt 9852129e4d854aeb69018e97ca8c1bfef331718d36fc3a19f071c24b1f9377f6"
-      ]
+      ],
+      "invariant": true
+    },
+    "private-jobs/F6 An offline pool reaches no address": {
+      "intent": "cd56859076245700",
+      "tests": [
+        "TestPlan_OfflinePool_BlocksEveryAddress",
+        "TestSpecDrifted_IsolatedVMInAnOfflinePool",
+        "TestSpecValidate_Network",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/isolation.go",
+        "Implementation internal/fleet/load.go",
+        "Test-source internal/fleet/isolation_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/F7 A private pool shares only its models, read-only": {
+      "intent": "07c11828421cd574",
+      "tests": [
+        "TestControlPlanePlan_ControllerPlistHostDirsForPrivateModels",
+        "TestControlPlanePlan_ControllerPlistInTheUserDomain",
+        "TestControllerHealGate_StopsWaitingForAQuietMoment",
+        "TestControllerHealLoop_LooksAgainSoonWhileBusy",
+        "TestControllerUse",
+        "TestHealOrchardController_AllowsThePrivatePoolsModelFolder",
+        "TestHealOrchardController_PutsBackWhatRanWhenLaunchdRefusesTheNewPlist",
+        "TestHealOrchardController_ReloadsInTheUserDomain",
+        "TestPlan_PrivateModelsShareIsReadOnlyAndFixed",
+        "TestPoolConfigs_PrivateModels",
+        "TestSpecValidate_PrivateModels",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/serve_controller_heal.go",
+        "Implementation internal/fleet/load.go",
+        "Implementation internal/fleet/reconcile.go",
+        "Implementation internal/fleet/types.go",
+        "Implementation internal/install/controllerheal.go",
+        "Implementation internal/install/controlplane.go",
+        "Implementation internal/install/orchardunit.go",
+        "Implementation internal/install/render.go",
+        "Test-source internal/cli/serve_controller_heal_test.go",
+        "Test-source internal/fleet/privatemodels_test.go",
+        "Test-source internal/install/controllerheal_test.go",
+        "Test-source internal/install/orchardunit_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/F8 A private VM goes only to a Mac that has the models": {
+      "intent": "10270e469c552ca9",
+      "tests": [
+        "TestPlan_PrivatePoolRunsOnlyWhereTheModelsAre",
+        "TestWorkerWrapper_AMacWithModelsOffersAPrivateVM",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/fleet/types.go",
+        "Implementation internal/install/worker.go",
+        "Test-source internal/fleet/privatemodels_test.go",
+        "Test-source internal/install/workerwrapper_models_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "private-jobs/S26 A private job leaves no trace and sends nothing out": {
+      "intent": "753f83fd6efff753",
+      "tests": [
+        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
+        "TestCancelPrivate_ForgetsTheKey",
+        "TestDropForgetsWithoutHandingOver",
+        "TestGuestFailsQuietly",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
+        "TestGuestRefusesARunDirOffTheRAMDisk",
+        "TestKeysExpireWhatNobodyTook",
+        "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "TestKeysRefuseBadInputAndBoundMemory",
+        "TestPrivateTake_OffWithoutAStore",
+        "TestPrivateTake_OnceToTheOperatorOnly",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "TestS26_AdmitIsTheLeanAdmit",
+        "TestSandboxProfileDeniesNetworkAndWrites",
+        "TestSubmitPrivate_DispatchFailureForgetsTheKey",
+        "TestSubmitPrivate_KeepsOnlyBookkeeping",
+        "TestSubmitPrivate_RefusesWhatAdmitRefuses",
+        "TestValidatePrivate_RefusesAnythingButAPrivateJob",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/private_guest.go",
+        "Implementation internal/cli/sandbox.go",
+        "Implementation internal/cli/sandbox_private.go",
+        "Implementation internal/dispatch/dispatch.go",
+        "Implementation internal/dispatch/private.go",
+        "Implementation internal/privatejob/admit.go",
+        "Implementation internal/privatejob/guest.go",
+        "Implementation internal/privatejob/keys.go",
+        "Implementation internal/privatejob/privatejob.go",
+        "Implementation internal/sandbox/bundle.go",
+        "Implementation internal/sandbox/macos.go",
+        "Implementation internal/sandbox/private.go",
+        "Implementation internal/sandbox/sandbox.go",
+        "Implementation internal/server/handlers_private.go",
+        "Implementation nomad/jobs/sandbox.nomad.hcl",
+        "Test-source internal/conformance/privatejob_test.go",
+        "Test-source internal/dispatch/private_test.go",
+        "Test-source internal/privatejob/guest_test.go",
+        "Test-source internal/privatejob/privatejob_test.go",
+        "Test-source internal/sandbox/private_test.go",
+        "Test-source internal/server/handlers_private_test.go"
+      ],
+      "bounds": [],
+      "models": [],
+      "invariant": true
+    },
+    "private-jobs/S27 Only sealed frames leave a private job's VM": {
+      "intent": "73b59dccb5bf4b30",
+      "tests": [
+        "TestFrameHidesTheWordsAndTheirExactSize",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
+        "TestKeepOutputDropsWhatAModelServerPrints",
+        "TestOpenRefusesAnyOtherJobDirectionPositionOrKey",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "TestS27_KeepOutputIsTheLeanKeepLine",
+        "TestSealOpenRoundTrip",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/privatejob/privatejob.go",
+        "Implementation internal/sandbox/private.go",
+        "Test-source internal/conformance/privatejob_test.go",
+        "Test-source internal/privatejob/privatejob_test.go"
+      ],
+      "bounds": [],
+      "models": [],
+      "invariant": true
     },
     "release/R1 The Homebrew formula installs only this repository's releases": {
       "intent": "7356ebe6f7a793e7",
@@ -1248,6 +2106,19 @@
       "bindings": [
         "Implementation Formula/grove.rb",
         "Test-source internal/conformance/formula_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R10 A macOS image is accepted only after its Nomad ran a job": {
+      "intent": "f4f168d1a7dc8b23",
+      "tests": [
+        "TestVerifyNomad_AcceptsOnlyAJobThatRanAndPrintedTheMarker",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/macos-worker/scripts/verify-nomad.sh",
+        "Test-source scripts/worker_image_scripts_test.go"
       ],
       "bounds": [],
       "models": []
@@ -1284,6 +2155,119 @@
       "bounds": [],
       "models": []
     },
+    "release/R4 The images' formal tools are pinned, proven and replaced whole": {
+      "intent": "0ffaf138df977453",
+      "tests": [
+        "TestFormalTools_EveryDownloadIsPinned",
+        "TestFormalTools_ImagesInstallAndVerifyEveryTool",
+        "TestInstall_OnlyPinnedBytesReplaceATool",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/formal-tools/install.sh",
+        "Implementation images/formal-tools/npm/package.json",
+        "Implementation images/formal-tools/pins/ael.env",
+        "Implementation images/formal-tools/pins/apalache.env",
+        "Implementation images/formal-tools/pins/dafny.env",
+        "Implementation images/formal-tools/pins/lean.env",
+        "Implementation images/formal-tools/pins/quint-evaluator.env",
+        "Implementation images/formal-tools/pins/specify.env",
+        "Implementation images/formal-tools/pins/tla.env",
+        "Implementation images/formal-tools/pins/verus.env",
+        "Implementation images/formal-tools/verify.sh",
+        "Implementation images/macos-worker/macos-worker.pkr.hcl",
+        "Test-source images/formal-tools/formaltools_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R5 New formal tools reach the fleet only through a commit": {
+      "intent": "a7984b5b3517f587",
+      "tests": [
+        "TestDefaultRunnerImageIsPinnedByDigest",
+        "TestFormalTools_ScriptRunsTheEmbeddedInstaller",
+        "TestFormalTools_UpdatedBeforeNomadRestarts",
+        "TestPinRunnerImage_WritesOnlyAPushedDigest",
+        "TestUpdate_RefusesAnArchiveSpecifyDoesNotName",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/formal-tools/embed.go",
+        "Implementation images/formal-tools/update.py",
+        "Implementation internal/dispatch/nomadjobs.go",
+        "Implementation internal/fleet/formaltools.go",
+        "Implementation internal/fleet/scripts.go",
+        "Implementation scripts/pin-runner-image.sh",
+        "Test-source images/formal-tools/formaltools_test.go",
+        "Test-source internal/dispatch/runnerimage_test.go",
+        "Test-source internal/fleet/formaltools_test.go",
+        "Test-source scripts/pin_runner_image_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R6 A macOS image is built with its pinned Go and scanned whole": {
+      "intent": "0f31c4ee50c859ff",
+      "tests": [
+        "TestBuildWorkerNomad_UsesItsPinnedGo",
+        "TestTartVMScan_ReadsRootOnlyFiles",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/scan/scan-tart-vm.sh",
+        "Implementation images/scan/scrub-tart-vm.sh",
+        "Implementation scripts/build-worker-nomad.sh",
+        "Test-source scripts/worker_image_build_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R7 Autorelease cuts a release only for shipped changes at main's tip": {
+      "intent": "6617477c758ad679",
+      "tests": [
+        "TestAutorelease_CommitBehindMainsTipCutsNoRelease",
+        "TestAutorelease_DocsOnlyChangeCutsNoRelease",
+        "TestAutorelease_ShippedChangeAtMainsTipRaisesThePatch",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation .github/scripts/next-release-tag.sh",
+        "Test-source scripts/autorelease_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R8 The docs show only images that exist and screenshots of the mock UI": {
+      "intent": "38b6d30d33b603c8",
+      "tests": [
+        "TestDocs_EveryDiagramHasItsSceneAndRenders",
+        "TestDocs_EveryLinkedImageExists",
+        "TestDocs_ScreenshotsAreOnlyWhatTheCaptureScriptWrites",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation docs/diagrams/architecture.excalidraw",
+        "Implementation docs/diagrams/credential-broker.excalidraw",
+        "Implementation docs/screenshots/walkthrough.gif",
+        "Implementation ui/scripts/screenshots.mjs",
+        "Test-source internal/conformance/docs_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R9 A Linux worker runs x86_64 binaries through Rosetta when the VM has it": {
+      "intent": "0fc5b41384444836",
+      "tests": [
+        "TestRosettaBinfmt_RegistersTheDocumentedMagicOnlyWithTheShare",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation images/linux-worker/files/rosetta-binfmt.sh",
+        "Test-source scripts/worker_image_scripts_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "secrets/S10 Secrets reach one place": {
       "intent": "364a51f5c23ad04b",
       "tests": [
@@ -1298,6 +2282,103 @@
         "Implementation internal/gitauth/gitauth.go",
         "Implementation internal/secrets/secrets.go",
         "Test-source internal/dispatch/secrets_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U1 The operator token travels only in the Authorization header": {
+      "intent": "e059d3a98713e41f",
+      "tests": [
+        "TestAuth_TokenInTheURLIsNeverAccepted",
+        "U1 the UI lint rules reject a second request or token reader and allow client.ts",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/auth.go",
+        "Implementation ui/eslint.config.js",
+        "Implementation ui/scripts/lint-rules.mjs",
+        "Implementation ui/src/api/client.ts",
+        "Implementation ui/src/pages/Settings.tsx",
+        "Test-source internal/server/auth_header_only_test.go",
+        "Test-source ui/src/lib/lintrules.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U2 One status has one tone everywhere": {
+      "intent": "9c522d4106004749",
+      "tests": [
+        "U2 an unknown or missing status is grey",
+        "U2 every job, worker and VM status maps to its documented tone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/StatusPill.tsx",
+        "Implementation ui/src/lib/tone.ts",
+        "Implementation ui/src/pages/JobDetail.tsx",
+        "Implementation ui/src/pages/Jobs.tsx",
+        "Test-source ui/src/lib/tone.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U3 The map says when grove or Tailscale trails the latest": {
+      "intent": "4476ecf3bbf5c7f7",
+      "tests": [
+        "U3 groveFact says a worker is behind the control plane",
+        "U3 olderVersion compares release versions numerically",
+        "U3 tailscaleFact names an available update and a failed one",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/MapDetail.tsx",
+        "Implementation ui/src/lib/facts.ts",
+        "Test-source ui/src/lib/facts.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U4 A job's log shows only that job's lines": {
+      "intent": "d3078bc538e903eb",
+      "tests": [
+        "U4 a disabled log opens no stream",
+        "U4 switching jobs clears the log and ignores lines from the previous stream",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/LogViewer.tsx",
+        "Implementation ui/src/lib/useJobLog.ts",
+        "Test-source ui/src/lib/useJobLog.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U5 Times on screen are measured to when their data was fetched": {
+      "intent": "0c3dadfff3d313c6",
+      "tests": [
+        "U5 elapsed, waiting and expiry times are measured to the fetch time",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation ui/src/components/PendingJoins.tsx",
+        "Implementation ui/src/lib/format.ts",
+        "Implementation ui/src/pages/Map.tsx",
+        "Test-source ui/src/lib/format.test.ts"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "ui/U6 grove serves its own UI build with only its own scripts allowed": {
+      "intent": "f43b817ca8114c45",
+      "tests": [
+        "TestUIHandler_SetsSecurityHeaders",
+        "TestUINotBuiltPage_HasNoInlineStyleOrScript",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/server/ui.go",
+        "Implementation ui/vite.config.ts",
+        "Test-source internal/server/ui_test.go"
       ],
       "bounds": [],
       "models": []

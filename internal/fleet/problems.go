@@ -33,6 +33,8 @@ const (
 	// ProblemWentBack: a worker Mac left a grove version on which no job ran, so that version is
 	// held back from the whole fleet until a newer release.
 	ProblemWentBack = "went-back"
+	// ProblemOverloaded: a worker's Mac has too much to do, so grove holds back from it (HostLoads).
+	ProblemOverloaded = "overloaded"
 )
 
 // A worker Mac's login keychain, as its wrapper last saw it in the worker daemon's session and its

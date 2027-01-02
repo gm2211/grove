@@ -13,6 +13,7 @@ selector matches. The roll call drains every node no VM accounts for.
 No Nomad identity for a pool SHALL reach a worker outside that pool, including a GPU pool. This
 holds assuming a worker's Orchard credential cannot exec into VMs on other Macs (A3).
 
+- Invariant: yes
 - Formal: quint spec/quint/enrol.qnt noForeignIdentity main=identityFixed
 - Formal: quint spec/quint/enrol.qnt noForeignIdentity main=identityBefore expect=fails
 - Formal: quint spec/quint/enrol.qnt noAttackerInProd main=identityFixed
@@ -33,8 +34,10 @@ holds assuming a worker's Orchard credential cannot exec into VMs on other Macs 
 
 After every roll call, each eligible Nomad node SHALL be a VM in Orchard, alone, in its own pool.
 
+- Invariant: yes
 - Formal: quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted main=identityFixed
 - Formal: quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted main=identityBefore
+- Formal: quint spec/quint/enrol.qnt rollCallLeavesOnlyAccounted main=identityLaxRollCall expect=fails
 - Verify: test TestRollCall_TakesOutNodesGroveDidNotMake
 - Verify: test TestRollCall_ANodeOutsideItsNodePoolIsTakenOut
 - Implementation: internal/fleet/rollcall.go
@@ -50,6 +53,7 @@ After every roll call, each eligible Nomad node SHALL be a VM in Orchard, alone,
 A running VM's Nomad certificate SHALL be renewed before it expires, through any outage under 11
 hours.
 
+- Invariant: yes
 - Formal: quint spec/quint/enrol.qnt neverExpires main=certsTolerant
 - Formal: quint spec/quint/enrol.qnt neverExpires main=certsTooManyFailures expect=fails
 - Verify: test TestEnrol_RenewsTheCertificateHalfwayWithoutAToken

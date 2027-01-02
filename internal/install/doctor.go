@@ -143,6 +143,9 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 		}
 		results = append(results, checkWorkerShape(ctx, opts, cfg))
 		results = append(results, checkHeadlessTart(ctx, r, opts))
+		if c := checkVMStorage(opts); c != nil {
+			results = append(results, *c)
+		}
 		results = append(results, checkBroker(ctx, r, opts))
 		if cfg == nil || cfg.Server.Listen == "" { // the control plane's own vms-joined covers its Mac
 			results = append(results, checkWorkerVMsJoined(NotJoinedPath(opts), time.Now()))
@@ -441,11 +444,12 @@ func checkRegistryLogin(ctx context.Context, opts Options, cfg *config.Config) *
 	}
 	sort.Strings(images)
 
-	// The worker wrapper records where its Tart login came from at each start (not a secret).
+	// The worker wrapper records where its Tart login came from at each start, and the tart shim
+	// when it fetches one for a pull (not a secret).
 	if b, err := os.ReadFile(registrySourcePath(opts)); err == nil {
 		switch strings.TrimSpace(string(b)) {
 		case "control-plane":
-			return &CheckResult{Name: "registry-login", OK: true, Detail: "ghcr.io login source: control plane (fetched in memory when the Orchard worker last started; nothing stored on this Mac)"}
+			return &CheckResult{Name: "registry-login", OK: true, Detail: "ghcr.io login source: control plane (fetched in memory when the Orchard worker starts and again for each image pull; nothing stored on this Mac)"}
 		case "legacy-file":
 			return &CheckResult{Name: "registry-login", OK: true, Detail: "ghcr.io login source: legacy file " + credentialPath(opts, registryCredentialName) + " (arm a scoped credential on the control plane with `grove registry pull scope --add <owner/name>` to stop storing it here)"}
 		}
@@ -809,6 +813,13 @@ func checkTart(ctx context.Context, r Runner, opts Options) []CheckResult {
 		}}
 	}
 	results := []CheckResult{{Name: "tart", OK: true, Detail: "installed"}}
+	if have, old := tartOutdated(ctx, r, opts); old {
+		results[0] = CheckResult{Name: "tart", OK: false,
+			Detail:      fmt.Sprintf("Tart %s is older than %s: grove's Orchard passes options it refuses, so every VM here fails at launch", have, TartVersion),
+			Remediation: "run `grove doctor --fix` (it updates Tart; a grove update does too)"}
+	} else if have != "" {
+		results[0].Detail = "installed, " + have
+	}
 
 	stdout, _, err := r.Run(ctx, tart, "list", "--format", "json")
 	if err != nil {
@@ -856,13 +867,21 @@ func countRunningMacOSVMs(jsonOutput string) (int, error) {
 	return n, nil
 }
 
-func checkTartDiskFree(opts Options) CheckResult {
-	dir := filepath.Join(opts.homeDir(), ".tart")
+// FreeGiB is the space this user can still write on dir's volume.
+func FreeGiB(dir string) (float64, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(dir, &stat); err != nil {
+		return 0, err
+	}
+	return float64(uint64(stat.Bavail)*uint64(stat.Bsize)) / (1 << 30), nil
+}
+
+func checkTartDiskFree(opts Options) CheckResult {
+	dir := TartHome(opts)
+	freeGiB, err := FreeGiB(dir)
+	if err != nil {
 		return CheckResult{Name: "tart-disk-free", OK: true, Detail: fmt.Sprintf("could not stat %s: %v (skipped)", dir, err)}
 	}
-	freeGiB := float64(uint64(stat.Bavail)*uint64(stat.Bsize)) / (1 << 30)
 	ok := freeGiB >= minTartDiskFreeGiB
 	r := CheckResult{Name: "tart-disk-free", OK: ok, Detail: fmt.Sprintf("%.1f GiB free under %s", freeGiB, dir)}
 	if !ok {

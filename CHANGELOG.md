@@ -4,6 +4,143 @@ All notable changes to grove are documented here.
 
 ## Unreleased
 
+- **An update no longer stops because a Mac's VMs are still booting.** An update can rebuild a Mac's VMs. Grove
+  tested the Mac meanwhile, called the version broken and waited ten minutes. It now tries again every two
+  minutes and calls it a failure only if the VMs are not up after 20.
+
+- **Allowing a job image needs no restart.** Grove read a pool's `environments.allow` only when it started, so
+  a newly allowed image was refused, sometimes for hours, until the next restart. It now reads the list for
+  each job.
+
+- **A finished job keeps its files when a client hangs up.** Grove copied them on the request that first
+  saw the job end, so a dropped connection lost them ("context canceled").
+
+- **A Mac can keep its VMs on another drive.** `grove worker storage /Volumes/Fast/grove-vms` waits for
+  the Mac's running jobs, moves its VMs and images there and deletes the old cached images. The drive must
+  be APFS. While it is disconnected the Mac takes no work, and it starts again once the drive is back.
+
+- **A job whose work was lost says so.** A VM with a nearly full disk deletes an ended job at once. Grove
+  then reported the job as a success that left nothing. The job now has `artifactsError` with the reason,
+  grove logs it, and a copy that failed because the connection dropped is tried again.
+
+- **A log read in pieces is complete.** Resuming a job's log by `offset` could repeat stderr lines and skip
+  stdout lines, such as an agent's final answer. Each line now has `streamOffset`, and `sinceStdout` and
+  `sinceStderr` resume each stream on its own.
+
+- **`grove dispatch --image` runs a Linux build in the image you name.** Only the API could ask for one.
+  The pool must allow the image, and a tag is pinned to its digest, as before.
+
+- **A macOS job's checkout is always deleted when it ends.** A job starting in the same VM at that
+  moment killed the deletion halfway and left hundreds of megabytes behind. The ended job now stays on
+  the VM's list of running jobs until its files are gone.
+
+- **`grove logs` says a log is gone in every case.** It printed nothing when the VM had been replaced,
+  and failed with a bare 404 when Nomad had forgotten the job.
+
+- **Waiting jobs no longer keep the control plane busy.** While a Mac was overloaded, every look at a
+  queued job rewrote the whole job history: with a few followed jobs, 22 MB every second and most of a
+  core. How long and why a job waits is now written with the next change, or every 30 seconds.
+
+- **`grove serve` updates even when the queue is never empty.** It used to wait for a moment with no job
+  pending or running, because a restart forgot the jobs' credentials. After 30 minutes it now hands them
+  to the new version in memory (a pipe, never a file) and restarts; waiting and running jobs keep them.
+
+- **A busy Mac is no longer taken for an overloaded one.** grove holds back from a Mac at a 5-minute load
+  of 3.5 per core (was 2.5) and comes back under 2 (was 1.5) after 10 calm minutes, 20 if it is
+  overloaded again within 2 hours (was up to 40). Load counts niced background builds that give way
+  to everything else, so a responsive Mac kept losing its VMs. The memory limits are unchanged.
+
+- **A finished job's log stays readable.** A shared VM's Nomad deleted every ended job, log included,
+  once the VM's disk was over 80% full, which a Linux VM's image reached on its own: its logs were gone
+  within seconds. A job's checkout, build output and temp files are now deleted when it ends (all but
+  `./artifacts`), and the VM keeps the newest 50 jobs' logs until its disk is 95% full. Each shared VM is
+  rebuilt once, when idle, to get this. `grove logs` says so when a log is gone; it used to print nothing.
+
+- **grove backs off a Mac that is overloaded.** Each worker's broker now reports its Mac's load, swap
+  and memory pressure, everything on the Mac included. After two minutes of overload (a 5-minute load
+  of 2.5 per core, critical memory pressure, or as much swapped out as the Mac has memory while under
+  pressure) the Mac gets no new jobs, its idle shared VMs are removed and a busy one goes once its job
+  is done. Jobs run on the pool's other Macs or queue, saying why. The Mac takes jobs again by itself
+  after ten calm minutes, longer if it keeps being overloaded. The Map and `GET /fleet` show it.
+
+- **One rule for deleting a VM, and checks that catch a path that breaks it.** No VM is deleted while
+  a job is pending or running on it, whatever asks (a changed spec, a paused Mac, a smaller or
+  removed pool, a changed selector, the TTL, the autoscaler, a recycle), except for named exceptions:
+  safety, a removed or cut-off Mac, a passed drain deadline, a VM Orchard doesn't run, a sealed VM
+  after its job, `grove vm delete`, and a one-off `grove fleet apply` that says it couldn't tell. Every
+  delete goes through `fleet.RemoveVM`, and lint (golangci-lint, `.golangci.yml`) refuses any other.
+  The rule is modelled (F7, `fleet.qnt`), the busy detection is tested against real-shaped Nomad and
+  Orchard JSON, and a VM deleted while Nomad still reports a job on it is logged as an error and
+  shown as a `deleted-under-job` problem. A busy VM `grove fleet apply` could not drain now waits for
+  its job instead of being deleted under it.
+
+- **macOS VMs do update Specify at boot.** The update didn't trust the certificate the worker's broker
+  answers for github.com with, so every download failed and a VM kept the version in its image.
+
+- **A finished job's timeout timer no longer holds its output open.** Where there is no `timeout`
+  command (a macOS VM), the timer's `sleep` could outlive the job for the rest of its timeout with the
+  output still open. That also hung the macOS tests now and then, which held back releases.
+
+- **Specify 0.13.19 in the images.** The pin in `images/formal-tools` moves from 0.13.15; the tools
+  its gate runs stay at the versions they had. macOS VMs take it at boot (shared ones are rebuilt
+  once for the new startup script). Linux jobs take it from the new `DefaultRunnerImage`,
+  `sha256:7a9cb8bb…`, which images.yml built from d651f54 and pushed as `sha-d651f54`.
+
+- **A worker updates once no job runs on its Mac.** It waited only for jobs that use a credential,
+  so a restart could cut off any other. The control plane now tells each worker's broker whether a
+  job is running or being set up there. A worker waits at most two hours, and a Tailscale update at
+  most 24; with no word it behaves as before. An unattended re-install also keeps running the grove
+  the daemons were installed with.
+
+- **A VM whose job is still starting is no longer taken for idle.** Between Nomad placing a job and
+  starting it (an image pull, say) the fleet and the autoscaler could replace or remove the VM.
+
+- **Patched npm packages under Specify's tools.** `cross-spawn` is 7.1.2 and `minimatch` 11.0.10,
+  forced with `overrides` in `images/formal-tools/npm/package.json`. macOS VMs take them at boot (a
+  changed tool pin changes the startup script, so shared macOS VMs are rebuilt once). Linux jobs
+  take them from the new `DefaultRunnerImage`, `sha256:d1fc47f3…`, which images.yml built from f6e7010
+  and pushed as `sha-f6e7010`.
+
+- **Removing a VM, or its TTL, no longer cuts off running jobs.** A VM of a paused or snoozed Mac, of
+  a smaller pool, of a changed `workerSelector` or of a removed pool now has its node drained and goes
+  once idle, after 2 hours at the latest (`grove worker snooze --now` still moves build and shell jobs
+  at once; agent jobs stay until done). A VM nearing its TTL is replaced as soon as it is idle,
+  starting 2 hours before (half the TTL if that is shorter), with Orchard's recycle as the backstop.
+  VMs deleted for safety, and those of a removed or cut-off Mac, still go at once.
+
+- **Workers ask again for the image login.** A worker whose one request for it failed at start had
+  every later image pull refused until a restart. Its Tart now asks before each pull or clone from a
+  registry. Updating a worker rebuilds its Grove Tart copy and restarts its Orchard worker, so a
+  keychain unlocked from the Map has to be unlocked again.
+
+- **Updates restart a worker less often.** From now on a new Tart shim is written in place instead of
+  rebuilding the Grove Tart copy and restarting the Orchard worker. The install an update runs keeps
+  the worker's `--server`; without it the wrapper and the broker's job changed, restarting the
+  worker. A root step for a changed or stale broker no longer reloads the Orchard worker with it. A
+  restart drops a keychain unlocked from the Map and can cut off a job.
+
+- **A new job's pass is no longer refused.** A job that used its placeholder within two seconds of
+  its broker's last sync got a 403. The broker now waits out the rest and syncs again.
+
+- **Changing a pool's image no longer cuts off running jobs.** A VM that no longer matches
+  `fleet.yaml` while it runs a job now has its node drained and is replaced once idle, after 2 hours
+  at the latest; idle VMs are replaced at once. The VM's shutdown script was meant to wait and never
+  did. `grove fleet plan` shows such a VM as `~ wait`. Removing a VM for another reason (a paused or
+  snoozed Mac, a smaller pool) still does not wait, and the docs now say so.
+
+- **Specify and its tools come with grove's images.** Every Linux job and, once its image is rebuilt,
+  every macOS VM has `specify`, Quint with Apalache and TLC, Lean, AEL, LemmaScript, Dafny, Verus and
+  OpenSpec on `PATH`. `images/formal-tools/update.py` moves them to the latest Specify release, and a
+  macOS VM updates its image's tools at boot (docs/IMAGES.md "Specify and its tools"). The control
+  plane's test job now waits up to eight minutes for a new VM to pull the larger runner image.
+
+- **Linux jobs run in the image with Specify's tools by default.** `DefaultRunnerImage` is now
+  `sha256:aad0128e…`, which images.yml built from bf912dc and pushed as `sha-bf912dc`. A pool whose
+  `runnerImage` names a digest in fleet.yaml keeps that one until the line is changed or removed.
+
+- **The macOS image's scan reads every file it can reach.** It used to skip the ones only the guest's
+  root may read. The image also builds on a Mac whose Go is newer than the one its Nomad is pinned to.
+
 - **Going back to the previous release can't fail on files the newer one wrote.** Every check now saves
   each of the control plane's files with the new code and loads it with the previous release's.
 

@@ -1,0 +1,9 @@
+# Python lint for the repo's helper scripts (spec/, images/). CI's lint job runs `ruff check`.
+target-version = "py310"
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "B", "I", "UP"]
+
+# ruff format sets line length; long literal strings stay as they are.
+ignore = ["E501"]

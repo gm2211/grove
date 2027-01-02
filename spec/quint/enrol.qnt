@@ -14,6 +14,9 @@ module identity {
   // fixed: Enrol only enrols a VM on a worker its pool's selector matches (and that Plan would
   // not block), the way Plan decides where a pool's VMs go. Before: name, pin and spec only.
   const fixed: bool
+  // The roll call requires a node to be alone and in its pool (false: the S4 negative control,
+  // one that only asks whether a VM of that name exists).
+  const checkClaims: bool
 
   pure val pools = Set("prod", "dev", "cuda")
   pure val selector = Map("prod" -> Set("good"), "dev" -> Set("evil"), "cuda" -> Set())
@@ -92,8 +95,9 @@ module identity {
   // with another, every node outside its pool's node pool; delete the VM such a node claimed
   def claims(n: Name): Set[Node] = nodes.filter(x => x.eligible and x.name == n)
   def accounted(x: Node): bool = (vms.contains(x.name) or approved.contains(x.name)) and claims(x.name).size() == 1 and x.pool == x.name.pool
+  def passes(x: Node): bool = if (checkClaims) accounted(x) else (vms.contains(x.name) or approved.contains(x.name))
   action rollCall = all {
-    val bad = nodes.filter(x => x.eligible and not(accounted(x)))
+    val bad = nodes.filter(x => x.eligible and not(passes(x)))
     val badNames = bad.map(x => x.name)
     all {
       nodes' = nodes.map(x => if (bad.contains(x)) { ...x, eligible: false } else x),
@@ -124,8 +128,9 @@ module identity {
   val rollCallLeavesOnlyAccounted = not(dirty) implies nodes.forall(x => x.eligible implies accounted(x))
 }
 
-module identityFixed { import identity(fixed = true).* }
-module identityBefore { import identity(fixed = false).* }
+module identityFixed { import identity(fixed = true, checkClaims = true).* }
+module identityBefore { import identity(fixed = false, checkClaims = true).* }
+module identityLaxRollCall { import identity(fixed = true, checkClaims = false).* }
 
 // --- L8: a running VM's certificate is renewed before it expires ---
 // Units of one hour. NodeCertValidity = 24h, nodeCertRenewBefore = 12h, Enrol runs every 30s

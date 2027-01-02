@@ -176,7 +176,7 @@ instead (crane and docker read `"registrytoken"` from `config.json`), for exampl
 `{"auths":{"ghcr.io":{"registrytoken":"<base64 of $GHCR_TOKEN>"}}}`. The broker swaps a Bearer
 credential that decodes to exactly one placeholder, and only on the way to the kind's own hosts.
 
-Tokens expire, and a control-plane restart forgets them. The submitter puts fresh ones behind the
+Tokens expire, and a control-plane restart (other than an update) forgets them. The submitter puts fresh ones behind the
 same placeholders with `PUT /api/v1/jobs/{id}/credentials` (the submitting device or an
 operator; 404 for an unknown job, 409 once it has ended):
 
@@ -442,7 +442,10 @@ TTL and that can run several jobs at once. The templates do this about it:
     start of a job (`source`/`prepare`) and at its end (`cleanup`), every process of `_grovejob`
     is killed (`pkill -KILL -U _grovejob`). So a job that starts on an idle VM starts with no
     process of an earlier job alive, whatever that process did to hide.
-  - `cleanup` then deletes the job's home, as the job user.
+  - `cleanup` then deletes the job's home and everything in its checkout but `./artifacts`, as the
+    job user. The job's record stays until that is done (15 minutes at most), so that a job starting
+    meanwhile doesn't kill the deletion. A process that hid from the first kill is then swept with
+    the last job to end.
 
 **What this does not give you.** Jobs that run *at the same time* in one macOS VM are not
 isolated from each other: they are the same user, so one can read and write the other's
@@ -451,7 +454,7 @@ these templates can prevent that. A process that hid from the first kill also su
 long as the VM never goes idle (some other job always overlapping), and can read the jobs that
 run meanwhile. The record is kept by the jobs' own root tasks, so if `cleanup` does not run for
 an allocation (the VM's Nomad client died), its record holds the sweep off until its time is
-up. The rest of a finished job's allocation directory (its checkout) stays readable by later
+up. The rest of a finished job's allocation directory (`./artifacts`) stays readable by later
 jobs until Nomad garbage-collects it. If jobs that don't trust each other must not share a
 machine, give the pool one job per VM (`jobCPU`/`jobMemory` sized so only one fits), use a
 sealed pool (`network: isolated`: a sealed macOS VM runs one job and is deleted), or use a Linux
@@ -593,7 +596,9 @@ Artifacts are kept briefly, so the artifact store never grows without bound: `gr
 job's `<artifact_prefix>/` **15 minutes** after the job succeeded and **1 hour** after any other end
 (failed, canceled, lost), counting from the later of the job's finish and its last upload. Files
 under `jobs/` that belong to no job grove knows about expire 1 hour after their last write. Once
-deleted, the job's `artifacts` list is empty and `artifactsExpiredAt` says when. Both durations
+deleted, the job's `artifacts` list is empty and `artifactsExpiredAt` says when. An ended job whose
+`./artifacts` could not be copied back has `artifactsError` saying why (its VM deleted them first, or
+could not be reached in three tries); with neither field, an empty list means the job left nothing. Both durations
 are set in `config.yaml`:
 
 ```yaml
@@ -680,6 +685,9 @@ instead of the pool's `grove-runner`:
  "environment": {"image": "ghcr.io/acme/builder@sha256:<64 hex>"}}
 ```
 
+From a shell: `grove dispatch --pool linux --kind build --repo ... --ref ... --image
+ghcr.io/acme/builder:v1 -- make test`.
+
 The caller only *requests* an image; the control plane decides. `Submit` returns 400 unless all of
 these hold:
 
@@ -707,6 +715,9 @@ these hold:
           - ghcr.io/acme/            # a prefix: ends in "/", each path below it
           - registry.example.com/team/builder   # an exact repository
   ```
+
+  An edit counts for the next job submitted; `grove serve` needs no restart for it. While the file
+  doesn't load, the last list that did stays in force.
 
   Entries need an explicit registry host and no tag or digest; a prefix matches at the `/`
   (`ghcr.io/acme/` does not allow `ghcr.io/acme-evil/x`). A pool with no `environments` block

@@ -19,8 +19,8 @@ and the fleet reconciler / startup-shutdown scripts (`internal/fleet`).
 Tart only runs on Apple Silicon Macs (it's built on `Virtualization.framework`), so both worker
 images can only be built locally on a Mac, never in GitHub-hosted CI. See `.github/workflows/images.yml`
 for what *is* automated (the `images/runner` container) and the `make images` target below for the
-manual path. The native Nomad build currently requires Go 1.27.3 and an Xcode-selected build
-host; the tested host used Xcode 27.0. These build tools are not copied into the worker.
+manual path. The native Nomad build uses Go 1.27.3, which any newer Go fetches by itself, and
+needs an Xcode-selected build host; the tested host used Xcode 27.0. These build tools are not copied into the worker.
 
 ```console
 $ brew install openai/tools/tart
@@ -87,6 +87,14 @@ hostXcode: {}
   keeps it until the VM is rebuilt. Best effort: a download that fails is logged in the guest and
   the VM still takes jobs. Names are letters and digits only, at most eight. Sealed VMs have no
   broker and get none.
+
+- `platforms`: simulator runtimes to install, any of `iOS`, `watchOS`, `tvOS`, `visionOS`, e.g.
+  `platforms: [iOS]`. Simulator runtimes are guest-local disk images, so a shared Xcode brings
+  none, and installing one needs root, which a job user never has. A VM that mounts Xcode runs
+  `xcodebuild -downloadPlatform <name>` as root through its worker's broker proxy before Nomad
+  starts, so the first Xcode job already has the runtime. It is several GB per VM (about 8 GB for
+  iOS) and adds minutes to the VM's first boot: check the VM's disk first. Best effort, like
+  `components`. Sealed VMs get none.
 
 ### How a Mac says it has Xcode
 
@@ -268,6 +276,48 @@ To bump mise: pick a release at least 72 hours old, take the macOS arm64 binary'
 release's `SHASUMS256.txt`, change both variables and rebuild. Cache entries are named after the
 mise version, so the new version never reuses an old entry.
 
+## Specify and its tools
+
+[Specify](https://github.com/gm2211/specify) and everything its gate runs are installed in the
+runner image and in the macOS worker image, on `PATH` for every job:
+
+| Command | What it is |
+|---|---|
+| `specify` | Specify itself, the latest release when the pins were last moved |
+| `quint` | Quint, with its evaluator, Apalache and TLC already in `QUINT_HOME` |
+| `lean`, `lake` | Lean |
+| `ael` | AEL, the architecture check |
+| `lsc`, `dafny` | LemmaScript and the Dafny it runs |
+| `verus` | Verus, with a Rust toolchain only it uses |
+| `openspec` | OpenSpec |
+| `tlc` | TLC on its own (`/opt/grove/formal/tla/current/tla2tools.jar`; `TLA2TOOLS_JAR` in the runner image) |
+
+A project's own `./formal/specify` still runs the version that project pins. The Linux worker VM has
+none of this: its jobs run in the runner image. A job that names another environment image has what
+that image has.
+
+`images/formal-tools/install.sh` installs them all for Linux (amd64, arm64) and Apple Silicon. The
+versions and SHA-256 hashes are in `pins/`, npm's in `npm/package-lock.json`; bytes that don't match
+install nothing. `verify.sh` then runs each tool on a small problem, as an unprivileged user, and an
+image where one fails is not finished. Lean is most of the size: about 3 GB of the 4.4 GB unpacked.
+
+### Moving to the latest Specify
+
+```console
+$ images/formal-tools/update.py      # rewrites the pins; prints the new version, or nothing
+$ # commit, pull request, merge: images.yml builds and pushes the runner image
+$ scripts/pin-runner-image.sh        # makes that image grove's default; commit, merge
+```
+
+`update.py` takes the tool versions from the Specify release itself (what its gate was checked
+with) and refuses an archive whose hash isn't the one Specify names. The second commit changes what a
+release ships, so autorelease cuts one, and the fleet follows by itself: Linux jobs run the new
+image, and a shared macOS VM, rebuilt for the new startup script, updates its tools at boot, before
+it takes a job (`internal/fleet/formaltools.go`; at most ten minutes, and a failure keeps the
+image's versions). A new Specify alone is a few megabytes in both cases, because each tool is its
+own image layer. A macOS image built before these tools existed gets none at boot: rebuild it once
+(`make images-macos`).
+
 ## Size expectations
 
 Tart images are full macOS/Linux disk images, not layered containers — expect them to be large
@@ -278,7 +328,8 @@ and slow to transfer:
 - `grove-macos-xcode-worker`: 150 GB virtual capacity. Full macOS/Xcode images can occupy tens
   of GiB before any Grove job runs. Keep this profile only on hosts that need Apple builds.
 - `grove-linux-worker`: ~8-15 GiB (Ubuntu + Docker + build-essential + Nomad).
-- `grove-runner` (container, not a Tart VM): a few hundred MiB, layered/cached normally via GHCR.
+- `grove-runner` (container, not a Tart VM): about 5 GB unpacked, most of it Specify's tools (see
+  above), layered/cached normally via GHCR.
 
 Use `tart list` and `du -sh ~/.tart/vms/<vm_name>` to inspect local usage. Cached bases and APFS
 clones can share blocks, so directory sizes do not necessarily sum to unique physical usage.
@@ -346,13 +397,13 @@ in the image and letting the startup script drop in the dynamic half means: (a) 
 has to know the control-plane's address at build time, and (b) a VM recreated on a different host,
 or with a fleet.yaml pointing at a new control-plane address, picks up the right config on its
 very next boot with zero image changes — see ARCHITECTURE.md's "Recycling / hygiene" section for
-why VMs get recreated in the first place (TTL expiry → `ShutdownScript` drains Nomad → Orchard
-deletes → reconciler recreates from the image).
+why VMs get recreated in the first place (node drained → Orchard deletes → reconciler recreates
+from the image).
 
 The **shutdown script** (also fleet-owned, runs inside the guest before Orchard deletes the VM)
-is what actually calls `nomad node drain -self -enable -deadline 2h` — the image itself doesn't
-need to do anything special to support draining; it only needs a Nomad client that's already
-correctly configured, which is exactly what these two files guarantee.
+does not wait for jobs. With Nomad ACLs on, the control plane drains the node and does any
+waiting; without them the script calls `nomad node drain -self -enable -deadline 2h`. The image
+itself needs nothing special for either, only a correctly configured Nomad client.
 
 ## Tailscale
 
@@ -406,11 +457,12 @@ A pool with no `runnerImage` runs `dispatch.DefaultRunnerImage`
 so it gets the rule a job's environment image already has: the reference names the content, and a
 push to the repository cannot change what runs.
 
-- `.github/workflows/images.yml` builds `images/runner` on every change to it on `main` and pushes
+- `.github/workflows/images.yml` builds `images/runner` on every change to it or to
+  `images/formal-tools` on `main` and pushes
   `:latest`, `:sha-<short commit>` and `:sha-<full commit>`. Its run summary prints the pushed
   `ghcr.io/gm2211/grove-runner@sha256:…`.
 - **A new build is not the default until `DefaultRunnerImage` is changed to that reference** in a
-  commit (`TestDefaultRunnerImageIsPinnedByDigest` keeps it a digest). Until then every grove
+  commit, which `scripts/pin-runner-image.sh` writes (`TestDefaultRunnerImageIsPinnedByDigest` keeps it a digest). Until then every grove
   release keeps running the image it was released with. Don't delete a package version a released
   grove still names.
 - To use a build before it is the default, or your own image, set the pool's `runnerImage` in

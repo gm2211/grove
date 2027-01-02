@@ -13,8 +13,9 @@ import (
 // tokens stay on the worker.
 const DefaultSyncInterval = 30 * time.Second
 
-// minResync is the least time between two syncs, so a job spraying unknown placeholders can't
-// turn the broker into a load generator against the control plane.
+// minResync is the least time between the end of one fetch and the start of the next, so a job
+// spraying unknown placeholders can't turn the broker into a load generator against the control
+// plane. Sync skips a fetch that comes sooner; Resync waits for it.
 const minResync = 2 * time.Second
 
 // Syncer keeps a Store equal to the control plane's list of this worker's live entries.
@@ -32,6 +33,13 @@ type Syncer struct {
 	last   time.Time
 	synced bool
 	now    func() time.Time
+	// after replaces time.After in tests.
+	after func(time.Duration) <-chan time.Time
+	// pending, guarded by pendingMu, is closed when the next fetch to start ends: what every
+	// Resync that arrived since the latest fetch started is waiting for. It is its own lock so
+	// that joining it never waits behind a fetch.
+	pendingMu sync.Mutex
+	pending   chan struct{}
 	// unbound is, per VM, the reason last logged for leaving its entries out, so a VM that stays
 	// unresolved is reported once and not on every sync.
 	unbound map[string]string
@@ -64,28 +72,106 @@ func (s *Syncer) Run(ctx context.Context) {
 }
 
 // Sync pulls the entries, binds each to its VM's address and replaces the store's with those,
-// unless the last sync was under two seconds ago. It is the Proxy's Resync, which is how an entry
-// left out for want of an address is tried again as soon as its job uses it. It also sweeps
-// expired entries either way.
+// unless the last fetch ended under minResync ago. It also sweeps expired entries either way.
+// It is what Run calls; a request that needs an entry the store lacks calls Resync.
 func (s *Syncer) Sync(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wait() > 0 {
+		s.Store.Sweep()
+		return
+	}
+	s.fetch(ctx)
+}
+
+// Resync returns once a fetch that started after this call has ended, or when ctx is done. It is
+// the Proxy's Resync: a job's placeholder is new to a store synced just before the job was
+// placed, and an entry left out for want of an address is tried again as soon as its job uses it.
+// The fetch waits out what is left of minResync, and every caller that arrives before it starts
+// shares it.
+func (s *Syncer) Resync(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	s.pendingMu.Lock()
+	done := s.pending
+	if done == nil {
+		done = make(chan struct{})
+		s.pending = done
+		// The fetch is shared, so one caller going away must not cancel it.
+		go s.fetchPending(context.WithoutCancel(ctx), done)
+	}
+	s.pendingMu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+// fetchPending fetches as soon as minResync allows, unless another fetch takes done's callers
+// first. It holds no lock while it waits.
+func (s *Syncer) fetchPending(ctx context.Context, done chan struct{}) {
+	after := s.after
+	if after == nil {
+		after = time.After
+	}
+	for {
+		s.mu.Lock()
+		s.pendingMu.Lock()
+		waiting := s.pending == done
+		s.pendingMu.Unlock()
+		if !waiting {
+			s.mu.Unlock()
+			return
+		}
+		wait := s.wait()
+		if wait <= 0 {
+			s.fetch(ctx)
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+		select {
+		case <-after(wait):
+		case <-done:
+			return
+		}
+	}
+}
+
+func (s *Syncer) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// wait is how long until the next fetch may start. The caller holds s.mu.
+func (s *Syncer) wait() time.Duration {
+	if s.last.IsZero() {
+		return 0
+	}
+	return minResync - s.clock().Sub(s.last)
+}
+
+// fetch does one sync and releases the Resync callers that were waiting when it started. The
+// caller holds s.mu.
+func (s *Syncer) fetch(ctx context.Context) {
 	log := s.Log
 	if log == nil {
 		log = slog.Default()
 	}
-	now := time.Now
-	if s.now != nil {
-		now = s.now
+	s.pendingMu.Lock()
+	done := s.pending
+	s.pending = nil
+	s.pendingMu.Unlock()
+	if done != nil {
+		defer close(done)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	defer s.Store.Sweep()
-	if !s.last.IsZero() && now().Sub(s.last) < minResync {
-		return
-	}
 	entries, err := s.Fetch(ctx)
-	// Measure the gap from the end of this fetch, so requests that queued behind a slow one
-	// don't each fetch again.
-	s.last = now()
+	// Measure the gap from the end of this fetch, so a slow one isn't followed at once by another.
+	s.last = s.clock()
 	s.synced = false
 	if err != nil {
 		log.Warn("broker: sync with the control plane failed; keeping current entries until their leases end", "err", err, "entries", s.Store.Len())

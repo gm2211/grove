@@ -49,7 +49,8 @@ type Proxy struct {
 	Dialer *Dialer
 	// Resync, when set, is called before a request with an unknown placeholder is refused, and the
 	// lookup tried once more: a job can start using its placeholder before the next scheduled sync.
-	// It should rate-limit itself.
+	// It should return only once entries fetched after the call are in the Store (or ctx is done),
+	// and rate-limit itself by waiting, not by skipping the fetch (Syncer.Resync).
 	Resync func(ctx context.Context)
 	// Synced, when set, reports whether the broker's latest sync with the control plane worked;
 	// GET /healthz shows it, so `grove doctor` can tell a broker that can't sync.

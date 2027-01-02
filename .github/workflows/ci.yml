@@ -26,6 +26,15 @@ jobs:
 
       - run: go vet ./...
 
+      # .golangci.yml's rules (F7: VMs are deleted only through fleet.RemoveVM). golangci-lint is
+      # built from tools/golangci-lint, whose go.sum pins it and every module it uses, like grove's
+      # own dependencies. The rule's own test (internal/lintrules) runs it on a fixture that must fail.
+      - name: Lint
+        run: |
+          CGO_ENABLED=0 go -C tools/golangci-lint build -o "$RUNNER_TEMP/bin/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+          echo "GROVE_GOLANGCI_LINT=$RUNNER_TEMP/bin/golangci-lint" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/bin/golangci-lint" run ./...
+
       # The Nomad mTLS integration test (internal/install) runs grove's rendered configs against
       # the real Nomad release the control plane installs; it skips without GROVE_NOMAD_BIN.
       - name: Install Nomad for integration tests
@@ -70,8 +79,17 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Quint, TLC, Lean and CodeQL
+      # The worker wrapper is a zsh script, and its tests skip without zsh. The gate refuses a linked
+      # test that was skipped.
+      - name: Install zsh
         run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends zsh
+
+      - name: Install Quint, TLC, Lean, CodeQL and golangci-lint
+        run: |
+          CGO_ENABLED=0 go -C tools/golangci-lint build -o "$RUNNER_TEMP/bin/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+          echo "GROVE_GOLANGCI_LINT=$RUNNER_TEMP/bin/golangci-lint" >> "$GITHUB_ENV"
           npm install --global @informalsystems/quint@0.33.1
           curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
@@ -87,7 +105,14 @@ jobs:
 
       - run: spec/check.sh
 
-      # The Go test results the requirements' `Verify: test` lines name, for the gate.
+      # The UI's unit tests (Vitest), named by ui/U2-U5. Their report joins the Go one in
+      # reports/junit.xml, the one report the gate reads.
+      - name: UI unit tests
+        run: |
+          (cd ui && npm ci && npm test)
+          python3 -B spec/merge-junit.py reports/junit.xml reports/ui-junit.xml
+
+      # The Go and UI test results the requirements' `Verify: test` lines name, for the gate.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -96,13 +121,20 @@ jobs:
 
   # Specify's gate, through its reusable workflow: every Quint and Lean link of openspec/specs, the
   # spec job's test results, AEL on .ael (with the injected forbidden import) and the drift lock
-  # against the pull request's base. Pinned to the commit that is Specify 0.13.11; keep both refs
-  # and formal/specify's version equal.
+  # against the pull request's base. Pinned to the release tag v0.16.0 (commit 2f8bcb6), the form
+  # `specify doctor` checks; keep both refs, gate-comment's commit and formal/specify's version equal.
+  #
+  # contents: write is for the reusable workflow's separate `records` job only: it pushes the gate's
+  # run record (pass/fail, reason codes, timing; docs/gate-records.md in Specify) as a Git note to
+  # refs/notes/specify-gate, and runs no project code. The job that runs the gate keeps a read-only
+  # token. On a fork's pull request GitHub withholds write and the records job just logs a line.
   formal:
     needs: spec
-    uses: gm2211/specify/.github/workflows/formal.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    permissions:
+      contents: write
+    uses: gm2211/specify/.github/workflows/formal.yml@v0.16.0
     with:
-      specify-ref: 5405778a866cfce4fd5c63237da64e01e9d06313
+      specify-ref: v0.16.0
       test-reports-artifact: test-reports
 
   # One pull request comment with the requirement preview and the gate's table. It runs no code
@@ -112,7 +144,7 @@ jobs:
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       pull-requests: write
-    uses: gm2211/specify/.github/workflows/gate-comment.yml@5405778a866cfce4fd5c63237da64e01e9d06313 # v0.13.11
+    uses: gm2211/specify/.github/workflows/gate-comment.yml@2f8bcb6e865576bf9e44725cdaee6dca7a3a65b1 # v0.16.0
 
   ui:
     runs-on: ubuntu-latest
@@ -138,4 +170,35 @@ jobs:
         working-directory: ui
         run: |
           npm ci
+          npm run lint
           npm run build
+
+  # Linters for the scripts around the Go code: ShellCheck, Ruff (ruff.toml), RuboCop on the
+  # generated Homebrew formula (.rubocop.yml) and PSScriptAnalyzer on the Windows installer. The
+  # UI's ESLint runs in the ui job above; golangci-lint (.golangci.yml: forbidigo for F7, depguard
+  # on the import boundaries .ael declares) and go vet run in the go job.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: ShellCheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+      - name: Ruff
+        run: |
+          python3 -m pip install --user --only-binary :all: ruff==0.17.2
+          ruff check .
+          ruff format --check .
+
+      - name: RuboCop
+        run: |
+          gem install --user-install --no-document rubocop -v 1.93.0
+          "$(ruby -e 'print Gem.user_dir')/bin/rubocop"
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $found = Invoke-ScriptAnalyzer -Path scripts -Recurse
+          $found | Format-Table -AutoSize -Wrap
+          if ($found) { exit 1 }

@@ -93,6 +93,8 @@ type Request struct {
 	// in all, and stops it for good once it was lost on dispatch.QuarantineMachines different
 	// machines.
 	RetryLost bool
+	// Private, when set, makes this a private job (see private.go): it replaces Script and Env.
+	Private *PrivateRun
 }
 
 var (
@@ -125,6 +127,9 @@ func (r Request) validate() error {
 	}
 	if r.CPU < 0 || r.Memory < 0 {
 		return fmt.Errorf("negative resources")
+	}
+	if r.Private != nil {
+		return r.validatePrivate()
 	}
 	return nil
 }

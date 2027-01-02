@@ -31,6 +31,15 @@ type PoolConfig struct {
 	// every kind is registered from nomad/jobs/sandbox.nomad.hcl instead, which runs on the
 	// control plane and drives the job in a sealed VM from outside (see internal/sandbox).
 	Isolated bool
+	// Offline marks a sealed pool whose VMs reach no address at all (fleet.yaml `network:
+	// offline`), the only kind a private job (JobRequest.Private) runs in.
+	Offline bool
+	// PrivateModels is fleet.yaml `privateModels.models` for an offline macOS pool: the models a
+	// private job may name.
+	PrivateModels []string
+	// PrivateServer is fleet.yaml `privateModels.server`: the model server program, inside the
+	// model share. Submit passes it to the runner as the private_server meta.
+	PrivateServer string
 	// Slots is how many jobs one of a sealed pool's VMs runs at once (see sandbox.Slots), since
 	// no Nomad client in the VM counts them. Values below 1 mean 1.
 	Slots int
@@ -113,11 +122,11 @@ func (d templateData) MacOS() bool { return d.OS == "darwin" || d.Pool == "macos
 // so the image a build's `source` task holds the private-repo clone token in. It is pinned by
 // digest: a tag (it used to be :latest) is whatever the last push to the repository made it, while
 // a job's environment image must already be a digest. This is the multi-arch index images.yml
-// pushed as sha-1e43cb9, which :latest pointed at when it was pinned.
+// pushed as sha-d651f54.
 //
-// A newer images/runner does not become the default by being pushed. Bump this to the reference
-// the images workflow prints in its run summary (docs/IMAGES.md "The default runner image").
-const DefaultRunnerImage = "ghcr.io/gm2211/grove-runner@sha256:206f7ef0cada2c22a1cd916dc065fde1154b3ac12e89e7f2cf19c0cfc86d5be6"
+// A newer images/runner does not become the default by being pushed: scripts/pin-runner-image.sh
+// writes its digest here, for a commit (docs/IMAGES.md "The default runner image").
+const DefaultRunnerImage = "ghcr.io/gm2211/grove-runner@sha256:7a9cb8bbe09085f6865668b3321f2ce38c8dc06203bc29e8ae4d75e3a136054c"
 
 // RunnerImageOrDefault validates the reference before it enters HCL and embedded shell text.
 func RunnerImageOrDefault(value string) (string, error) {

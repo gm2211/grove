@@ -490,7 +490,9 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 			description: "Orchard controller",
 			program:     destOrchard,
 			argsFn: func() []string {
-				return OrchardControllerArgs(orchardAddr, fleetNeedsHostDirs(fleetPath))
+				hostDirs, models := fleetHostDirs(fleetPath)
+				// The orchard-binary step before this one put the pinned Orchard here, which knows the flag.
+				return OrchardControllerArgs(orchardAddr, hostDirs, models)
 			},
 			env: map[string]string{"ORCHARD_HOME": orchardHome},
 		},
@@ -543,26 +545,22 @@ func controlPlaneServiceSteps(r Runner, opts Options, cfgDir, destOrchard string
 		if isDarwin {
 			plistPath := filepath.Join(opts.LaunchAgentsDir(), u.label+".plist")
 			logDir := opts.LogDir()
+			render := func() (string, error) {
+				return RenderLaunchAgent(LaunchAgentSpec{
+					Label: u.label, Program: supervisorProgram(opts, u.program), Args: argv(), Env: u.env,
+					WorkingDir: u.workingDir, KeepAlive: true, RunAtLoad: true,
+					// As HealOrchardController renders it, or the two would undo each other.
+					Background: u.label == orchardControllerLabel && controllerInBackground(context.Background(), r, plistPath),
+					StdoutPath: filepath.Join(logDir, u.name+".log"),
+					StderrPath: filepath.Join(logDir, u.name+".err.log"),
+				})
+			}
 			steps = append(steps, Step{
 				Name:        "launchagent:" + u.name,
 				Description: fmt.Sprintf("Render %s for %s (KeepAlive+RunAtLoad, logs under %s).", plistPath, u.description, logDir),
-				Check: fileHasContent(plistPath, func() (string, error) {
-					program := supervisorProgram(opts, u.program)
-					return RenderLaunchAgent(LaunchAgentSpec{
-						Label: u.label, Program: program, Args: argv(), Env: u.env,
-						WorkingDir: u.workingDir, KeepAlive: true, RunAtLoad: true,
-						StdoutPath: filepath.Join(logDir, u.name+".log"),
-						StderrPath: filepath.Join(logDir, u.name+".err.log"),
-					})
-				}),
+				Check:       fileHasContent(plistPath, render),
 				Apply: func(ctx context.Context) error {
-					program := supervisorProgram(opts, u.program)
-					content, err := RenderLaunchAgent(LaunchAgentSpec{
-						Label: u.label, Program: program, Args: argv(), Env: u.env,
-						WorkingDir: u.workingDir, KeepAlive: true, RunAtLoad: true,
-						StdoutPath: filepath.Join(logDir, u.name+".log"),
-						StderrPath: filepath.Join(logDir, u.name+".err.log"),
-					})
+					content, err := render()
 					if err != nil {
 						return err
 					}

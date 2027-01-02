@@ -13,6 +13,7 @@ import (
 
 	"github.com/gm2211/grove/internal/cutoff"
 	"github.com/gm2211/grove/internal/dispatch"
+	"github.com/gm2211/grove/internal/fleet"
 	"github.com/gm2211/grove/internal/nomad"
 )
 
@@ -284,7 +285,9 @@ func (s *Server) engageCutoff(ctx context.Context, by, reason string, now time.T
 		report.PausedWorkers = append(report.PausedWorkers, ow.Name)
 	}
 	for _, vm := range vms {
-		if err := s.orchard.DeleteVM(ctx, vm.Name); err != nil {
+		if err := fleet.RemoveVM(ctx, fleet.Remover{Orchard: s.orchard, Log: s.log}, fleet.VMRemoval{
+			Name: vm.Name, Reason: "emergency cutoff", Exception: fleet.ExceptCutoff,
+		}); err != nil {
 			fail("delete VM "+vm.Name, err)
 			continue
 		}

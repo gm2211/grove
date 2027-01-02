@@ -207,3 +207,29 @@ func TestTartSourcesRefuses(t *testing.T) {
 		t.Errorf("only the empty name: addrs %v, failed %v, calls %q", addrs, failed, tart.calls)
 	}
 }
+
+// The control plane rebuilds an idle VM that holds too much of this Mac's disk (fleet.VMDisks), so
+// the broker reports each running Orchard VM's size: what the host really holds when Tart says.
+func TestTartSourcesDiskGB(t *testing.T) {
+	a0, a1, b0 := "orchard-vm-a-"+uidA+"-0", "orchard-vm-a-"+uidB+"-1", "orchard-vm-b-"+uidB+"-0"
+	tart := &fakeTart{t: t, list: tartList(
+		`{"Name":"`+a0+`","Source":"local","Running":true,"Disk":100,"Size":85}`,
+		`{"Name":"`+a1+`","Source":"local","Running":true,"Disk":100,"Size":31}`,
+		`{"Name":"`+b0+`","Source":"local","Running":true,"Disk":100,"Size":100,"SizeOnDisk":42}`,
+		`{"Name":"orchard-vm-stopped-`+uidA+`-0","Source":"local","Running":false,"Size":70}`,
+		`{"Name":"someones-own-vm","Source":"local","Running":true,"Size":90}`,
+		`{"Name":"ghcr.io/cirruslabs/macos:latest","Source":"OCI","Running":false,"Size":30}`,
+	)}
+	s := &TartSources{Runner: tart, Bin: testTart}
+	got, err := s.DiskGB(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["vm-a"] != 85 || got["vm-b"] != 42 {
+		t.Fatalf("DiskGB = %v, want vm-a 85 (the larger copy) and vm-b 42 (what the host holds)", got)
+	}
+	tart.listErr = errors.New("exit status 1")
+	if _, err := s.DiskGB(context.Background()); err == nil {
+		t.Fatal("a failed tart list is no answer")
+	}
+}

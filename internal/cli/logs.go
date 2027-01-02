@@ -87,9 +87,12 @@ func streamLogsToStdout(cmd *cobra.Command, client *apiclient.Client, id string,
 
 	var offset int64
 	for {
-		body, _, err := client.JobLogsNDJSON(ctx, id, follow, offset)
+		body, gone, err := client.JobLogsNDJSON(ctx, id, follow, offset)
 		if err != nil {
 			return fmt.Errorf("logs: %w", err)
+		}
+		if gone {
+			fmt.Fprintf(stderr, "grove: job %s's log is gone: Nomad deleted it, or the VM that ran it was replaced or is offline\n", id)
 		}
 		offset, err = copyNDJSONLines(body, stdout, stderr, offset)
 		body.Close()

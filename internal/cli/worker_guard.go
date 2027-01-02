@@ -29,6 +29,9 @@ type workerGuard struct {
 	// went to, or "" when it did nothing.
 	obey func(context.Context, ownerkey.Signed) (string, error)
 	said string // the last refusal logged
+	now  func() time.Time
+	// outage: the last failing verdict came while the control plane was out of reach; said once.
+	outage bool
 }
 
 // heard records the control plane's word on this worker (BrokerEntriesResponse.JobCheck).
@@ -37,6 +40,17 @@ func (s *selfUpdateState) heard(jobCheck string) {
 	defer s.mu.Unlock()
 	s.jobCheck = jobCheck
 }
+
+// unreached records that this broker could not reach the control plane at.
+func (s *selfUpdateState) unreached(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unreachedAt = at
+}
+
+// outageWindow is how far back a lost connection to the control plane makes a failing test job
+// say nothing about this grove: the checks must fail for nomadprobe.UnhealthyAfter, then retry.
+const outageWindow = nomadprobe.UnhealthyAfter + nomadprobe.CheckRetry
 
 // ordered records an order passed on as the fleet owner's.
 func (s *selfUpdateState) ordered(order *ownerkey.Signed) {
@@ -48,8 +62,16 @@ func (s *selfUpdateState) ordered(order *ownerkey.Signed) {
 // step acts on the last word heard. It returns whether the process is restarting.
 func (g *workerGuard) step(ctx context.Context) bool {
 	g.st.mu.Lock()
-	word, order := g.st.jobCheck, g.st.ownerOrder
+	word, order, unreached := g.st.jobCheck, g.st.ownerOrder, g.st.unreachedAt
 	g.st.mu.Unlock()
+	now := time.Now
+	if g.now != nil {
+		now = g.now
+	}
+	// 2026-12-26: this Mac lost the control plane for hours just after it installed 0.1.123, so
+	// the test job failed on any grove, and it went back from a good release. A failure while the
+	// network is down is the network's, not the version's.
+	lost := !unreached.IsZero() && now().Sub(unreached) < outageWindow
 	if order != nil && g.obey != nil && g.idle() {
 		to, err := g.obey(ctx, *order)
 		if to != "" {
@@ -64,11 +86,17 @@ func (g *workerGuard) step(ctx context.Context) bool {
 	}
 	switch {
 	case word == nomadprobe.VerdictPassed && !g.kept:
+		g.outage = false
 		if err := g.keep(ctx); err != nil {
 			slog.Warn("broker: this grove is not kept as one to go back to", "err", err)
 			return false
 		}
 		g.kept = true
+	case word == nomadprobe.VerdictFailing && lost:
+		if !g.outage {
+			g.outage = true
+			slog.Warn("broker: the test job fails here, but the control plane was out of reach; not going back", "running", Version, "unreachable", unreached)
+		}
 	case word == nomadprobe.VerdictFailing && !g.over && g.idle():
 		old, err := g.goBack(ctx)
 		if old == "" {

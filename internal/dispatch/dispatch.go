@@ -101,6 +101,11 @@ type JobRequest struct {
 	// may fall back to a macOS pool that has toolchains enabled. See docs/JOBS.md "Job
 	// environments".
 	Environment *Environment `json:"environment,omitempty"`
+	// Private makes this a private job (docs/PRIVATE-JOBS.md): the pool's model answers
+	// Private.Input, a sealed frame only the caller and the job's offline VM can open. Submit
+	// refuses every other field grove would keep in the clear, and the record keeps only the
+	// model and ticket.
+	Private *Private `json:"private,omitempty"`
 }
 
 // Environment is JobRequest.Environment.
@@ -167,6 +172,10 @@ type Job struct {
 	StartedAt   *time.Time `json:"startedAt,omitempty"`
 	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
 	Artifacts   []Artifact `json:"artifacts,omitempty"`
+	// ArtifactsError says why grove could not copy back what this ended shared-pool job left in
+	// ./artifacts, or could not tell whether it left anything. Empty when the copy worked, also for a
+	// job that left nothing: without it a caller can't tell lost work from no work.
+	ArtifactsError string `json:"artifactsError,omitempty"`
 	// ArtifactsExpiredAt is when grove deleted this job's artifacts under its retention policy
 	// (see config.ArtifactRetention); Artifacts is empty from then on.
 	ArtifactsExpiredAt *time.Time        `json:"artifactsExpiredAt,omitempty"`

@@ -13,6 +13,10 @@ import (
 const (
 	NetworkShared   = "shared"
 	NetworkIsolated = "isolated"
+	// NetworkOffline is a sealed pool whose guests reach nothing at all: no home network and no
+	// public internet either. It is what a private job (internal/privatejob, docs/PRIVATE-JOBS.md)
+	// runs in, so that the program it runs (a model server, say) can't send what it reads anywhere.
+	NetworkOffline = "offline"
 )
 
 // softnetBlockHost refuses connections an isolated guest opens to its host Mac. Softnet's default
@@ -22,13 +26,36 @@ const (
 // each job. Directional rules need softnet 0.22.0 or newer.
 const softnetBlockHost = "out @host"
 
+// softnetBlockAll refuses every connection an offline guest opens, to any IPv4 address. Like
+// softnetBlockHost it is "out" only, so Orchard's host-initiated SSH, which drives the guest's
+// startup script and each job, keeps working. Softnet passes no IPv6 at all.
+const softnetBlockAll = "out 0.0.0.0/0"
+
 // isolatedDNSServers replace the DHCP-provided resolver, which is the host Mac: unreachable once
 // softnetBlockHost applies, and on a shared guest a host service no job should reach. nomad/jobs'
 // dns_servers name the same two for job containers.
 var isolatedDNSServers = []string{"1.1.1.1", "8.8.8.8"}
 
-// Isolated reports whether p asks for network isolation (Pool.Network "isolated").
-func (p Pool) Isolated() bool { return p.Network == NetworkIsolated }
+// Isolated reports whether p asks for network isolation (Pool.Network "isolated" or "offline"):
+// a sealed pool, whose jobs `grove sandbox run` drives from outside.
+func (p Pool) Isolated() bool { return p.Network == NetworkIsolated || p.Network == NetworkOffline }
+
+// Offline reports whether p's guests may reach no address at all (Pool.Network "offline").
+func (p Pool) Offline() bool { return p.Network == NetworkOffline }
+
+// softnetBlock is the Softnet block list of a sealed pool's VMs.
+func softnetBlock(p Pool) []string {
+	if p.Offline() {
+		return []string{softnetBlockHost, softnetBlockAll}
+	}
+	return []string{softnetBlockHost}
+}
+
+// OfflineVM reports whether an existing VM runs behind the offline pools' Softnet fence: the host
+// blocked and every IPv4 address blocked, both for connections the guest opens.
+func OfflineVM(vm orchard.VM) bool {
+	return IsolatedVM(vm) && slices.Contains(vm.SoftnetBlock, softnetBlockAll)
+}
 
 // isolationProblem explains why grove can't build VMs for pool, or returns "" when it can. Every
 // pool can be sealed today: a Linux VM's jobs run in containers, a macOS VM's as plain processes
@@ -49,7 +76,7 @@ func IsolatedVM(vm orchard.VM) bool {
 // sealedMacOSStartupScript.
 func sealedStartupScript(pool Pool) string {
 	if pool.MacOS() {
-		return sealedMacOSStartupScript()
+		return sealedMacOSStartupScript(pool.Offline())
 	}
 	var resolv strings.Builder
 	for _, server := range isolatedDNSServers {
@@ -65,13 +92,17 @@ func sealedStartupScript(pool Pool) string {
 }
 
 // sealedMacOSStartupScript is sealedStartupScript for a macOS guest.
-func sealedMacOSStartupScript() string {
+func sealedMacOSStartupScript(offline bool) string {
+	rules := sealedMacOSFenceRules
+	if offline {
+		rules = offlineMacOSFenceRules
+	}
 	return strings.NewReplacer(
 		"@GROVE_PRIV@", strings.TrimSuffix(grovePrivFunc, "\n"),
 		"@PUBLIC_DNS@", strings.TrimSuffix(macosPublicDNSScript, "\n"),
 		"@JOB_USER@", strings.TrimSuffix(macosJobUserScript, "\n"),
 		"@LOCKDOWN@", strings.TrimSuffix(macosLockdownScript, "\n"),
-		"@SSH_FENCE@", strings.TrimSuffix(macosPFInstall(sealedMacOSFenceRules, macosFenceLoader(false)), "\n"),
+		"@SSH_FENCE@", strings.TrimSuffix(macosPFInstall(rules, macosFenceLoader(false)), "\n"),
 	).Replace(sealedMacOSStartupScriptTemplate)
 }
 
@@ -329,6 +360,13 @@ func macosSSHBlockRule(users ...string) string {
 // sealedMacOSFenceRules is a sealed macOS guest's whole pf anchor: Softnet already keeps it off
 // home, so all that is left for the guest to fence is SSH.
 var sealedMacOSFenceRules = macosSSHBlockRule(MacOSJobUser)
+
+// offlineMacOSFenceRules is an offline macOS guest's pf anchor: the job user reaches nothing but
+// the guest's own loopback, over IPv4 or IPv6. Softnet, outside the guest, is the fence that
+// counts (root in the guest could unload this one); this one keeps a job's program from even
+// trying, so a model server that phones home fails at once instead of timing out.
+var offlineMacOSFenceRules = "block return out quick on ! lo0 all user { " + MacOSJobUser + " }\n" +
+	macosSSHBlockRule(MacOSJobUser)
 
 // macosPublicDNSScript points every network service of a macOS guest at isolatedDNSServers instead
 // of the DHCP-provided resolver, which is the host Mac. A job's lookups go through mDNSResponder

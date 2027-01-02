@@ -1,0 +1,108 @@
+## MODIFIED Requirements
+
+### Requirement: S26 A private job leaves no trace and sends nothing out
+
+Under grove's rules, whatever the program in the VM does and whether or not the VM is lost, a
+private job SHALL send nothing over the VM's network, SHALL hold its plaintext and key only in
+memory while it runs, and once it is over no place SHALL hold its plaintext or its key.
+
+- Formal: lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.main_safe
+- Verify: test TestS26_AdmitIsTheLeanAdmit
+- Verify: test TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM
+- Verify: test TestKeysGiveEachKeyOutOnceAndForgetIt
+- Verify: test TestKeysExpireWhatNobodyTook
+- Verify: test TestKeysRefuseBadInputAndBoundMemory
+- Verify: test TestDropForgetsWithoutHandingOver
+- Verify: test TestSubmitPrivate_KeepsOnlyBookkeeping
+- Verify: test TestSubmitPrivate_RefusesWhatAdmitRefuses
+- Verify: test TestSubmitPrivate_DispatchFailureForgetsTheKey
+- Verify: test TestCancelPrivate_ForgetsTheKey
+- Verify: test TestPrivateTake_OnceToTheOperatorOnly
+- Verify: test TestPrivateTake_OffWithoutAStore
+- Verify: test TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk
+- Verify: test TestValidatePrivate_RefusesAnythingButAPrivateJob
+- Verify: test TestGuestPrintsOnlyFramesAndDeletesItsInputs
+- Verify: test TestGuestFailsQuietly
+- Verify: test TestGuestRefusesARunDirOffTheRAMDisk
+- Verify: test TestSandboxProfileDeniesNetworkAndWrites
+- Implementation: internal/privatejob/privatejob.go
+- Implementation: internal/privatejob/admit.go
+- Implementation: internal/privatejob/keys.go
+- Implementation: internal/privatejob/guest.go
+- Implementation: internal/dispatch/private.go
+- Implementation: internal/server/handlers_private.go
+- Implementation: internal/sandbox/private.go
+- Implementation: internal/cli/sandbox_private.go
+- Implementation: internal/cli/private_guest.go
+- Implementation: internal/cli/sandbox.go
+- Implementation: internal/sandbox/sandbox.go
+- Implementation: internal/sandbox/macos.go
+- Implementation: internal/sandbox/bundle.go
+- Implementation: internal/dispatch/dispatch.go
+- Implementation: nomad/jobs/sandbox.nomad.hcl
+- Test-source: internal/conformance/privatejob_test.go
+- Test-source: internal/privatejob/privatejob_test.go
+- Test-source: internal/privatejob/guest_test.go
+- Test-source: internal/dispatch/private_test.go
+- Test-source: internal/server/handlers_private_test.go
+- Test-source: internal/sandbox/private_test.go
+
+#### Scenario: A private job asks for env
+
+- **WHEN** a private job is submitted with env, which grove would keep in the clear
+- **THEN** it is refused with hasEnv
+
+#### Scenario: A key is taken twice
+
+- **WHEN** the runner takes a private job's key and anything asks for it again
+- **THEN** the second ask gets nothing, and the key is no longer in memory
+
+#### Scenario: Argos's own credential asks for a key
+
+- **WHEN** a dispatch-scoped credential calls POST /private/take
+- **THEN** it is refused, and only the operator token (the control plane's runner) gets the key, once
+
+### Requirement: S27 Only sealed frames leave a private job's VM
+
+The runner SHALL keep only frame lines (gpj1: then base64url) of a private job's output, so what
+the program prints by itself never reaches Nomad's logs.
+
+- Formal: lean spec/lean/Grove/PrivateJob.lean Grove.PrivateJob.kept_is_frame
+- Verify: test TestS27_KeepOutputIsTheLeanKeepLine
+- Verify: test TestKeepOutputDropsWhatAModelServerPrints
+- Verify: test TestSealOpenRoundTrip
+- Verify: test TestFrameHidesTheWordsAndTheirExactSize
+- Verify: test TestOpenRefusesAnyOtherJobDirectionPositionOrKey
+- Verify: test TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk
+- Verify: test TestGuestPrintsOnlyFramesAndDeletesItsInputs
+- Implementation: internal/privatejob/privatejob.go
+- Implementation: internal/sandbox/private.go
+- Test-source: internal/conformance/privatejob_test.go
+- Test-source: internal/privatejob/privatejob_test.go
+
+#### Scenario: A model server prints the account number
+
+- **WHEN** the program in the VM prints a line that is not a frame
+- **THEN** the runner drops it
+
+## ADDED Requirements
+
+### Requirement: F7 A private pool shares only its models, read-only
+
+A pool's privateModels SHALL be accepted only on a network: offline macOS pool, with plain model
+names and a server path inside the share, and its VMs SHALL share exactly /Users/Shared/grove-models,
+read-only, so no home directory or other host file reaches a private job's guest.
+
+- Formal: none (a fixed host path and validation, checked by the fleet and serve tests)
+- Verify: test TestSpecValidate_PrivateModels
+- Verify: test TestPlan_PrivateModelsShareIsReadOnlyAndFixed
+- Verify: test TestPoolConfigs_PrivateModels
+- Implementation: internal/fleet/types.go
+- Implementation: internal/fleet/load.go
+- Implementation: internal/fleet/reconcile.go
+- Test-source: internal/fleet/privatemodels_test.go
+
+#### Scenario: privateModels on a shared pool
+
+- **WHEN** fleet.yaml gives a shared or isolated pool privateModels
+- **THEN** fleet.yaml does not load

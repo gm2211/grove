@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,10 +62,19 @@ func groveTartEntitlementsPath(opts Options) string {
 // that very name: Orchard's names carry the VM's UID and restart count, so one already on disk is
 // what a worker that stopped mid-create left behind, and `tart clone` would refuse it ("already
 // exists"), which fails the VM for good. Any other name is never touched.
+//
+// Before a pull, or a clone from a registry (an argument with a "/"), it also asks the control plane
+// for the image login again: the wrapper asks only when the worker starts, and one failed answer
+// would leave every later pull refused until a restart. The login is read in the shell (no pipe,
+// here-document or argument carries it, since /bin/sh backs a here-document with a file) and
+// exported to that one tart; with no answer, tart gets whatever TART_REGISTRY_* the shim was given.
+// `grove broker pull-login` bounds itself to ten seconds. grove is looked up at run time, this
+// user's own copy first as groveExecutable has it, so the shim's text doesn't depend on which
+// grove rendered it.
 func groveTartShim(opts Options) string {
 	return fmt.Sprintf(`#!/bin/sh
 tart=%q
-if [ "$#" -eq 3 ] && [ "$1" = clone ]; then
+%sif [ "$#" -eq 3 ] && [ "$1" = clone ]; then
   case "$3" in
     */*) ;;
     orchard-*)
@@ -75,8 +85,37 @@ if [ "$#" -eq 3 ] && [ "$1" = clone ]; then
       ;;
   esac
 fi
+grove_pull=""
+case "${1:-}" in
+  pull) grove_pull=1 ;;
+  clone)
+    for grove_arg in "$@"; do
+      case "$grove_arg" in */*) grove_pull=1 ;; esac
+    done
+    ;;
+esac
+if [ -n "$grove_pull" ]; then
+  grove_bin="$HOME/.local/bin/grove"
+  [ -x "$grove_bin" ] || grove_bin=$(command -v grove) || grove_bin=""
+  grove_login=""
+  if [ -n "$grove_bin" ]; then
+    grove_login=$("$grove_bin" broker pull-login 2>/dev/null) || grove_login=""
+  fi
+  grove_nl='
+'
+  case "$grove_login" in
+    ?*"$grove_nl"?*)
+      TART_REGISTRY_USERNAME=${grove_login%%%%"$grove_nl"*}
+      TART_REGISTRY_PASSWORD=${grove_login#*"$grove_nl"}
+      TART_REGISTRY_PASSWORD=${TART_REGISTRY_PASSWORD%%%%"$grove_nl"*}
+      export TART_REGISTRY_USERNAME TART_REGISTRY_PASSWORD
+      printf '%%s\n' control-plane 2>/dev/null >%s || true
+      ;;
+  esac
+  unset grove_login
+fi
 exec "$tart" "$@"
-`, groveTartExecutable(opts))
+`, groveTartExecutable(opts), vmStorageShim(opts), shQuote(registrySourcePath(opts)))
 }
 
 func groveTartEntitlements() string {
@@ -169,28 +208,62 @@ func pathTartApp(opts Options) string {
 }
 
 // installedTartSource locates the tart.app the copy is made from and, when verify is set, refuses
-// anything that is not the genuine, validly signed Cirrus Labs bundle. The source is Homebrew's
-// (`brew --prefix tart`) when it is there, else grove's own install of the release tarball, else the
-// bundle the `tart` on PATH resolves into, so a
-// worker whose Tart did not come from Homebrew (or whose Homebrew another user owns) heals too.
+// anything that is not the genuine, validly signed Cirrus Labs bundle. The candidates are Homebrew's
+// (`brew --prefix tart`), grove's own install of the release tarball and the bundle the `tart` on
+// PATH resolves into, so a worker whose Tart did not come from Homebrew (or whose Homebrew another
+// user owns) heals too; of those present, the newest wins (newestTartApp), in that order on a tie.
 // Without verify it only reads the version and code-directory hash (the doctor and the
 // idempotency check).
 func installedTartSource(ctx context.Context, r Runner, opts Options, verify bool) (tartSource, error) {
-	var s tartSource
 	brewApp, found := brewTartApp(ctx, r)
-	switch {
-	case found:
-		s.App = brewApp
-	case isDir(groveManagedTartApp(opts)):
-		s.App = resolvedPath(groveManagedTartApp(opts))
-	case pathTartApp(opts) != "":
-		s.App = pathTartApp(opts)
-	case brewApp != "":
-		s.App = brewApp
-	default:
-		return s, fmt.Errorf("found no installed tart.app: `brew --prefix tart` has no Homebrew tart, there is none at %s, and no `tart` on PATH resolves into a .app bundle", groveManagedTartApp(opts))
+	var candidates []string
+	add := func(app string) {
+		for _, c := range candidates {
+			if c == app {
+				return
+			}
+		}
+		candidates = append(candidates, app)
 	}
-	return inspectTartApp(ctx, r, s.App, verify)
+	if found {
+		add(brewApp)
+	}
+	if isDir(groveManagedTartApp(opts)) {
+		add(resolvedPath(groveManagedTartApp(opts)))
+	}
+	if p := pathTartApp(opts); p != "" {
+		add(p)
+	}
+	switch {
+	case len(candidates) == 0 && brewApp != "":
+		candidates = []string{brewApp}
+	case len(candidates) == 0:
+		return tartSource{}, fmt.Errorf("found no installed tart.app: `brew --prefix tart` has no Homebrew tart, there is none at %s, and no `tart` on PATH resolves into a .app bundle", groveManagedTartApp(opts))
+	}
+	return inspectTartApp(ctx, r, newestTartApp(ctx, r, candidates), verify)
+}
+
+// newestTartApp is the candidate with the highest version, the first one on a tie or when no
+// version reads: a Mac can hold an old Tart beside a newer one (an admin's Homebrew that this user
+// can't upgrade, and grove's own install of the pinned release), and the copy must be made from the
+// newer, since grove's Orchard passes options an old Tart refuses.
+func newestTartApp(ctx context.Context, r Runner, candidates []string) string {
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+	version := func(app string) string {
+		v, _ := plutilRaw(ctx, r, filepath.Join(app, "Contents", "Info.plist"), "CFBundleShortVersionString")
+		return v
+	}
+	best, bestVersion := candidates[0], version(candidates[0])
+	_, bestKnown := parseVersion(bestVersion)
+	for _, app := range candidates[1:] {
+		v := version(app)
+		if _, ok := parseVersion(v); ok && (!bestKnown || NewerVersion(v, bestVersion)) {
+			best, bestVersion, bestKnown = app, v, true
+		}
+	}
+	return best
 }
 
 // inspectTartApp reads the version and code-directory hash of the tart.app at app and, when verify
@@ -224,10 +297,20 @@ func inspectTartApp(ctx context.Context, r Runner, app string, verify bool) (tar
 	return s, nil
 }
 
-// groveTartCopyProblems lists everything wrong with the installed copy: missing, unsigned, not
-// background-only, wrong entitlements, a stale shim. current, when non-nil, is the installed tart the
-// copy must have been made from.
+// groveTartCopyProblems lists everything wrong with the installed copy and its shim: the app's
+// problems (groveTartAppProblems) and a missing or stale shim.
 func groveTartCopyProblems(ctx context.Context, r Runner, opts Options, current *tartSource) []string {
+	problems := groveTartAppProblems(ctx, r, opts, current)
+	if got, err := os.ReadFile(groveTartShimPath(opts)); err != nil || string(got) != groveTartShim(opts) {
+		problems = append(problems, groveTartShimPath(opts)+" is missing or stale")
+	}
+	return problems
+}
+
+// groveTartAppProblems lists what is wrong with the app itself, which only a rebuild fixes: missing,
+// unsigned, not background-only, wrong entitlements. current, when non-nil, is the installed tart
+// the copy must have been made from.
+func groveTartAppProblems(ctx context.Context, r Runner, opts Options, current *tartSource) []string {
 	app := groveTartAppDir(opts)
 	if info, err := os.Stat(groveTartExecutable(opts)); err != nil || !info.Mode().IsRegular() {
 		return []string{app + " is missing"}
@@ -243,9 +326,6 @@ func groveTartCopyProblems(ctx context.Context, r Runner, opts Options, current 
 		if !strings.Contains(ents, entVirtualization) || strings.Contains(ents, entVMNetworking) {
 			problems = append(problems, "its entitlements are not exactly "+entVirtualization)
 		}
-	}
-	if got, err := os.ReadFile(groveTartShimPath(opts)); err != nil || string(got) != groveTartShim(opts) {
-		problems = append(problems, groveTartShimPath(opts)+" is missing or stale")
 	}
 	if current != nil {
 		got, _ := os.ReadFile(groveTartProvenancePath(opts))
@@ -267,7 +347,7 @@ func tartHeadlessStep(r Runner, opts Options) Step {
 	return Step{
 		Name: "tart-headless-app",
 		Description: fmt.Sprintf(
-			"Make %s: a copy of the installed tart.app (Homebrew's, grove's own install, or the one `tart` on PATH resolves to; verified genuine: bundle id, signature, team %s) with LSUIElement set so `tart run` never flashes in the Dock, re-signed ad hoc with only %s (bridged networking is unavailable in it), and an exec shim %s the worker puts first on PATH. Re-made when that Tart changes.",
+			"Make %s: a copy of the installed tart.app (Homebrew's, grove's own install, or the one `tart` on PATH resolves to; verified genuine: bundle id, signature, team %s) with LSUIElement set so `tart run` never flashes in the Dock, re-signed ad hoc with only %s (bridged networking is unavailable in it), and an exec shim %s the worker puts first on PATH. Re-made when that Tart changes; a stale shim alone is rewritten in place, restarting nothing.",
 			app, upstreamTartTeamID, entVirtualization, groveTartShimPath(opts)),
 		Check: func(ctx context.Context) (bool, error) {
 			src, err := installedTartSource(ctx, r, opts, false)
@@ -277,6 +357,11 @@ func tartHeadlessStep(r Runner, opts Options) Step {
 			return len(groveTartCopyProblems(ctx, r, opts, &src)) == 0, nil
 		},
 		Apply: func(ctx context.Context) error {
+			// The worker runs the shim by path on every tart call, so replacing the file is enough:
+			// a restart would drop the keychain unlock it holds in memory, and could cut off jobs.
+			if cur, err := installedTartSource(ctx, r, opts, false); err == nil && len(groveTartAppProblems(ctx, r, opts, &cur)) == 0 {
+				return writeGroveTartShim(opts)
+			}
 			src, err := installedTartSource(ctx, r, opts, true)
 			if err != nil {
 				return err
@@ -341,17 +426,32 @@ func buildGroveTart(ctx context.Context, r Runner, opts Options, src tartSource)
 		return fmt.Errorf("install the Tart copy: %w", err)
 	}
 	_ = os.RemoveAll(old)
-	if err := os.MkdirAll(groveTartBinDir(opts), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(groveTartShimPath(opts), []byte(groveTartShim(opts)), 0o755); err != nil {
-		return err
-	}
-	if err := os.Chmod(groveTartShimPath(opts), 0o755); err != nil {
+	if err := writeGroveTartShim(opts); err != nil {
 		return err
 	}
 	restartDaemon(ctx, r, orchardWorkerLabel)
 	return nil
+}
+
+// writeGroveTartShim replaces the shim by rename: a running worker may exec it at any moment.
+func writeGroveTartShim(opts Options) error {
+	// A config.yaml that can't be read is not "the default place": VMs would land on another disk.
+	if _, err := VMStorage(opts); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(groveTartBinDir(opts), 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(groveTartBinDir(opts), ".tart-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // gone already once renamed
+	_, err = f.WriteString(groveTartShim(opts))
+	if err = errors.Join(err, f.Chmod(0o755), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), groveTartShimPath(opts))
 }
 
 // checkHeadlessTart is the doctor's view of the same copy.

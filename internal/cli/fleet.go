@@ -118,6 +118,9 @@ var fleetWatchCmd = &cobra.Command{
 			return err
 		}
 
+		r.Options.HoldWhenLoadUnknown = true
+		r.Options.Replacements = &fleet.Replacements{}
+
 		return r.Run(cmd.Context(), interval)
 	},
 }
@@ -210,6 +213,9 @@ func printReconcileStatus(cmd *cobra.Command, cfg *config.Config) {
 	} else if len(status.LastPlan.Creates) > 0 || len(status.LastPlan.Deletes) > 0 {
 		line += fmt.Sprintf(", last plan: +%d/-%d", len(status.LastPlan.Creates), len(status.LastPlan.Deletes))
 	}
+	if n := len(status.LastPlan.Waiting); n > 0 {
+		line += fmt.Sprintf(", %d VM(s) waiting for their job before they go", n)
+	}
 	fmt.Fprintln(cmd.OutOrStdout(), line)
 }
 
@@ -230,6 +236,11 @@ func newReconciler(cfg *config.Config) (*fleet.Reconciler, error) {
 	options, err := fleetOptions(cfg)
 	if err != nil {
 		return nil, err
+	}
+
+	// The drainer is the Nomad client, which can also say which VMs are busy.
+	if loads, ok := options.NodeDrainer.(nomad.NodeLoads); ok {
+		options.VMBusy = loads.VMLoads
 	}
 
 	return &fleet.Reconciler{
@@ -268,6 +279,8 @@ func fleetOptions(cfg *config.Config) (fleet.Options, error) {
 		options.NodeTokens = tokens
 		// A VM's own token is read-only, so the control plane drains its node.
 		options.NodeDrainer = client
+		// The tripwire: before deleting a VM it took for idle, ask Nomad once more (fleet.RemoveVM).
+		options.Allocs = fleet.NomadLiveAllocs(client)
 		// Nomad over mutual TLS (config.yaml names a node certificate): every VM's startup script
 		// gets the CA, and the reconciler enrols each VM once it is up, with a certificate of its
 		// own signed by grove's CA and an introduction token bound to its name and pool, without
@@ -331,8 +344,20 @@ func printPlan(w io.Writer, plan fleet.Plan) {
 			m.Pool, m.Worker, m.Image, m.Reason, m.RetryAt.Local().Format("15:04"))
 	}
 
+	if plan.Unchecked != "" {
+		fmt.Fprintf(w, "! %s\n", plan.Unchecked)
+	}
+
+	for _, v := range plan.Waiting {
+		fmt.Fprintf(w, "~ wait   %-30s pool=%s worker=%s (running a job; goes after it: %s)\n", v.Name, v.Pool, v.Worker, v.Reason)
+	}
+
+	for _, n := range plan.Resume {
+		fmt.Fprintf(w, "~ resume %-30s (wanted as it is again; takes jobs again)\n", n.Name)
+	}
+
 	if plan.Empty() {
-		if len(plan.Blocked) == 0 {
+		if len(plan.Blocked) == 0 && len(plan.Waiting) == 0 {
 			fmt.Fprintln(w, "up to date")
 		}
 		return

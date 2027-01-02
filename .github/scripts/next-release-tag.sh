@@ -12,7 +12,9 @@ set -euo pipefail
 sha=${1:?usage: next-release-tag.sh <sha>}
 
 # What a release is built from. Not docs, spec/, images/ or Formula/: the Formula commit that
-# goreleaser pushes after a release must not cut another one.
+# goreleaser pushes after a release must not cut another one. images/formal-tools is embedded in
+# grove, but a change to it always brings a new DefaultRunnerImage (internal/) next, and that commit
+# releases both.
 paths=(cmd internal ui nomad scripts go.mod go.sum .goreleaser.yaml)
 
 skip() { echo "autorelease: $1" >&2; echo "tag="; exit 0; }

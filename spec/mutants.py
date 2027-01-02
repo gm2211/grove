@@ -8,6 +8,7 @@ usage: spec/mutants.py REPO TRACES_DIR
 Each mutant replaces one exact snippet. If the snippet is gone (the code was rewritten), the
 script fails too: update the mutant to the new code rather than dropping it.
 """
+
 import os
 import shutil
 import subprocess
@@ -15,6 +16,44 @@ import sys
 import tempfile
 
 MUTANTS = [
+    {
+        "name": "a private job may carry meta, which grove keeps in the clear",
+        "file": "internal/privatejob/admit.go",
+        "old": "\tcase r.Meta:\n\t\treturn HasMeta\n",
+        "new": "",
+        "test": "TestS26_AdmitIsTheLeanAdmit",
+    },
+    {
+        "name": "the runner keeps a private job's output lines with a '+' (any base64, any text)",
+        "file": "internal/privatejob/privatejob.go",
+        "old": "c >= '0' && c <= '9', c == '-', c == '_':",
+        "new": "c >= '0' && c <= '9', c == '-', c == '_', c == '+':",
+        "test": "TestS27_KeepOutputIsTheLeanKeepLine",
+    },
+    {
+        "name": "Keys hands a key over and keeps it",
+        "file": "internal/privatejob/keys.go",
+        "old": "\tk.keys[ticket] = heldKey{expires: h.expires}\n\treturn out, h.input, true",
+        "new": "\treturn out, h.input, true",
+        "test": "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "pkg": "./internal/privatejob",
+    },
+    {
+        "name": "the key route is open to any credential, not only the operator",
+        "file": "internal/server/auth.go",
+        "old": ' ||\n\t\tstrings.HasPrefix(path, "/private/") {',
+        "new": " {",
+        "test": "TestPrivateTake_OnceToTheOperatorOnly",
+        "pkg": "./internal/server",
+    },
+    {
+        "name": "the runner relays every line a private job prints",
+        "file": "internal/sandbox/private.go",
+        "old": "\t\tif privatejob.KeepOutput(line) {",
+        "new": "\t\tif true {",
+        "test": "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "pkg": "./internal/sandbox",
+    },
     {
         "name": "Engage records a lapsed snooze's pause as external",
         "file": "internal/snooze/snooze.go",
@@ -127,7 +166,7 @@ MUTANTS = [
     {
         "name": "two submits with one idempotency key both dispatch",
         "file": "internal/dispatch/service.go",
-        "old": "\t\tdefer s.lockJob(\"idempotency\\x00\" + req.SubmittedBy + \"\\x00\" + req.IdempotencyKey)()\n",
+        "old": '\t\tdefer s.lockJob("idempotency\\x00" + req.SubmittedBy + "\\x00" + req.IdempotencyKey)()\n',
         "new": "",
         "test": "TestS24_ConcurrentSubmitsWithOneKeyDispatchOnce",
     },
@@ -162,7 +201,9 @@ def main() -> int:
             with open(path) as f:
                 original = f.read()
             if original.count(m["old"]) != 1:
-                print(f"MUTANT GONE  {m['name']}: its snippet is no longer in {m['file']} exactly once; update spec/mutants.py")
+                print(
+                    f"MUTANT GONE  {m['name']}: its snippet is no longer in {m['file']} exactly once; update spec/mutants.py"
+                )
                 failed = True
                 continue
             with open(path, "w") as f:
@@ -170,7 +211,11 @@ def main() -> int:
             try:
                 r = subprocess.run(
                     ["go", "test", "-count=1", "-run", "^" + m["test"] + "$", m.get("pkg", "./internal/conformance")],
-                    cwd=work, env=env, capture_output=True, text=True, timeout=600,
+                    cwd=work,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=600,
                 )
             finally:
                 with open(path, "w") as f:
@@ -179,7 +224,9 @@ def main() -> int:
                 print(f"SURVIVED     {m['name']}: {m['test']} still passes with the bug back in")
                 failed = True
             elif "--- FAIL" not in r.stdout:
-                print(f"BROKE BUILD  {m['name']}: the mutant didn't compile or the test didn't run\n{r.stdout}{r.stderr}")
+                print(
+                    f"BROKE BUILD  {m['name']}: the mutant didn't compile or the test didn't run\n{r.stdout}{r.stderr}"
+                )
                 failed = True
             else:
                 print(f"killed       {m['name']} ({m['test']})")

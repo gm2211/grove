@@ -426,6 +426,11 @@ set -eu
 grove_tart_bin=%q
 [ -x "$grove_tart_bin/tart" ] || { print -u2 "grove: headless Tart missing at $grove_tart_bin; run grove install --role worker"; exit 78; }
 export PATH="$grove_tart_bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# The folder VMs live on may be on an external drive (vmstorage.go). Without it this Mac offers no
+# work until launchd's next try finds it. Only 78 counts: an older shim passes the word on to tart.
+grove_storage=0
+"$grove_tart_bin/tart" `+vmStorageCheckArg+` >/dev/null || grove_storage=$?
+[ "$grove_storage" -ne 78 ] || exit 78
 registry_credential=%q
 registry_source=none
 TART_REGISTRY_USERNAME=""
@@ -472,10 +477,19 @@ if [ "$(/usr/bin/uname -m)" = arm64 ]; then
       ;;
   esac
 fi
-%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" "${grove_gpu_labels[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
+# The model folder private jobs' VMs share (fleet.PrivateModelsPath): labelled only while it holds
+# something, so a pool with privateModels never lands on a Mac without a model. Such a Mac also
+# offers one VM slot more than Orchard's default of 2, for the private VM beside the shared macOS and
+# Linux ones: Apple's limit of 2 counts macOS guests only.
+grove_model_args=()
+if [ -n "$(/bin/ls %q 2>/dev/null)" ]; then
+  grove_model_args=(--labels %q --resources org.cirruslabs.tart-vms=3)
+fi
+%sexec %q worker run --name %q --labels %q "${grove_xcode_labels[@]}" "${grove_gpu_labels[@]}" "${grove_model_args[@]}" --guest-agent-transport --bootstrap-token-stdin %q < %q
 `, groveTartBinDir(opts), credentialPath(opts, registryCredentialName),
 		groveExecutable(opts), brokerServerArg(opts), registrySourcePath(opts),
 		workerXcodeVersionPlist,
+		fleet.PrivateModelsPath, fleet.WorkerLabelPrivateModels+"=true",
 		workerWrapperUnlockScript(credentialPath(opts, legacyLoginKeychainCredentialName), credentialPath(opts, KeychainUnlockFIFOName)), orchardBin, opts.hostname(), opts.workerLabels(), opts.Controller,
 		credentialPath(opts, workerBootstrapCredentialName))
 }
@@ -490,7 +504,8 @@ func brokerServerArg(opts Options) string {
 }
 
 // registrySourceName is the non-secret file the worker wrapper writes each start, naming where
-// Tart's registry login came from: "control-plane", "legacy-file" or "none". `grove doctor` reads it.
+// Tart's registry login came from: "control-plane", "legacy-file" or "none". The tart shim writes
+// "control-plane" too when it gets a login for a pull (groveTartShim). `grove doctor` reads it.
 const registrySourceName = "registry-source"
 
 func registrySourcePath(opts Options) string {

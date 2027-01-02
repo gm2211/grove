@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise unmodified Grove CLI/API -> real Nomad; no live cluster credentials."""
+
 import json
 import os
 import pathlib
@@ -21,11 +22,9 @@ GROVE = pathlib.Path(os.environ.get("GROVE_MATRIX_BINARY", str(ASSETS / "grove")
 # Refuse a host/live cluster before creating credentials or changing any jobs.
 with urllib.request.urlopen("http://127.0.0.1:4646/v1/nodes", timeout=10) as response:
     nodes = json.load(response)
-assert (
-    len(nodes) == 1
-    and nodes[0]["Name"] == "grove-matrix-" + MODE
-    and nodes[0]["Status"] == "ready"
-), "Expected one ready disposable matrix node"
+assert len(nodes) == 1 and nodes[0]["Name"] == "grove-matrix-" + MODE and nodes[0]["Status"] == "ready", (
+    "Expected one ready disposable matrix node"
+)
 with urllib.request.urlopen("http://127.0.0.1:4646/v1/jobs", timeout=10) as response:
     assert not json.load(response), "Refusing a Nomad server with existing jobs"
 ROOT = pathlib.Path(tempfile.mkdtemp(prefix="grove-dispatch-matrix-"))
@@ -51,23 +50,16 @@ def private_json(path, obj):
 def cli(*args, timeout=30):
     argv = [str(ROOT / "grove"), *args]
     assert TOKEN not in "\0".join(argv)
-    result = subprocess.run(
-        argv, env=ENV, text=True, capture_output=True, timeout=timeout
-    )
+    result = subprocess.run(argv, env=ENV, text=True, capture_output=True, timeout=timeout)
     if TOKEN in result.stdout or TOKEN in result.stderr:
         raise RuntimeError("Credential appeared in captured output")
     if result.returncode:
-        raise RuntimeError(
-            f"Grove CLI {args[0]} failed ({result.returncode}): {result.stderr}"
-        )
+        raise RuntimeError(f"Grove CLI {args[0]} failed ({result.returncode}): {result.stderr}")
     return result.stdout + (result.stderr if args[0] == "logs" else "")
 
 
 def nomad(path, method="GET"):
-    with urllib.request.urlopen(
-        urllib.request.Request("http://127.0.0.1:4646" + path, method=method),
-        timeout=10,
-    ) as r:
+    with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:4646" + path, method=method), timeout=10) as r:
         b = r.read()
         return json.loads(b) if b else None
 
@@ -80,10 +72,7 @@ def cleanup():
     nomad_ids = [r["nomadJobId"] for r in records if r.get("nomadJobId")]
     for job_id in nomad_ids:
         try:
-            nomad(
-                "/v1/job/" + urllib.parse.quote(job_id, safe="") + "?purge=true",
-                "DELETE",
-            )
+            nomad("/v1/job/" + urllib.parse.quote(job_id, safe="") + "?purge=true", "DELETE")
         except Exception as e:
             failures.append(type(e).__name__)
     for kind in ("shell", "build", "agent"):
@@ -128,52 +117,30 @@ try:
     # Verify credential-file permissions/cleanup with a fake value before real use.
     fake = ROOT / "fake-auth.json"
     private_json(fake, {"token": "FAKE-MATRIX-SECRET"})
-    assert "FAKE-MATRIX-SECRET" not in str(
-        [str(ROOT / "grove"), "serve", "--no-fleet-reconcile"]
-    )
+    assert "FAKE-MATRIX-SECRET" not in str([str(ROOT / "grove"), "serve", "--no-fleet-reconcile"])
     fake.unlink()
     assert not fake.exists()
     TOKEN = secrets.token_hex(32)
     shutil.copy2(GROVE, ROOT / "grove")
     private_json(
         ROOT / "fleet.json",
-        {
-            "pools": [
-                {
-                    "name": "macos",
-                    "image": "local-test-" + MODE,
-                    "perWorker": 1,
-                    "jobCPU": 500,
-                    "jobMemory": 2048,
-                }
-            ]
-        },
+        {"pools": [{"name": "macos", "image": "local-test-" + MODE, "perWorker": 1, "jobCPU": 500, "jobMemory": 2048}]},
     )
     private_json(
         ROOT / "config.json",
         {
             "orchard": {"url": "http://127.0.0.1:16121"},
             "nomad": {"url": "http://127.0.0.1:4646"},
-            "server": {
-                "listen": "127.0.0.1:16120",
-                "url": "http://127.0.0.1:16120",
-                "token": TOKEN,
-            },
+            "server": {"listen": "127.0.0.1:16120", "url": "http://127.0.0.1:16120", "token": TOKEN},
             "fleet": str(ROOT / "fleet.json"),
         },
     )
     with open(ROOT / "grove-server.log", "w") as log:
-        PROC = subprocess.Popen(
-            [str(ROOT / "grove"), "serve", "--no-fleet-reconcile"],
-            env=ENV,
-            stdout=log,
-            stderr=log,
-        )
-        for attempt in range(60):
+        PROC = subprocess.Popen([str(ROOT / "grove"), "serve", "--no-fleet-reconcile"], env=ENV, stdout=log, stderr=log)
+        for _attempt in range(60):
             if PROC.poll() is not None:
                 raise RuntimeError(
-                    "Grove server exited: "
-                    + (ROOT / "grove-server.log").read_text().replace(TOKEN, "[REDACTED]")
+                    "Grove server exited: " + (ROOT / "grove-server.log").read_text().replace(TOKEN, "[REDACTED]")
                 )
             try:
                 cli("jobs", "ls", timeout=3)
@@ -197,11 +164,7 @@ try:
         )
         for task, expected_code, marker in [
             ("clt", 0, "GROVE_CLT_OK"),
-            (
-                "xcode",
-                78 if MODE == "lean" else 0,
-                "GROVE_XCODE_REQUIRED" if MODE == "lean" else "GROVE_XCODE_OK",
-            ),
+            ("xcode", 78 if MODE == "lean" else 0, "GROVE_XCODE_REQUIRED" if MODE == "lean" else "GROVE_XCODE_OK"),
         ]:
             script = (ASSETS / (task + "-task.sh")).read_text()
             job_id = cli(
@@ -218,10 +181,7 @@ try:
                 script,
             ).strip()
             JOB_IDS.append(job_id)
-            print(
-                "SUBMITTED " + json.dumps({"mode": MODE, "task": task, "jobID": job_id}),
-                flush=True,
-            )
+            print("SUBMITTED " + json.dumps({"mode": MODE, "task": task, "jobID": job_id}), flush=True)
             deadline = time.monotonic() + 420
             while time.monotonic() < deadline:
                 job = json.loads(cli("jobs", "get", job_id))
@@ -242,9 +202,7 @@ try:
                 "placement": job.get("placement"),
                 "nomadJobID": alloc.get("JobID") if alloc else None,
                 "nomadClientStatus": alloc.get("ClientStatus") if alloc else None,
-                "nomadDriver": alloc["Job"]["TaskGroups"][0]["Tasks"][0]["Driver"]
-                if alloc
-                else None,
+                "nomadDriver": alloc["Job"]["TaskGroups"][0]["Tasks"][0]["Driver"] if alloc else None,
                 "logs": logs,
             }
             RESULTS.append(result)
@@ -261,17 +219,9 @@ try:
             import base64
             import hashlib
 
-            spec = json.dumps(
-                {"node": {"version": "22.11.0"}}, separators=(",", ":"), sort_keys=True
-            )
+            spec = json.dumps({"node": {"version": "22.11.0"}}, separators=(",", ":"), sort_keys=True)
             spec_hash = hashlib.sha256(("grove-toolchain/1\n" + spec).encode()).hexdigest()
-            script = (
-                "set -eu\ncommand -v node\nnode --version\ntest -n "
-                '"$GROVE_TOOLCHAIN_DIR"\ncase "$(command -v node)" in '
-                "/private/var/grove-toolchains/mise-*) echo GROVE_TOOLCHAIN_OK ;; *) "
-                'echo "node is not the grove toolchain: $(command -v node)"; exit 1 ;; '
-                "esac\nid -un\n"
-            )
+            script = 'set -eu\ncommand -v node\nnode --version\ntest -n "$GROVE_TOOLCHAIN_DIR"\ncase "$(command -v node)" in /private/var/grove-toolchains/mise-*) echo GROVE_TOOLCHAIN_OK ;; *) echo "node is not the grove toolchain: $(command -v node)"; exit 1 ;; esac\nid -un\n'
             payload = base64.b64encode(("grove-payload/1\n\n" + script).encode()).decode()
             body = json.dumps(
                 {
@@ -293,19 +243,11 @@ try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 dispatched = json.load(response)["DispatchedJobID"]
             JOB_IDS.append(dispatched)
-            print(
-                "SUBMITTED "
-                + json.dumps(
-                    {"mode": MODE, "task": "toolchain", "nomadJobID": dispatched}
-                ),
-                flush=True,
-            )
+            print("SUBMITTED " + json.dumps({"mode": MODE, "task": "toolchain", "nomadJobID": dispatched}), flush=True)
             deadline = time.monotonic() + 1500
             alloc_id = None
             while time.monotonic() < deadline:
-                allocs = nomad(
-                    "/v1/job/" + urllib.parse.quote(dispatched, safe="") + "/allocations"
-                )
+                allocs = nomad("/v1/job/" + urllib.parse.quote(dispatched, safe="") + "/allocations")
                 if allocs and allocs[0]["ClientStatus"] in ("complete", "failed", "lost"):
                     alloc_id = allocs[0]["ID"]
                     break
@@ -338,11 +280,7 @@ try:
             }
             RESULTS.append(result)
             print("RESULT " + json.dumps(result), flush=True)
-            assert (
-                alloc["ClientStatus"] == "complete"
-                and "GROVE_TOOLCHAIN_OK" in logs
-                and "_grovejob" in logs
-            ), result
+            assert alloc["ClientStatus"] == "complete" and "GROVE_TOOLCHAIN_OK" in logs and "_grovejob" in logs, result
         print("MATRIX_PASS " + MODE, flush=True)
 finally:
     cleanup()
