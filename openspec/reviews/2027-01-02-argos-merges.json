@@ -1,0 +1,62 @@
+{
+  "base": "9164f29f3f0131734addfbed3ea09da9917d09aa",
+  "digest": "54d370b24b4788427330d411fb1dc2b5627bc5936146fd031db67160dac0f6f0",
+  "rows": [
+    {
+      "path": ".claude/hooks/merge-through-argos.sh",
+      "requirement": "release/R13 Agents leave merging to Argos",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestMergeHook_RefusesOnlyDirectMerges"
+      ],
+      "decision": "new",
+      "reason": "New hook: refuses pull request merges, pushes to main and hand-posted argos statuses, and lets other commands through. The test feeds it both kinds.",
+      "test": "TestMergeHook_RefusesOnlyDirectMerges",
+      "staticRule": {
+        "rule": "none",
+        "reason": "One shell filter: ShellCheck covers its form and the named test covers what it refuses."
+      }
+    },
+    {
+      "path": "scripts/check.sh",
+      "requirement": "release/R12 One script runs every formal check",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheck_RunsEveryFormalCheckAndSkipsNone"
+      ],
+      "decision": "new",
+      "reason": "The script now installs its pinned tools and runs every step, with none that is skipped when a tool is missing. The test reads the steps from the script.",
+      "test": "TestCheck_RunsEveryFormalCheckAndSkipsNone",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Which steps one shell script runs is checked by its own test."
+      }
+    },
+    {
+      "path": "scripts/check.sh",
+      "requirement": "release/R3 The previous release reads what this one saves",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestStateCompat"
+      ],
+      "decision": "unaffected",
+      "reason": "The old-reads-new step still runs, unchanged, in the rewritten script.",
+      "test": "TestStateCompat"
+    },
+    {
+      "path": "scripts/lint-all.sh",
+      "requirement": "release/R11 One script lints every language the repository has",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestLintAllMarkersAndFailureExit"
+      ],
+      "decision": "unaffected",
+      "reason": "Only the cd now exits when the folder is missing. The sections and their exit codes are the same.",
+      "test": "TestLintAllMarkersAndFailureExit"
+    }
+  ]
+}

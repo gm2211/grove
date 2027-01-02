@@ -2,7 +2,7 @@
 # Aggregate linters for languages this repo tracks. Exit nonzero if any linter reports findings.
 # argos:lint-all v1
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 FAILED=0
 
