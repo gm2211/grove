@@ -1,15 +1,12 @@
-// Flat config for tracked JavaScript and TypeScript.
-// TypeScript parsing needs typescript-eslint, which is not a dependency of this repo yet.
-// Until that parser is installed, TypeScript files are ignored so a JS-only eslint run stays valid.
+// Flat config for JavaScript outside ui/. ui/ (all of the repo's TypeScript) has its own
+// eslint.config.js with typescript-eslint, run by scripts/lint-all.sh from inside ui/.
 export default [
   {
     ignores: [
       "**/node_modules/**",
       "**/dist/**",
       "**/.lake/**",
-      "ui/**/*.{ts,tsx}",
-      "**/*.ts",
-      "**/*.tsx",
+      "ui/**",
     ],
   },
   {

@@ -7,21 +7,35 @@ cd "$(dirname "$0")/.."
 FAILED=0
 
 # argos:lint:go begin
-if ! command -v golangci-lint >/dev/null 2>&1; then
-  echo "▶ golangci-lint skipped (golangci-lint not installed)"
+# Same pinned golangci-lint v2 as scripts/check.sh and CI (GROVE_GOLANGCI_LINT overrides).
+golangci="${GROVE_GOLANGCI_LINT:-}"
+if [ -z "$golangci" ]; then
+  if command -v go >/dev/null 2>&1; then
+    lintdir=$(mktemp -d)
+    trap 'rm -rf "$lintdir"' EXIT
+    if CGO_ENABLED=0 go -C tools/golangci-lint build -o "$lintdir/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint; then
+      golangci="$lintdir/golangci-lint"
+    fi
+  fi
+fi
+if [ -z "$golangci" ]; then
+  echo "▶ golangci-lint skipped (go or the pinned golangci-lint not available)"
 else
-  if ! golangci-lint run ./...; then
+  if ! "$golangci" run ./...; then
     echo "✖ golangci-lint findings"
     FAILED=1
   fi
 fi
 # argos:lint:go end
 
+# The repo's eslint and typescript-eslint are ui/ dependencies (ui/eslint.config.js holds the rules).
+UI_ESLINT="ui/node_modules/.bin/eslint"
+
 # argos:lint:typescript begin
-if ! command -v npx >/dev/null 2>&1 || ! npx --no-install eslint --version >/dev/null 2>&1; then
-  echo "▶ eslint skipped for typescript (eslint not installed)"
+if [ ! -x "$UI_ESLINT" ]; then
+  echo "▶ eslint skipped for typescript (run npm ci in ui/)"
 else
-  if ! npx --no-install eslint .; then
+  if ! (cd ui && node_modules/.bin/eslint . --max-warnings 0); then
     echo "✖ eslint findings"
     FAILED=1
   fi
@@ -29,10 +43,11 @@ fi
 # argos:lint:typescript end
 
 # argos:lint:javascript begin
-if ! command -v npx >/dev/null 2>&1 || ! npx --no-install eslint --version >/dev/null 2>&1; then
-  echo "▶ eslint skipped for javascript (eslint not installed)"
+# ui/'s JavaScript is covered by ui/eslint.config.js above; the root config covers JS outside ui/.
+if [ ! -x "$UI_ESLINT" ]; then
+  echo "▶ eslint skipped for javascript (run npm ci in ui/)"
 else
-  if ! npx --no-install eslint .; then
+  if ! "$UI_ESLINT" --config eslint.config.mjs --max-warnings 0 eslint.config.mjs; then
     echo "✖ eslint findings"
     FAILED=1
   fi
