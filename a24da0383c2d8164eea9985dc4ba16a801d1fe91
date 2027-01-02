@@ -1,0 +1,1 @@
+{"time":"2027-01-02T04:26:50.670Z","id":"7fac06cdf5b94002","commit":"a24da0383c2d8164eea9985dc4ba16a801d1fe91","branch":"argos/task-ebf123877a14","host":"7cfea64e11dc","version":"0.16.0","policy":"strict","pass":false,"ms":711,"hook":"stop","partial":["changed","skip-verify"],"ci":false,"failures":[{"code":"architecture"},{"code":"baseline"}]}
