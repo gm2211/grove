@@ -1,6 +1,6 @@
 {
   "base": "9164f29f3f0131734addfbed3ea09da9917d09aa",
-  "digest": "f00aa81b408211a1cf671ffe9f5a5a5ddbb442fbbcd270336dc12b9221ccdced",
+  "digest": "6d56f3671d4b5b48b3a96f38f304fbd3d0ce3af493c1559e120f20b9f5ca86f4",
   "rows": [
     {
       "path": ".claude/hooks/merge-through-argos.sh",
@@ -17,6 +17,62 @@
         "rule": "none",
         "reason": "One shell filter: ShellCheck covers its form and the named test covers what it refuses."
       }
+    },
+    {
+      "path": "internal/sandbox/macos.go",
+      "requirement": "fleet/F7 No VM is deleted under a job",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestApply_ARefusedDeleteKeepsTheVMAndSkipsItsReplacement",
+        "TestContract_FieldsBusyDetectionReadsExist",
+        "TestContract_FieldsFleetReadsExist",
+        "TestContract_FixtureMatchesV1VM",
+        "TestContract_FixturesMatchAPIStructs",
+        "TestContract_ListNodeSummaries",
+        "TestContract_ListVMs",
+        "TestContract_LiveAllocsCountsJobsOnTheVMsNodes",
+        "TestContract_NodeStatusHasNoAllocations",
+        "TestContract_ShutdownScriptReadsNoFieldNomadOmits",
+        "TestContract_VMLoadsAndRunningVMs",
+        "TestF7_NoTriggerDeletesABusyVM",
+        "TestLintRule_ForbidsDeleteVMOutsideRemoveVM",
+        "TestRemoveVM_NamedExceptionsDeleteABusyVM",
+        "TestRemoveVM_OnlyAnIdleVMGoesWithoutAnException",
+        "TestRemoveVM_TripwireFiresWhenNomadStillHasAJob"
+      ],
+      "decision": "unaffected",
+      "reason": "Only how the log follower ends its two tails changed. What deletes a VM, and when, is the same.",
+      "test": "TestApply_ARefusedDeleteKeepsTheVMAndSkipsItsReplacement"
+    },
+    {
+      "path": "internal/sandbox/macos.go",
+      "requirement": "private-jobs/S26 A private job leaves no trace and sends nothing out",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
+        "TestCancelPrivate_ForgetsTheKey",
+        "TestDropForgetsWithoutHandingOver",
+        "TestGuestFailsQuietly",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
+        "TestGuestRefusesARunDirOffTheRAMDisk",
+        "TestKeysExpireWhatNobodyTook",
+        "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "TestKeysRefuseBadInputAndBoundMemory",
+        "TestPrivateTake_OffWithoutAStore",
+        "TestPrivateTake_OnceToTheOperatorOnly",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "TestS26_AdmitIsTheLeanAdmit",
+        "TestSandboxProfileDeniesNetworkAndWrites",
+        "TestSubmitPrivate_DispatchFailureForgetsTheKey",
+        "TestSubmitPrivate_KeepsOnlyBookkeeping",
+        "TestSubmitPrivate_RefusesWhatAdmitRefuses",
+        "TestValidatePrivate_RefusesAnythingButAPrivateJob"
+      ],
+      "decision": "unaffected",
+      "reason": "The log follower no longer lets the shell's own message into the stderr stream it counts. What a private job may pass on is the same, and the test still wants exactly three dropped lines.",
+      "test": "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk"
     },
     {
       "path": "scripts/check.sh",

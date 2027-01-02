@@ -290,12 +290,13 @@ func (l *macLogs) command(follow bool) string {
 	}
 	// The tails follow until the job's exit code appears (or its launcher is gone), plus a
 	// moment for them to deliver the last bytes; catchUp fetches anything they still miss.
+	// macOS's bash 3.2 reports a killed background job ("Terminated: 15") on stderr when it dies
+	// before the wait: that is no output of the job, and its bytes would skew the stream's offset.
 	return asRoot(fmt.Sprintf(`tail -c +%[1]d -f %[3]s/stdout & grove_out=$!
 tail -c +%[2]d -f %[3]s/stderr >&2 & grove_err=$!
 while [ ! -f %[3]s/exit ] && %[4]s; do sleep %[5]s; done
 sleep %[5]s
-kill "$grove_out" "$grove_err" 2>/dev/null
-wait
+{ kill "$grove_out" "$grove_err"; wait; } 2>/dev/null
 exit 0`, out, errs, l.dir, macLauncherAlive(l.dir), macFollowPoll))
 }
 

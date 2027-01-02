@@ -5,7 +5,9 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -412,5 +414,33 @@ func TestRunMacOS_UsedVMIsDeletedNotReused(t *testing.T) {
 	}
 	if !strings.Contains(h.stderr.String(), "macos-mac0-0 already ran an earlier job") || h.stdout.String() != "ok\n" {
 		t.Errorf("stdout = %q, stderr = %q", h.stdout.String(), h.stderr.String())
+	}
+}
+
+// TestMacFollow_KeepsTheShellsOwnWordsOut: what the follow command prints is the job's two streams
+// and nothing of bash's own, however early the tails die. bash on Linux says nothing about a
+// SIGTERM, so the stand-in kill sends a SIGHUP, which every bash reports, and the stand-in wait
+// lets the tails die first.
+func TestMacFollow_KeepsTheShellsOwnWordsOut(t *testing.T) {
+	old := macFollowPoll
+	macFollowPoll = "0.05"
+	t.Cleanup(func() { macFollowPoll = old })
+	dir := t.TempDir()
+	for name, text := range map[string]string{"stdout": "out\n", "stderr": "err\n", "exit": "0\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs := &macLogs{dir: dir, stdout: &offsetStream{out: io.Discard}, stderr: &offsetStream{out: io.Discard}}
+	command := strings.Replace(logs.command(true), "sudo -n ", "", 1)
+	command = strings.Replace(command, "-c '", `-c 'kill() { builtin kill -HUP "$@"; }; wait() { sleep 0.2; builtin wait; }; `, 1)
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command("/bin/bash", "-c", command)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v: %s", err, stderr.String())
+	}
+	if stdout.String() != "out\n" || stderr.String() != "err\n" {
+		t.Fatalf("stdout = %q, stderr = %q, want only the job's own output", stdout.String(), stderr.String())
 	}
 }
