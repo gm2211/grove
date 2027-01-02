@@ -219,8 +219,7 @@ with exit code 0 and printed its marker, not because an agent process started.
 ### Requirement: R11 One script lints every language the repository has
 
 scripts/lint-all.sh SHALL run a marker-fenced section for each of Go, TypeScript, JavaScript and Python
-(the pinned golangci-lint v2 as in scripts/check.sh, ui/'s eslint with ui/eslint.config.js for TypeScript and
-eslint.config.mjs for JavaScript outside ui/, ruff) and exit non-zero when any linter reports a problem.
+(golangci-lint, eslint with eslint.config.mjs, ruff) and exit non-zero when any linter reports a problem.
 
 - Verify: test TestLintAllMarkersAndFailureExit
 - Implementation: scripts/lint-all.sh
