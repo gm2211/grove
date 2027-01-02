@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -33,37 +34,33 @@ func TestLintAllMarkersAndFailureExit(t *testing.T) {
 	}
 
 	bin := t.TempDir()
-	for _, name := range []string{"golangci-lint", "ruff"} {
+	write := func(name string, code int) string {
 		path := filepath.Join(bin, name)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		body := "#!/bin/sh\nexit " + strconv.Itoa(code) + "\n"
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		return path
 	}
-	// Version probe succeeds; the lint invocation fails.
-	npx := "#!/bin/sh\ncase \"$*\" in\n*--version*) exit 0 ;;\n*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(bin, "npx"), []byte(npx), 0o755); err != nil {
-		t.Fatal(err)
+	run := func(code int) (string, error) {
+		gl := write("golangci-lint", code)
+		es := write("eslint", code)
+		write("ruff", code)
+		cmd := exec.Command("/bin/bash", "lint-all.sh")
+		cmd.Env = append(os.Environ(), "GROVE_GOLANGCI_LINT="+gl, "GROVE_ESLINT="+es, "PATH="+bin+":/usr/bin:/bin")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
 	}
-	cmd := exec.Command("/bin/bash", "lint-all.sh")
-	cmd.Env = append(os.Environ(), "PATH="+bin)
-	out, err := cmd.CombinedOutput()
+	out, err := run(1)
 	if err == nil {
 		t.Fatalf("expected nonzero exit, output:\n%s", out)
 	}
-	if !strings.Contains(string(out), "golangci-lint findings") || !strings.Contains(string(out), "ruff findings") || !strings.Contains(string(out), "eslint findings") {
-		t.Fatalf("missing finding lines:\n%s", out)
-	}
-
-	for _, name := range []string{"golangci-lint", "npx", "ruff"} {
-		path := filepath.Join(bin, name)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-			t.Fatal(err)
+	for _, want := range []string{"golangci-lint findings", "ruff findings", "eslint findings"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q:\n%s", want, out)
 		}
 	}
-	ok := exec.Command("/bin/bash", "lint-all.sh")
-	ok.Env = append(os.Environ(), "PATH="+bin)
-	out, err = ok.CombinedOutput()
-	if err != nil {
+	if out, err = run(0); err != nil {
 		t.Fatalf("clean linters should exit 0: %v\n%s", err, out)
 	}
 }

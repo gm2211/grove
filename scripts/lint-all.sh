@@ -29,13 +29,13 @@ fi
 # argos:lint:go end
 
 # The repo's eslint and typescript-eslint are ui/ dependencies (ui/eslint.config.js holds the rules).
-UI_ESLINT="ui/node_modules/.bin/eslint"
+UI_ESLINT="${GROVE_ESLINT:-$PWD/ui/node_modules/.bin/eslint}"
 
 # argos:lint:typescript begin
 if [ ! -x "$UI_ESLINT" ]; then
   echo "▶ eslint skipped for typescript (run npm ci in ui/)"
 else
-  if ! (cd ui && node_modules/.bin/eslint . --max-warnings 0); then
+  if ! (cd ui && "$UI_ESLINT" . --max-warnings 0); then
     echo "✖ eslint findings"
     FAILED=1
   fi
