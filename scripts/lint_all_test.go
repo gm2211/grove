@@ -15,7 +15,7 @@ func TestLintAllMarkersAndFailureExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(body)
-	for _, lang := range []string{"go", "typescript", "javascript", "python"} {
+	for _, lang := range []string{"go", "typescript", "javascript", "python", "swift"} {
 		begin := "# argos:lint:" + lang + " begin"
 		end := "# argos:lint:" + lang + " end"
 		if !strings.Contains(text, begin) || !strings.Contains(text, end) {
@@ -46,6 +46,7 @@ func TestLintAllMarkersAndFailureExit(t *testing.T) {
 		gl := write("golangci-lint", code)
 		es := write("eslint", code)
 		write("ruff", code)
+		write("swiftlint", code)
 		cmd := exec.Command("/bin/bash", "lint-all.sh")
 		cmd.Env = append(os.Environ(), "GROVE_GOLANGCI_LINT="+gl, "GROVE_ESLINT="+es, "PATH="+bin+":/usr/bin:/bin")
 		out, err := cmd.CombinedOutput()
@@ -55,7 +56,7 @@ func TestLintAllMarkersAndFailureExit(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected nonzero exit, output:\n%s", out)
 	}
-	for _, want := range []string{"golangci-lint findings", "ruff findings", "eslint findings"} {
+	for _, want := range []string{"golangci-lint findings", "ruff findings", "eslint findings", "swiftlint findings"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}

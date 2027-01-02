@@ -159,7 +159,7 @@ func tailnetHostTrusted(r *http.Request, serverURL string) bool {
 }
 
 // withAuth requires "Authorization: Bearer <token>" matching Options.Token or a device credential,
-// or — with no Authorization header at all, and not on the local socket (ListenLocal) — a tailnet
+// or — with no Authorization header at all, and not on the local socket (localsock.Listen) — a tailnet
 // peer whose Tailscale identity is granted scopes (Options.Tailscale). Nothing configured means every /api/v1 request is refused with 503,
 // unless a test set Options.InsecureNoAuth. /healthz and the public join endpoints stay reachable
 // unauthenticated.

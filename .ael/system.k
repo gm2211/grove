@@ -55,6 +55,16 @@ ael.Decision("setup_is_not_the_cli") {
     governs = [ref.component("machine_setup"), ref.component("server")]
 }
 
+ael.Decision("signer_is_a_leaf") {
+    title = "The signer links nothing else of grove"
+    statement = "The signer depends on no other grove component."
+    rationale = "The signer holds the key that can ship an app to people's phones. What it may sign is decided in one small package, from what grove's API and GitHub answer, so a change to dispatch, the server or a store can't widen it."
+    rejected_alternatives = {
+        dispatch_types = "Reusing dispatch.Job would make every new field that can change a build pass unnoticed through the signer's check."
+    }
+    governs = [ref.component("signer")]
+}
+
 ael.Decision("private_jobs_are_a_leaf") {
     title = "A private job's rules link nothing else of grove"
     statement = "The private-job package depends on no other grove component."
@@ -215,7 +225,7 @@ impl.Bind(ref.component("stores")) {
 
 ael.Component("platform") {
     title = "Contracts and adapters"
-    statement = "Config, the Orchard and Nomad client seams, GPU shapes, the owner's signed orders and the allow-list syntax every other package builds against."
+    statement = "Config, the Orchard and Nomad client seams, GPU shapes, the owner's signed orders, the local socket and the allow-list syntax every other package builds against."
     forbids = [
         ael.Forbid(ref.component("cli")) { per = [ref.decision("contracts_stay_below")] },
         ael.Forbid(ref.component("machine_setup")) { per = [ref.decision("contracts_stay_below")] },
@@ -234,6 +244,7 @@ impl.Bind(ref.component("platform")) {
         impl.glob("internal/compute/**"),
         impl.glob("internal/grant/**"),
         impl.glob("internal/ownerkey/**"),
+        impl.glob("internal/localsock/**"),
     ]
 }
 
@@ -255,6 +266,28 @@ ael.Component("privatejob") {
 impl.Bind(ref.component("privatejob")) {
     owns = [
         impl.glob("internal/privatejob/**"),
+    ]
+}
+
+ael.Component("signer") {
+    title = "App signer"
+    statement = "Holds the App Store Connect key and uploads only listed apps that a grove job built from a merged commit."
+    forbids = [
+        ael.Forbid(ref.component("cli")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("machine_setup")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("server")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("fleet")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("sandbox")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("dispatch")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("broker")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("stores")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("platform")) { per = [ref.decision("signer_is_a_leaf")] },
+        ael.Forbid(ref.component("privatejob")) { per = [ref.decision("signer_is_a_leaf")] },
+    ]
+}
+impl.Bind(ref.component("signer")) {
+    owns = [
+        impl.glob("internal/signer/**"),
     ]
 }
 

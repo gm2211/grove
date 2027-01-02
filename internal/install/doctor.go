@@ -84,6 +84,9 @@ func RunDoctor(ctx context.Context, r Runner, opts Options, cfg *config.Config) 
 	}
 	if opts.goos() == "darwin" && workerInstalled(opts) {
 		results = append(results, checkTailscaleSSH(ctx, r, opts))
+		if row, ok := checkSigner(ctx, opts); ok {
+			results = append(results, row)
+		}
 	}
 	if opts.goos() == "linux" && cfg != nil && cfg.Server.Listen != "" {
 		results = append(results, checkLinger(ctx, r, opts))

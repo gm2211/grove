@@ -2,7 +2,7 @@
 # Aggregate linters for languages this repo tracks. Exit nonzero if any linter reports findings.
 # argos:lint-all v1
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 FAILED=0
 
@@ -76,5 +76,16 @@ else
   fi
 fi
 # argos:lint:python end
+
+# argos:lint:swift begin
+if ! command -v swiftlint >/dev/null 2>&1; then
+  echo "▶ swiftlint skipped (swiftlint not installed)"
+else
+  if ! swiftlint lint --strict; then
+    echo "✖ swiftlint findings"
+    FAILED=1
+  fi
+fi
+# argos:lint:swift end
 
 exit $FAILED

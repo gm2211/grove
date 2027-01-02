@@ -1,0 +1,702 @@
+{
+  "base": "9164f29f3f0131734addfbed3ea09da9917d09aa",
+  "digest": "5d1d0c3b2d5fc5ac34fb2079fd1098d5ee8056a3588e736e58da228e7c1a75e8",
+  "rows": [
+    {
+      "path": ".swiftlint.yml",
+      "requirement": "release/R11 One script lints every language the repository has",
+      "state": "changed",
+      "deleted": false,
+      "selectors": [
+        "TestLintAllMarkersAndFailureExit"
+      ],
+      "decision": "changed",
+      "reason": "The Swift rules the new section of lint-all.sh reads; the named test checks that the section reports findings.",
+      "test": "TestLintAllMarkersAndFailureExit",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The script is what runs the linters; its own exit code is tested."
+      }
+    },
+    {
+      "path": "internal/cli/doctor.go",
+      "requirement": "signer/G4 Only an admin decides what the signer may upload",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheckSigner",
+        "TestFixSigner_ChangesNothingWithoutAYes",
+        "TestFixSigner_Refuses",
+        "TestFixSigner_SetsItUpOnAnAdminsYes",
+        "TestLookupSignerUser"
+      ],
+      "decision": "new",
+      "reason": "Root installs the signer and its list only after an admin's yes; the named test checks that a no leaves nothing behind and keeps the old list.",
+      "test": "TestFixSigner_ChangesNothingWithoutAYes",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/cli/serve.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestListen_OnlyAllowedUsersConnect",
+        "TestListen_ReplacesOnlyAStaleSocket",
+        "TestLocalSocketNeedsAToken"
+      ],
+      "decision": "new",
+      "reason": "The listener moved from internal/server to internal/localsock with its behaviour unchanged, and now has a requirement of its own; the named test connects as an allowed and as a refused user.",
+      "test": "TestListen_OnlyAllowedUsersConnect",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/cli/serve.go",
+      "requirement": "broker/B2 An update of the control plane loses no job's token",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestRegistryHandover_CarriesEveryEntryAndTakesNoMore",
+        "TestRegistryHandover_RefusesWhatItCannotCarry",
+        "TestServeGate_WaitsForIdleThenGoesAheadOnlyWhenSafe",
+        "TestServeHandover_AFailureBeforeStoppingChangesNothing",
+        "TestServeHandover_StopsAnsweringBeforeItIsReplaced",
+        "TestServeHandover_TheNextProcessHasTheTokens"
+      ],
+      "decision": "unaffected",
+      "reason": "serve.go changes only the package it opens its local socket from; the handover of broker entries between two serve processes is untouched.",
+      "test": "TestRegistryHandover_CarriesEveryEntryAndTakesNoMore"
+    },
+    {
+      "path": "internal/cli/serve.go",
+      "requirement": "dispatch/S11 A job's image is allow-listed and pinned",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestAllowedImagesFollowsTheFleetFile",
+        "TestDispatchAsksForAJobImage",
+        "TestFallback_EnvironmentNeverFallsBack",
+        "TestSubmit_CallerMetaImageIsNeverForwarded",
+        "TestSubmit_PinsAnEnvironmentTagToItsDigest",
+        "TestSubmit_ReadsTheImageAllowListAtEachSubmit",
+        "TestSubmit_RejectsATagItCannotResolve",
+        "TestSubmit_RejectsEnvironmentThePoolCannotHonour",
+        "TestValidateEnvironmentImage"
+      ],
+      "decision": "unaffected",
+      "reason": "serve.go changes only the package it opens its local socket from; the allowed images are still read from the fleet file for each submit.",
+      "test": "TestAllowedImagesFollowsTheFleetFile"
+    },
+    {
+      "path": "internal/cli/serve.go",
+      "requirement": "fleet/F3 A worker goes back to what worked",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestAVersionAWorkerWentBackFromIsOver",
+        "TestGoBack_OneStepToTheRecordedCopy",
+        "TestRollout_EachWorkerHearsItsOwnTurn",
+        "TestWorkerGuard_ANetworkOutageIsNotTheReleasesFault"
+      ],
+      "decision": "unaffected",
+      "reason": "serve.go changes only the package it opens its local socket from; the rollout and the step back to a recorded copy are wired as before.",
+      "test": "TestAVersionAWorkerWentBackFromIsOver"
+    },
+    {
+      "path": "internal/cli/serve.go",
+      "requirement": "fleet/F8 A VM that outgrew its disk is rebuilt when idle",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestGroveReportCarriesVMDisks",
+        "TestPlan_RebuildsAnIdleVMThatOutgrewItsDisk",
+        "TestRecycleDiskGiB_DefaultsToMacOSOnly",
+        "TestTartSourcesDiskGB"
+      ],
+      "decision": "unaffected",
+      "reason": "serve.go changes only the package it opens its local socket from; the disk limits handed to the reconciler are the same.",
+      "test": "TestGroveReportCarriesVMDisks"
+    },
+    {
+      "path": "internal/cli/serve.go",
+      "requirement": "fleet/F9 grove holds back from an overloaded Mac",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestBrokerSyncReportsTheHostLoad",
+        "TestFleet_ShowsAnOverloadedWorker",
+        "TestHostLoad_WhatCountsAsOverloaded",
+        "TestHostLoads_AWorkerThatSaysNothingIsNotHeldBack",
+        "TestHostLoads_BacksOffAndComesBackWithoutFlapping",
+        "TestOverload_JobsWaitButNotForever",
+        "TestParseHostLoad_ReadsSysctl",
+        "TestPlan_EveryMacOverloadedIsNotUnmatched",
+        "TestPlan_HoldsBackFromAnOverloadedMac",
+        "TestPlan_ScalesUpBesideAnOverloadedMac",
+        "TestPoolHealth_WaitReasonNamesAnOverloadedMac",
+        "TestWorkersWithVMs_AnOverloadedOneIsLeftAlone"
+      ],
+      "decision": "unaffected",
+      "reason": "serve.go changes only the package it opens its local socket from; the host load reports still reach the same planner options.",
+      "test": "TestBrokerSyncReportsTheHostLoad"
+    },
+    {
+      "path": "internal/cli/signer.go",
+      "requirement": "signer/G5 Shipping builds first and asks once",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestSignerApps_OnlyAsks",
+        "TestSignerShip_SaysNoBeforeBuilding",
+        "TestWaitForBuild"
+      ],
+      "decision": "new",
+      "reason": "The command asks the signer first, so an unknown app, a missing key or a repeated commit costs no build; the named test covers the wait for that build, and TestSignerShip_SaysNoBeforeBuilding the refusals.",
+      "test": "TestWaitForBuild",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/install/doctor.go",
+      "requirement": "install/I12 A worker's VMs stay in the folder chosen for them",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestMoveWorkerStorage",
+        "TestPrepareVMStorage_NeedsAnAPFSFolderOfThisUser",
+        "TestVMStorage_BadConfigNeverMeansTheDefaultPlace",
+        "TestVMStorage_MissingDriveIsRefusedNeverReplaced",
+        "TestVMStorage_ShimHandsTartTheChosenFolder",
+        "TestVMStorage_TheStartCheckSaysWhetherTheWorkerCanWrite",
+        "TestVMStorage_WrapperStopsOnlyWithoutTheFolder"
+      ],
+      "decision": "unaffected",
+      "reason": "doctor.go gains one row for the signer, on worker Macs that asked for one; the vm-storage row and the free-space row are as they were.",
+      "test": "TestVMStorage_MissingDriveIsRefusedNeverReplaced"
+    },
+    {
+      "path": "internal/install/doctor.go",
+      "requirement": "install/I4 A worker's Tart is never older than grove's pinned Tart",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestCheckTart_FlagsAnOldTart",
+        "TestInstalledTartSource_PicksTheNewestTart",
+        "TestTartStep_LeavesACurrentTartAlone",
+        "TestTartStep_UpdatesAnOldTartWhenHomebrewIsForeign",
+        "TestTartStep_UpgradesTheUsersOwnHomebrewTart"
+      ],
+      "decision": "unaffected",
+      "reason": "doctor.go gains one row for the signer, on worker Macs that asked for one; the check of Tart's version is as it was.",
+      "test": "TestCheckTart_FlagsAnOldTart"
+    },
+    {
+      "path": "internal/install/doctor.go",
+      "requirement": "install/I5 A worker asks again for its image login",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestGroveTartShim_FetchesTheImageLoginForAPull",
+        "TestGroveTartShim_KeepsTheLoginOffDisk"
+      ],
+      "decision": "unaffected",
+      "reason": "doctor.go gains one row for the signer, on worker Macs that asked for one; the image login row and the shim are as they were.",
+      "test": "TestGroveTartShim_KeepsTheLoginOffDisk"
+    },
+    {
+      "path": "internal/install/doctor.go",
+      "requirement": "signer/G4 Only an admin decides what the signer may upload",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheckSigner",
+        "TestFixSigner_ChangesNothingWithoutAYes",
+        "TestFixSigner_Refuses",
+        "TestFixSigner_SetsItUpOnAnAdminsYes",
+        "TestLookupSignerUser"
+      ],
+      "decision": "new",
+      "reason": "Root installs the signer and its list only after an admin's yes; the named test checks that a no leaves nothing behind and keeps the old list.",
+      "test": "TestFixSigner_ChangesNothingWithoutAYes",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/install/roothelper.go",
+      "requirement": "signer/G4 Only an admin decides what the signer may upload",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheckSigner",
+        "TestFixSigner_ChangesNothingWithoutAYes",
+        "TestFixSigner_Refuses",
+        "TestFixSigner_SetsItUpOnAnAdminsYes",
+        "TestLookupSignerUser"
+      ],
+      "decision": "new",
+      "reason": "Root installs the signer and its list only after an admin's yes; the named test checks that a no leaves nothing behind and keeps the old list.",
+      "test": "TestFixSigner_ChangesNothingWithoutAYes",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/install/signer.go",
+      "requirement": "signer/G4 Only an admin decides what the signer may upload",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheckSigner",
+        "TestFixSigner_ChangesNothingWithoutAYes",
+        "TestFixSigner_Refuses",
+        "TestFixSigner_SetsItUpOnAnAdminsYes",
+        "TestLookupSignerUser"
+      ],
+      "decision": "new",
+      "reason": "Root installs the signer and its list only after an admin's yes; the named test checks that a no leaves nothing behind and keeps the old list.",
+      "test": "TestFixSigner_ChangesNothingWithoutAYes",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/localsock/localsock.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestListen_OnlyAllowedUsersConnect",
+        "TestListen_ReplacesOnlyAStaleSocket",
+        "TestLocalSocketNeedsAToken"
+      ],
+      "decision": "new",
+      "reason": "The listener moved from internal/server to internal/localsock with its behaviour unchanged, and now has a requirement of its own; the named test connects as an allowed and as a refused user.",
+      "test": "TestListen_OnlyAllowedUsersConnect",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/localsock/peer_darwin.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestListen_OnlyAllowedUsersConnect",
+        "TestListen_ReplacesOnlyAStaleSocket",
+        "TestLocalSocketNeedsAToken"
+      ],
+      "decision": "new",
+      "reason": "The listener moved from internal/server to internal/localsock with its behaviour unchanged, and now has a requirement of its own; the named test connects as an allowed and as a refused user.",
+      "test": "TestListen_OnlyAllowedUsersConnect",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/localsock/peer_linux.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestListen_OnlyAllowedUsersConnect",
+        "TestListen_ReplacesOnlyAStaleSocket",
+        "TestLocalSocketNeedsAToken"
+      ],
+      "decision": "new",
+      "reason": "The listener moved from internal/server to internal/localsock with its behaviour unchanged, and now has a requirement of its own; the named test connects as an allowed and as a refused user.",
+      "test": "TestListen_OnlyAllowedUsersConnect",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/localsock/peer_other.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestListen_OnlyAllowedUsersConnect",
+        "TestListen_ReplacesOnlyAStaleSocket",
+        "TestLocalSocketNeedsAToken"
+      ],
+      "decision": "new",
+      "reason": "The listener moved from internal/server to internal/localsock with its behaviour unchanged, and now has a requirement of its own; the named test connects as an allowed and as a refused user.",
+      "test": "TestListen_OnlyAllowedUsersConnect",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/server/auth.go",
+      "requirement": "api-scopes/S5 A broker credential is narrow",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestSpec_RequiredScopeMatchesLean"
+      ],
+      "decision": "unaffected",
+      "reason": "auth.go changes one word of a comment, the name of the moved listener; /broker/entries still needs the broker scope alone.",
+      "test": "TestSpec_RequiredScopeMatchesLean"
+    },
+    {
+      "path": "internal/server/auth.go",
+      "requirement": "api-scopes/S5b A cutoff credential is narrow",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestSpec_RequiredScopeMatchesLean"
+      ],
+      "decision": "unaffected",
+      "reason": "auth.go changes one word of a comment, the name of the moved listener; /emergency/cutoff still needs its own scope.",
+      "test": "TestSpec_RequiredScopeMatchesLean"
+    },
+    {
+      "path": "internal/server/auth.go",
+      "requirement": "api-scopes/S6 A snooze scope is narrow",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestSpec_RequiredScopeMatchesLean"
+      ],
+      "decision": "unaffected",
+      "reason": "auth.go changes one word of a comment, the name of the moved listener; the snooze and wake routes still name their worker in the scope.",
+      "test": "TestSpec_RequiredScopeMatchesLean"
+    },
+    {
+      "path": "internal/server/auth.go",
+      "requirement": "api-scopes/S7 Scope boundaries hold",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestSpec_NoSpellingOfAnOperatorRouteGetsPastAuth",
+        "TestSpec_RequiredScopeMatchesLean"
+      ],
+      "decision": "unaffected",
+      "reason": "auth.go changes one word of a comment, the name of the moved listener; no route is added, so the operator-only list is complete as it is.",
+      "test": "TestSpec_NoSpellingOfAnOperatorRouteGetsPastAuth"
+    },
+    {
+      "path": "internal/server/auth.go",
+      "requirement": "ui/U1 The operator token travels only in the Authorization header",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestAuth_TokenInTheURLIsNeverAccepted",
+        "U1 the UI lint rules reject a second request or token reader and allow client.ts"
+      ],
+      "decision": "unaffected",
+      "reason": "auth.go changes one word of a comment, the name of the moved listener; the bearer token is still read from the Authorization header only.",
+      "test": "TestAuth_TokenInTheURLIsNeverAccepted"
+    },
+    {
+      "path": "internal/server/localsock.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestListen_OnlyAllowedUsersConnect",
+        "TestListen_ReplacesOnlyAStaleSocket",
+        "TestLocalSocketNeedsAToken"
+      ],
+      "decision": "new",
+      "reason": "The listener moved from internal/server to internal/localsock with its behaviour unchanged, and now has a requirement of its own; the named test connects as an allowed and as a refused user.",
+      "test": "TestListen_OnlyAllowedUsersConnect",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The behaviour depends on the host's users and files, which tests check."
+      }
+    },
+    {
+      "path": "internal/server/localsock_peer_darwin.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "unmapped",
+      "deleted": true,
+      "selectors": null,
+      "decision": "unaffected",
+      "reason": "The file moved to internal/localsock with only its package name changed (darwin.go), where this requirement names it.",
+      "test": "TestListen_OnlyAllowedUsersConnect"
+    },
+    {
+      "path": "internal/server/localsock_peer_linux.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "unmapped",
+      "deleted": true,
+      "selectors": null,
+      "decision": "unaffected",
+      "reason": "The file moved to internal/localsock with only its package name changed (linux.go), where this requirement names it.",
+      "test": "TestListen_OnlyAllowedUsersConnect"
+    },
+    {
+      "path": "internal/server/localsock_peer_other.go",
+      "requirement": "api-scopes/S28 A local socket answers only its own users",
+      "state": "unmapped",
+      "deleted": true,
+      "selectors": null,
+      "decision": "unaffected",
+      "reason": "The file moved to internal/localsock with only its package name changed (other.go), where this requirement names it.",
+      "test": "TestListen_OnlyAllowedUsersConnect"
+    },
+    {
+      "path": "internal/signer/api.go",
+      "requirement": "signer/G2 The signing key never leaves the signer",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestHandler_NeverGivesTheKeyBack",
+        "TestRedact",
+        "TestSetKey_KeepsTheOldKeyWhenAppleRefusesTheNewOne",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The key is sealed at rest and a 0600 file only inside the run's folder; the named test checks the file's mode, every argument and environment variable, and that the work and temporary folders are empty afterwards.",
+      "test": "TestShip_UploadsOnceAndLeavesNothingBehind",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/apple.go",
+      "requirement": "signer/G3 A commit is uploaded once",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestAppStoreConnect_HasBuild",
+        "TestShip_AfterAnInterruptedUpload",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The ledger answers a repeated commit and App Store Connect settles one that was cut short; the named test counts the exports.",
+      "test": "TestShip_AfterAnInterruptedUpload",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/archive.go",
+      "requirement": "signer/G1 Only a listed app's own build of a merged commit is uploaded",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestParseApps_IsStrict",
+        "TestScript_RoundTrips",
+        "TestShip_Refuses",
+        "TestUnpack_RefusesWhatLeavesTheFolder",
+        "TestWeb_AsksGroveAndGitHub"
+      ],
+      "decision": "new",
+      "reason": "The signer reads the job, the commit and the archive itself. The named test covers the list every check starts from; TestShip_Refuses drives 20 wrong builds through the real Ship and checks that nothing was signed or recorded.",
+      "test": "TestParseApps_IsStrict",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/exec.go",
+      "requirement": "signer/G2 The signing key never leaves the signer",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestHandler_NeverGivesTheKeyBack",
+        "TestRedact",
+        "TestSetKey_KeepsTheOldKeyWhenAppleRefusesTheNewOne",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The key is sealed at rest and a 0600 file only inside the run's folder; the named test checks the file's mode, every argument and environment variable, and that the work and temporary folders are empty afterwards.",
+      "test": "TestShip_UploadsOnceAndLeavesNothingBehind",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/grove.go",
+      "requirement": "signer/G1 Only a listed app's own build of a merged commit is uploaded",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestParseApps_IsStrict",
+        "TestScript_RoundTrips",
+        "TestShip_Refuses",
+        "TestUnpack_RefusesWhatLeavesTheFolder",
+        "TestWeb_AsksGroveAndGitHub"
+      ],
+      "decision": "new",
+      "reason": "The signer reads the job, the commit and the archive itself. The named test covers the list every check starts from; TestShip_Refuses drives 20 wrong builds through the real Ship and checks that nothing was signed or recorded.",
+      "test": "TestParseApps_IsStrict",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/key.go",
+      "requirement": "signer/G2 The signing key never leaves the signer",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestHandler_NeverGivesTheKeyBack",
+        "TestRedact",
+        "TestSetKey_KeepsTheOldKeyWhenAppleRefusesTheNewOne",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The key is sealed at rest and a 0600 file only inside the run's folder; the named test checks the file's mode, every argument and environment variable, and that the work and temporary folders are empty afterwards.",
+      "test": "TestShip_UploadsOnceAndLeavesNothingBehind",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/ledger.go",
+      "requirement": "signer/G3 A commit is uploaded once",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestAppStoreConnect_HasBuild",
+        "TestShip_AfterAnInterruptedUpload",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The ledger answers a repeated commit and App Store Connect settles one that was cut short; the named test counts the exports.",
+      "test": "TestShip_AfterAnInterruptedUpload",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/policy.go",
+      "requirement": "signer/G1 Only a listed app's own build of a merged commit is uploaded",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestParseApps_IsStrict",
+        "TestScript_RoundTrips",
+        "TestShip_Refuses",
+        "TestUnpack_RefusesWhatLeavesTheFolder",
+        "TestWeb_AsksGroveAndGitHub"
+      ],
+      "decision": "new",
+      "reason": "The signer reads the job, the commit and the archive itself. The named test covers the list every check starts from; TestShip_Refuses drives 20 wrong builds through the real Ship and checks that nothing was signed or recorded.",
+      "test": "TestParseApps_IsStrict",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/seal.swift",
+      "requirement": "signer/G2 The signing key never leaves the signer",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestHandler_NeverGivesTheKeyBack",
+        "TestRedact",
+        "TestSetKey_KeepsTheOldKeyWhenAppleRefusesTheNewOne",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The key is sealed at rest and a 0600 file only inside the run's folder; the named test checks the file's mode, every argument and environment variable, and that the work and temporary folders are empty afterwards.",
+      "test": "TestShip_UploadsOnceAndLeavesNothingBehind",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/signer.go",
+      "requirement": "signer/G1 Only a listed app's own build of a merged commit is uploaded",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestParseApps_IsStrict",
+        "TestScript_RoundTrips",
+        "TestShip_Refuses",
+        "TestUnpack_RefusesWhatLeavesTheFolder",
+        "TestWeb_AsksGroveAndGitHub"
+      ],
+      "decision": "new",
+      "reason": "The signer reads the job, the commit and the archive itself. The named test covers the list every check starts from; TestShip_Refuses drives 20 wrong builds through the real Ship and checks that nothing was signed or recorded.",
+      "test": "TestParseApps_IsStrict",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/signer.go",
+      "requirement": "signer/G2 The signing key never leaves the signer",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestHandler_NeverGivesTheKeyBack",
+        "TestRedact",
+        "TestSetKey_KeepsTheOldKeyWhenAppleRefusesTheNewOne",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The key is sealed at rest and a 0600 file only inside the run's folder; the named test checks the file's mode, every argument and environment variable, and that the work and temporary folders are empty afterwards.",
+      "test": "TestShip_UploadsOnceAndLeavesNothingBehind",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "internal/signer/signer.go",
+      "requirement": "signer/G3 A commit is uploaded once",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestAppStoreConnect_HasBuild",
+        "TestShip_AfterAnInterruptedUpload",
+        "TestShip_UploadsOnceAndLeavesNothingBehind"
+      ],
+      "decision": "new",
+      "reason": "The ledger answers a repeated commit and App Store Connect settles one that was cut short; the named test counts the exports.",
+      "test": "TestShip_AfterAnInterruptedUpload",
+      "staticRule": {
+        "rule": ".ael/system.k",
+        "reason": "The architecture check refuses any import of another grove component into internal/signer."
+      }
+    },
+    {
+      "path": "scripts/lint-all.sh",
+      "requirement": "release/R11 One script lints every language the repository has",
+      "state": "changed",
+      "deleted": false,
+      "selectors": [
+        "TestLintAllMarkersAndFailureExit"
+      ],
+      "decision": "changed",
+      "reason": "The script gains a fenced SwiftLint section for the sealing tool; the named test checks its marker and that its findings fail the run.",
+      "test": "TestLintAllMarkersAndFailureExit",
+      "staticRule": {
+        "rule": "none",
+        "reason": "The script is what runs the linters; its own exit code is tested."
+      }
+    }
+  ]
+}

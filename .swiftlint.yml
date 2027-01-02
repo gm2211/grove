@@ -1,0 +1,4 @@
+# Swift lint for the signer's sealing tool. CI's lint job and scripts/lint-all.sh run
+# `swiftlint lint --strict`.
+included:
+  - internal/signer
