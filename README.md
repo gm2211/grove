@@ -285,6 +285,7 @@ grove installs everything else itself (Tart, Nomad, Orchard).
 | [docs/INSTALL.md](docs/INSTALL.md) | Role-by-role install walkthrough and failure modes |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Day-2 ops: recycling, image rollouts, pausing a Mac, logs, upgrading |
 | [docs/JOBS.md](docs/JOBS.md) | The `JobRequest` ↔ Nomad job contract |
+| [docs/SIGNER.md](docs/SIGNER.md) | Uploading apps to App Store Connect with a key no job can read |
 | [docs/MCP.md](docs/MCP.md) | The MCP server: tools, resources, client registration |
 | [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) | The agent-orchestrator executor contract |
 | [docs/IMAGES.md](docs/IMAGES.md) | Building and pushing the Tart/container images |

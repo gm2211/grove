@@ -781,6 +781,27 @@
     }
   },
   "review": {
+    "api-scopes/S28 A local socket answers only its own users": {
+      "intent": "4a3aaf4fda3447fb",
+      "tests": [
+        "TestListen_OnlyAllowedUsersConnect",
+        "TestListen_ReplacesOnlyAStaleSocket",
+        "TestLocalSocketNeedsAToken",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/serve.go",
+        "Implementation internal/localsock/localsock.go",
+        "Implementation internal/localsock/peer_darwin.go",
+        "Implementation internal/localsock/peer_linux.go",
+        "Implementation internal/localsock/peer_other.go",
+        "Implementation internal/server/localsock.go",
+        "Test-source internal/localsock/localsock_test.go",
+        "Test-source internal/server/localsock_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "api-scopes/S5 A broker credential is narrow": {
       "intent": "a924f57561bfc137",
       "tests": [
@@ -2124,12 +2145,13 @@
       "models": []
     },
     "release/R11 One script lints every language the repository has": {
-      "intent": "65bf22add01efcbb",
+      "intent": "d969d5db196f92db",
       "tests": [
         "TestLintAllMarkersAndFailureExit",
         "report: reports/junit.xml"
       ],
       "bindings": [
+        "Implementation .swiftlint.yml",
         "Implementation eslint.config.mjs",
         "Implementation scripts/lint-all.sh",
         "Test-source scripts/lint_all_test.go"
@@ -2296,6 +2318,98 @@
         "Implementation internal/gitauth/gitauth.go",
         "Implementation internal/secrets/secrets.go",
         "Test-source internal/dispatch/secrets_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "signer/G1 Only a listed app's own build of a merged commit is uploaded": {
+      "intent": "eeb36dca7523c950",
+      "tests": [
+        "TestParseApps_IsStrict",
+        "TestScript_RoundTrips",
+        "TestShip_Refuses",
+        "TestUnpack_RefusesWhatLeavesTheFolder",
+        "TestWeb_AsksGroveAndGitHub",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/signer/archive.go",
+        "Implementation internal/signer/grove.go",
+        "Implementation internal/signer/policy.go",
+        "Implementation internal/signer/signer.go",
+        "Test-source internal/signer/signer_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "signer/G2 The signing key never leaves the signer": {
+      "intent": "232d4f27d57a07af",
+      "tests": [
+        "TestHandler_NeverGivesTheKeyBack",
+        "TestRedact",
+        "TestSetKey_KeepsTheOldKeyWhenAppleRefusesTheNewOne",
+        "TestShip_UploadsOnceAndLeavesNothingBehind",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/signer/api.go",
+        "Implementation internal/signer/exec.go",
+        "Implementation internal/signer/key.go",
+        "Implementation internal/signer/seal.swift",
+        "Implementation internal/signer/signer.go",
+        "Test-source internal/signer/signer_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "signer/G3 A commit is uploaded once": {
+      "intent": "34a552422ef40555",
+      "tests": [
+        "TestAppStoreConnect_HasBuild",
+        "TestShip_AfterAnInterruptedUpload",
+        "TestShip_UploadsOnceAndLeavesNothingBehind",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/signer/apple.go",
+        "Implementation internal/signer/ledger.go",
+        "Implementation internal/signer/signer.go",
+        "Test-source internal/signer/signer_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "signer/G4 Only an admin decides what the signer may upload": {
+      "intent": "8f9ab3b8e7818e62",
+      "tests": [
+        "TestCheckSigner",
+        "TestFixSigner_ChangesNothingWithoutAYes",
+        "TestFixSigner_Refuses",
+        "TestFixSigner_SetsItUpOnAnAdminsYes",
+        "TestLookupSignerUser",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/doctor.go",
+        "Implementation internal/install/doctor.go",
+        "Implementation internal/install/roothelper.go",
+        "Implementation internal/install/signer.go",
+        "Test-source internal/install/signer_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "signer/G5 Shipping builds first and asks once": {
+      "intent": "33ea62da6ac216ea",
+      "tests": [
+        "TestSignerApps_OnlyAsks",
+        "TestSignerShip_SaysNoBeforeBuilding",
+        "TestWaitForBuild",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation internal/cli/signer.go",
+        "Test-source internal/cli/signer_test.go"
       ],
       "bounds": [],
       "models": []

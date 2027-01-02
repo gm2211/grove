@@ -174,7 +174,8 @@ jobs:
           npm run build
 
   # Linters for the scripts around the Go code: ShellCheck, Ruff (ruff.toml), RuboCop on the
-  # generated Homebrew formula (.rubocop.yml) and PSScriptAnalyzer on the Windows installer. The
+  # generated Homebrew formula (.rubocop.yml), SwiftLint (.swiftlint.yml) on the signer's sealing
+  # tool and PSScriptAnalyzer on the Windows installer. The
   # UI's ESLint runs in the ui job above; golangci-lint (.golangci.yml: forbidigo for F7, depguard
   # on the import boundaries .ael declares) and go vet run in the go job.
   lint:
@@ -190,6 +191,13 @@ jobs:
           python3 -m pip install --user --only-binary :all: ruff==0.17.2
           ruff check .
           ruff format --check .
+
+      - name: SwiftLint
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
+          echo "caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d  $RUNNER_TEMP/swiftlint.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
+          "$RUNNER_TEMP/swiftlint/swiftlint-static" lint --strict
 
       - name: RuboCop
         run: |

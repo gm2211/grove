@@ -293,6 +293,11 @@ func fixWorkerInstall(ctx context.Context, in io.Reader, out io.Writer, r instal
 		// Updating this Mac's Tailscale from the control plane is the root helper's (version 3).
 		need = append(need, "root-helper (Tailscale updates)")
 	}
+	if signer, err := install.SignerNeedsRoot(install.Options{}); err != nil {
+		fmt.Fprintf(out, "The signer: %v\n", err)
+	} else if signer {
+		need = append(need, "the signer")
+	}
 	if len(need) == 0 {
 		return ierr
 	}
@@ -315,7 +320,14 @@ func fixDoctorAsRoot(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return install.FixAsRoot(ctx, doctorRunner, exe, Version, doctorWorkerUser, out)
+	// The signer is set up whatever the worker's own root steps came to.
+	ask := func(question string) (bool, error) {
+		return doctorPrompts(bufio.NewReader(os.Stdin), out).Confirm(question, false)
+	}
+	return errors.Join(
+		install.FixAsRoot(ctx, doctorRunner, exe, Version, doctorWorkerUser, out),
+		install.FixSignerAsRoot(ctx, doctorRunner, exe, doctorWorkerUser, ask, out),
+	)
 }
 
 func isAdmin(ctx context.Context, r install.Runner) bool {

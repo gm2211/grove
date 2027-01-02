@@ -178,7 +178,7 @@ row S1 mutants "old bugs caught by conformance" "$total/$total" "$killed/$total"
 mkdir -p "$spec/../reports"
 (cd "$spec/.." && GROVE_SNOOZE_TRACES="$traces" go test -count=1 -json \
 	./internal/conformance ./internal/dispatch ./internal/sandbox ./internal/fleet ./internal/server \
-	./internal/broker ./internal/cli ./internal/nomad ./internal/privatejob ./internal/nomadprobe ./internal/rollout ./internal/install ./internal/artifacts ./internal/orchard ./internal/ownerkey ./internal/lintrules ./nomad/jobs ./scripts ./images/formal-tools ./cmd/grove |
+	./internal/broker ./internal/cli ./internal/nomad ./internal/privatejob ./internal/nomadprobe ./internal/rollout ./internal/install ./internal/artifacts ./internal/orchard ./internal/ownerkey ./internal/localsock ./internal/signer ./internal/lintrules ./nomad/jobs ./scripts ./images/formal-tools ./cmd/grove |
 	python3 -B "$spec/gotest-junit.py" >reports/junit.xml) && linked=passed || linked=FAILED
 row Go tests "linked packages, reports/junit.xml" passed "$linked"
 [ "$linked" = passed ] || fail=1

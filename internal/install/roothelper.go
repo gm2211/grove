@@ -717,7 +717,7 @@ func rootDir(path string, mode os.FileMode, uid uint32) error {
 	if err := os.MkdirAll(path, mode); err != nil {
 		return err
 	}
-	if err := os.Chown(path, int(uid), 0); err != nil {
+	if err := rootHelperChown(path, int(uid), 0); err != nil {
 		return err
 	}
 	return os.Chmod(path, mode)
@@ -733,7 +733,7 @@ func copyRootBinary(src, dst string) error {
 	if err := writeRootFile(dst, string(b), 0o755); err != nil {
 		return err
 	}
-	if err := os.Chown(dst, 0, 0); err != nil {
+	if err := rootHelperChown(dst, 0, 0); err != nil {
 		return err
 	}
 	got, err := fileSHA256(dst)

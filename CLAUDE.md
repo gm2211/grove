@@ -42,6 +42,8 @@ internal/cloudnode/           cloud nodes (docs/CLOUD.md): the control plane's o
 internal/gpunode/             a GPU node's own side (WSL2/Linux + NVIDIA): nvidia-smi report, Nomad identity checks and files (see below)
 internal/nomadprobe/           the control plane's one-line test job on one VM's Nomad node, asked for by that VM's worker (see below)
 internal/sshprobe/             the control plane's `tailscale ssh <account>@<worker Mac> true`, asked for by that worker (see below)
+internal/signer/              holds the App Store Connect key and uploads listed apps built from merged commits (see below)
+internal/localsock/           a Unix socket only chosen users of this Mac can talk on (the API's, the signer's)
 internal/health/              rebuilds VMs / pauses Macs that keep losing sealed-pool jobs
 internal/mcp/                 MCP server (stdio)
 internal/tui/                 terminal look (lipgloss): tables, status colors, marks; prompts (huh: Confirm/Select/Input/Secret); plain off a TTY or with NO_COLOR
@@ -816,9 +818,23 @@ allocations whatever the disk use (`nomadSandboxClientGC`; `HealNomadSandboxClie
 install, only while no sealed or private job runs), and a deleted log is `dispatch.ErrLogsGone` (410),
 never an empty one (`spec/quint/joblogs.qnt`).
 
+## The signer — keep it that way
+
+`internal/signer` (docs/SIGNER.md, spec G1 to G5) is the only process that sees the App Store Connect
+key. It runs as `_grovesigner` from a root-owned copy of grove (`internal/install/signer.go`).
+
+- It imports no other grove package, and takes a job id, never a file, script or commit from a caller:
+  it reads the job from grove's API and asks GitHub about the commit itself. A new `JobRequest` field
+  that can change what a build produces must be refused in `checkJob`.
+- The key has no way out: no route, log, argument or environment variable. At rest it is sealed by the
+  Secure Enclave (`seal.swift`, compiled at setup); never add a plain or password-protected copy.
+- The list of apps is root's, and only an admin's yes in `grove doctor --fix` changes it. The signer
+  never updates itself, and its user is never one of its clients.
+- It uploads to TestFlight and nothing else. Never add a route that releases an app.
+
 ## Local socket (`server.socket`)
 
-`internal/server/localsock.go` lets a client on the control-plane Mac (Argos) reach the API
+`internal/localsock` lets a client on the control-plane Mac (Argos) reach the API
 without the network. The gate is the peer uid the kernel reports (`peerUID`, per OS), never the
 socket's file mode, and `withAuth` still demands a bearer token on it, never Tailscale identity.
 Keep both: the token is what stops a later move of the client off this Mac from running with no

@@ -31,6 +31,7 @@ import (
 	"github.com/gm2211/grove/internal/gitauth"
 	"github.com/gm2211/grove/internal/health"
 	"github.com/gm2211/grove/internal/install"
+	"github.com/gm2211/grove/internal/localsock"
 	"github.com/gm2211/grove/internal/nomad"
 	"github.com/gm2211/grove/internal/nomadprobe"
 	"github.com/gm2211/grove/internal/orchard"
@@ -458,11 +459,11 @@ func runServe(ctx context.Context, listen string, fleetReconcileInterval time.Du
 	}
 
 	if cfg.Server.Socket != "" {
-		uids, err := server.LocalUIDs(cfg.Server.SocketUsers)
+		uids, err := localsock.UIDs(cfg.Server.SocketUsers)
 		if err != nil {
 			return err
 		}
-		l, err := server.ListenLocal(cfg.Server.Socket, uids, slog.Default())
+		l, err := localsock.Listen(cfg.Server.Socket, uids, slog.Default())
 		if err != nil {
 			return fmt.Errorf("server.socket: %w", err)
 		}
