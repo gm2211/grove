@@ -63,4 +63,16 @@ func TestLintAllMarkersAndFailureExit(t *testing.T) {
 	if out, err = run(0); err != nil {
 		t.Fatalf("clean linters should exit 0: %v\n%s", err, out)
 	}
+
+	// go present but the pinned golangci-lint won't build: a failure, never a silent skip.
+	os.Remove(filepath.Join(bin, "golangci-lint"))
+	write("go", 1)
+	es := write("eslint", 0)
+	write("ruff", 0)
+	cmd := exec.Command("/bin/bash", "lint-all.sh")
+	cmd.Env = append(os.Environ(), "GROVE_GOLANGCI_LINT=", "GROVE_ESLINT="+es, "PATH="+bin+":/usr/bin:/bin")
+	b, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(b), "could not build the pinned golangci-lint") {
+		t.Fatalf("a pinned golangci-lint that fails to build must fail lint-all: %v\n%s", err, b)
+	}
 }

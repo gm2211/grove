@@ -15,12 +15,16 @@ if [ -z "$golangci" ]; then
     trap 'rm -rf "$lintdir"' EXIT
     if CGO_ENABLED=0 go -C tools/golangci-lint build -o "$lintdir/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint; then
       golangci="$lintdir/golangci-lint"
+    else
+      # Like scripts/check.sh: a pinned linter that won't build is a failure, never a skip.
+      echo "✖ could not build the pinned golangci-lint (tools/golangci-lint)"
+      FAILED=1
     fi
+  else
+    echo "▶ golangci-lint skipped (go not installed)"
   fi
 fi
-if [ -z "$golangci" ]; then
-  echo "▶ golangci-lint skipped (go or the pinned golangci-lint not available)"
-else
+if [ -n "$golangci" ]; then
   if ! "$golangci" run ./...; then
     echo "✖ golangci-lint findings"
     FAILED=1
@@ -47,7 +51,15 @@ fi
 if [ ! -x "$UI_ESLINT" ]; then
   echo "▶ eslint skipped for javascript (run npm ci in ui/)"
 else
-  if ! "$UI_ESLINT" --config eslint.config.mjs --max-warnings 0 eslint.config.mjs; then
+  # Every tracked JavaScript file outside ui/ (eslint.config.mjs itself included, so the list is
+  # never empty); outside a git checkout, the whole tree under the root config's ignores.
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    js_lint() { git ls-files -z -- '*.js' '*.mjs' '*.cjs' '*.jsx' ':!:ui/**' |
+      xargs -0 "$UI_ESLINT" --config eslint.config.mjs --max-warnings 0; }
+  else
+    js_lint() { "$UI_ESLINT" --config eslint.config.mjs --max-warnings 0 .; }
+  fi
+  if ! js_lint; then
     echo "✖ eslint findings"
     FAILED=1
   fi
