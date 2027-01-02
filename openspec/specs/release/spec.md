@@ -215,3 +215,18 @@ with exit code 0 and printed its marker, not because an agent process started.
 
 - **WHEN** the acceptance job completes without printing GROVE_IMAGE_NOMAD_OK
 - **THEN** the build fails
+
+### Requirement: R11 One script lints every language the repository has
+
+scripts/lint-all.sh SHALL run a marker-fenced section for each of Go, TypeScript, JavaScript and Python
+(golangci-lint, eslint with eslint.config.mjs, ruff) and exit non-zero when any linter reports a problem.
+
+- Verify: test TestLintAllMarkersAndFailureExit
+- Implementation: scripts/lint-all.sh
+- Implementation: eslint.config.mjs
+- Test-source: scripts/lint_all_test.go
+
+#### Scenario: A linter finds a problem
+
+- **WHEN** one linter exits non-zero
+- **THEN** scripts/lint-all.sh exits non-zero

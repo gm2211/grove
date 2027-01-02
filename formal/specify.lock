@@ -2123,6 +2123,20 @@
       "bounds": [],
       "models": []
     },
+    "release/R11 One script lints every language the repository has": {
+      "intent": "65bf22add01efcbb",
+      "tests": [
+        "TestLintAllMarkersAndFailureExit",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation eslint.config.mjs",
+        "Implementation scripts/lint-all.sh",
+        "Test-source scripts/lint_all_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "release/R2 A release from one Mac pushes only a tag": {
       "intent": "78ab02170adad54a",
       "tests": [
