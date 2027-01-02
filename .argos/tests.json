@@ -1,0 +1,8 @@
+[
+  {
+    "name": "check.sh",
+    "command": "bash",
+    "args": ["scripts/check.sh"],
+    "timeoutMs": 3600000
+  }
+]
