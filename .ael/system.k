@@ -270,7 +270,7 @@ impl.Bind(ref.component("ui")) {
 
 ael.Component("tooling") {
     title = "Build and conformance tooling"
-    statement = "The UI embed stub, the helpers conformance tests share, the mutant runner, the test report converter, the state round-trip check and the images' formal tool pins."
+    statement = "The UI embed stub, the helpers conformance tests share, the mutant runner, the test report converter, the state round-trip check, the images' formal tool pins and the lint config for JavaScript outside ui/."
 }
 impl.Bind(ref.component("tooling")) {
     owns = [
@@ -280,5 +280,6 @@ impl.Bind(ref.component("tooling")) {
         impl.glob("internal/conformance/**"),
         impl.glob("internal/statecompat/**"),
         impl.glob("spec/*.py"),
+        impl.glob("eslint.config.mjs"),
     ]
 }
