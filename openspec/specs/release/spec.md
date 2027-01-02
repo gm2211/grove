@@ -238,6 +238,7 @@ scripts/lint-all.sh SHALL run a marker-fenced section for each of Go, TypeScript
 
 - Verify: test TestCheck_RunsEveryFormalCheckAndSkipsNone
 - Implementation: scripts/check.sh
+- Implementation: spec/check.sh
 - Test-source: scripts/merge_hook_test.go
 
 #### Scenario: The model checker is missing

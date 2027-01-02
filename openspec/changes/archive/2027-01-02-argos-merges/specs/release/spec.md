@@ -7,6 +7,7 @@
 
 - Verify: test TestCheck_RunsEveryFormalCheckAndSkipsNone
 - Implementation: scripts/check.sh
+- Implementation: spec/check.sh
 - Test-source: scripts/merge_hook_test.go
 
 #### Scenario: The model checker is missing

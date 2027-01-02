@@ -1,6 +1,6 @@
 {
   "base": "9164f29f3f0131734addfbed3ea09da9917d09aa",
-  "digest": "54d370b24b4788427330d411fb1dc2b5627bc5936146fd031db67160dac0f6f0",
+  "digest": "f00aa81b408211a1cf671ffe9f5a5a5ddbb442fbbcd270336dc12b9221ccdced",
   "rows": [
     {
       "path": ".claude/hooks/merge-through-argos.sh",
@@ -57,6 +57,22 @@
       "decision": "unaffected",
       "reason": "Only the cd now exits when the folder is missing. The sections and their exit codes are the same.",
       "test": "TestLintAllMarkersAndFailureExit"
+    },
+    {
+      "path": "spec/check.sh",
+      "requirement": "release/R12 One script runs every formal check",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheck_RunsEveryFormalCheckAndSkipsNone"
+      ],
+      "decision": "new",
+      "reason": "Runs every model, proof and query as before. CodeQL now builds without a version stamp, so it works on a Mac without Rosetta, shows its output when it fails, and the scratch folder is removed. The test requires every query and model file to be named.",
+      "test": "TestCheck_RunsEveryFormalCheckAndSkipsNone",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Which files one shell script runs is checked by its own test."
+      }
     }
   ]
 }

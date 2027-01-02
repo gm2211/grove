@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,24 @@ func TestCheck_RunsEveryFormalCheckAndSkipsNone(t *testing.T) {
 	}
 	if strings.Contains(text, "skipped") {
 		t.Error("check.sh can skip a check")
+	}
+	proofs, err := os.ReadFile("../spec/check.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries, _ := filepath.Glob("../spec/codeql/*.ql")
+	models, _ := filepath.Glob("../spec/quint/*.qnt")
+	if len(queries) == 0 || len(models) == 0 {
+		t.Fatal("no CodeQL queries or Quint models found")
+	}
+	for _, file := range append(queries, models...) {
+		name := strings.TrimSuffix(filepath.Base(file), ".ql")
+		if !strings.Contains(string(proofs), name) {
+			t.Errorf("spec/check.sh does not run %s", file)
+		}
+	}
+	if !strings.Contains(string(proofs), "go build -buildvcs=false") {
+		t.Error("CodeQL's build stamps a version, which fails on a Mac without Rosetta")
 	}
 	ci, err := os.ReadFile("../.github/workflows/ci.yml")
 	if err != nil {
