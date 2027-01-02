@@ -2137,6 +2137,33 @@
       "bounds": [],
       "models": []
     },
+    "release/R12 One script runs every formal check": {
+      "intent": "f85668c52bfa0461",
+      "tests": [
+        "TestCheck_RunsEveryFormalCheckAndSkipsNone",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation scripts/check.sh",
+        "Implementation spec/check.sh",
+        "Test-source scripts/merge_hook_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
+    "release/R13 Agents leave merging to Argos": {
+      "intent": "4b94cdbac919e860",
+      "tests": [
+        "TestMergeHook_RefusesOnlyDirectMerges",
+        "report: reports/junit.xml"
+      ],
+      "bindings": [
+        "Implementation .claude/hooks/merge-through-argos.sh",
+        "Test-source scripts/merge_hook_test.go"
+      ],
+      "bounds": [],
+      "models": []
+    },
     "release/R2 A release from one Mac pushes only a tag": {
       "intent": "78ab02170adad54a",
       "tests": [

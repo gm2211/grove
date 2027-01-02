@@ -861,9 +861,6 @@ goreleaser also regenerates `Formula/grove.rb`, on
 the branch `formula-update` of this same repo, which reaches `main` by pull request — grove is its own
 Homebrew tap, no separate `gm2211/homebrew-tap` repo or PAT.
 
-`main` takes only pull requests that passed `argos/validate`: Argos runs `scripts/check.sh` on its own
-Mac for each one. Run it before pushing. GitHub's CI is extra, not what a merge waits for.
-
 **Every pull request: name the files you touch.** Specify's gate (the `formal` job) closes on a
 changed or new production file that no requirement in `openspec/specs/` names, and a pull request
 that leaves one turns the gate red on `main` for everyone after it. So before pushing a change to
@@ -878,8 +875,7 @@ code, images, job files or scripts:
    report list, add it there.
 3. `./formal/specify lock`, then `./formal/specify baseline --refresh` (it may only shrink), and
    commit both files with the change.
-4. `spec/check.sh`, then `lake env formal/specify gate --base origin/main --no-cache`: the gate must
-   say open.
+4. `scripts/check.sh`: it runs `spec/check.sh`, the UI tests and the gate, and the gate must say open.
 
 Never bind a file to a requirement it does not serve, never name a test that does not exercise it,
 and never delete or re-create `formal/specify.baseline.json` to get past the gate: that needs the
@@ -889,6 +885,25 @@ unbound source" lines name them (tests and Markdown do not count).
 `scripts/release.sh` releases `main`'s tip without waiting for GitHub's CI: it runs `scripts/check.sh` on
 that commit and pushes the next patch tag, which starts release.yml. The build and its signature stay on
 GitHub; never build or sign a release anywhere else, since no machine would install it.
+
+## Merging: Argos merges, agents do not
+
+GitHub's own checks do not run here, so nothing on GitHub stops a broken merge. Argos does: it runs
+this repository's tests, the formal gate and a security review on the exact commit, and merges when
+all pass (Giulio, 2027-01-02: every agent that builds locally follows this, in every repository).
+
+1. Before you push, run `scripts/check.sh` and fix what fails. It installs the pinned tools it needs, runs
+   every proof, model check and test, and ends with Specify's gate.
+2. Push your branch and open a pull request that is not a draft.
+3. Ask for the merge, then leave it to Argos:
+   `gh api -X POST repos/OWNER/REPO/issues/NUMBER/labels -f 'labels[]=argos-merge'`
+4. Watch `argos/validate`, `argos/specify-gate` and `argos/security-review` on the commit. If one
+   fails, or Argos reports a conflict, fix it on the branch and push again.
+
+Never run `gh pr merge`, call GitHub's merge API or push to `main`, and never post an `argos/*`
+status yourself. `.claude/hooks/merge-through-argos.sh` refuses those commands for Claude; other
+agents follow the same rule. Only Giulio's own words in your conversation may skip Argos. A status
+named `argos/merge-hold` is a deliberate stop: leave it.
 
 ## If asked to install grove on this machine
 

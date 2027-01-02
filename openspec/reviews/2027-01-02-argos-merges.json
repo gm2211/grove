@@ -1,0 +1,134 @@
+{
+  "base": "9164f29f3f0131734addfbed3ea09da9917d09aa",
+  "digest": "9a7fa84aba8e7ed97e0c28542ee40c4204e5f3b1055edede0901f2f979647566",
+  "rows": [
+    {
+      "path": ".claude/hooks/merge-through-argos.sh",
+      "requirement": "release/R13 Agents leave merging to Argos",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestMergeHook_RefusesOnlyDirectMerges"
+      ],
+      "decision": "new",
+      "reason": "New hook: refuses pull request merges, pushes to main and hand-posted argos statuses, and lets other commands through. The test feeds it both kinds.",
+      "test": "TestMergeHook_RefusesOnlyDirectMerges",
+      "staticRule": {
+        "rule": "none",
+        "reason": "One shell filter: ShellCheck covers its form and the named test covers what it refuses."
+      }
+    },
+    {
+      "path": "internal/sandbox/macos.go",
+      "requirement": "fleet/F7 No VM is deleted under a job",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestApply_ARefusedDeleteKeepsTheVMAndSkipsItsReplacement",
+        "TestContract_FieldsBusyDetectionReadsExist",
+        "TestContract_FieldsFleetReadsExist",
+        "TestContract_FixtureMatchesV1VM",
+        "TestContract_FixturesMatchAPIStructs",
+        "TestContract_ListNodeSummaries",
+        "TestContract_ListVMs",
+        "TestContract_LiveAllocsCountsJobsOnTheVMsNodes",
+        "TestContract_NodeStatusHasNoAllocations",
+        "TestContract_ShutdownScriptReadsNoFieldNomadOmits",
+        "TestContract_VMLoadsAndRunningVMs",
+        "TestF7_NoTriggerDeletesABusyVM",
+        "TestLintRule_ForbidsDeleteVMOutsideRemoveVM",
+        "TestRemoveVM_NamedExceptionsDeleteABusyVM",
+        "TestRemoveVM_OnlyAnIdleVMGoesWithoutAnException",
+        "TestRemoveVM_TripwireFiresWhenNomadStillHasAJob"
+      ],
+      "decision": "unaffected",
+      "reason": "Only how the log follower ends its two tails changed. What deletes a VM, and when, is the same.",
+      "test": "TestApply_ARefusedDeleteKeepsTheVMAndSkipsItsReplacement"
+    },
+    {
+      "path": "internal/sandbox/macos.go",
+      "requirement": "private-jobs/S26 A private job leaves no trace and sends nothing out",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestAdmitTakesOnlyAPrivateJobInAnOfflineFreshVM",
+        "TestCancelPrivate_ForgetsTheKey",
+        "TestDropForgetsWithoutHandingOver",
+        "TestGuestFailsQuietly",
+        "TestGuestPrintsOnlyFramesAndDeletesItsInputs",
+        "TestGuestRefusesARunDirOffTheRAMDisk",
+        "TestKeysExpireWhatNobodyTook",
+        "TestKeysGiveEachKeyOutOnceAndForgetIt",
+        "TestKeysRefuseBadInputAndBoundMemory",
+        "TestPrivateTake_OffWithoutAStore",
+        "TestPrivateTake_OnceToTheOperatorOnly",
+        "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk",
+        "TestS26_AdmitIsTheLeanAdmit",
+        "TestSandboxProfileDeniesNetworkAndWrites",
+        "TestSubmitPrivate_DispatchFailureForgetsTheKey",
+        "TestSubmitPrivate_KeepsOnlyBookkeeping",
+        "TestSubmitPrivate_RefusesWhatAdmitRefuses",
+        "TestValidatePrivate_RefusesAnythingButAPrivateJob"
+      ],
+      "decision": "unaffected",
+      "reason": "The log follower no longer lets the shell's own message into the stderr stream it counts. What a private job may pass on is the same, and the test still wants exactly three dropped lines.",
+      "test": "TestRunPrivate_OnlyFramesLeaveAndNothingTouchesTheDisk"
+    },
+    {
+      "path": "scripts/check.sh",
+      "requirement": "release/R12 One script runs every formal check",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheck_RunsEveryFormalCheckAndSkipsNone"
+      ],
+      "decision": "new",
+      "reason": "The script now installs its pinned tools and runs every step, with none that is skipped when a tool is missing. The test reads the steps from the script.",
+      "test": "TestCheck_RunsEveryFormalCheckAndSkipsNone",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Which steps one shell script runs is checked by its own test."
+      }
+    },
+    {
+      "path": "scripts/check.sh",
+      "requirement": "release/R3 The previous release reads what this one saves",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestStateCompat"
+      ],
+      "decision": "unaffected",
+      "reason": "The old-reads-new step still runs, unchanged, in the rewritten script.",
+      "test": "TestStateCompat"
+    },
+    {
+      "path": "scripts/lint-all.sh",
+      "requirement": "release/R11 One script lints every language the repository has",
+      "state": "unchanged",
+      "deleted": false,
+      "selectors": [
+        "TestLintAllMarkersAndFailureExit"
+      ],
+      "decision": "unaffected",
+      "reason": "Only the cd now exits when the folder is missing. The sections and their exit codes are the same.",
+      "test": "TestLintAllMarkersAndFailureExit"
+    },
+    {
+      "path": "spec/check.sh",
+      "requirement": "release/R12 One script runs every formal check",
+      "state": "new",
+      "deleted": false,
+      "selectors": [
+        "TestCheck_RunsEveryFormalCheckAndSkipsNone"
+      ],
+      "decision": "new",
+      "reason": "Runs every model, proof and query as before. CodeQL now builds without a version stamp, so it works on a Mac without Rosetta, shows its output when it fails, and the scratch folder is removed. The test requires every query and model file to be named.",
+      "test": "TestCheck_RunsEveryFormalCheckAndSkipsNone",
+      "staticRule": {
+        "rule": "none",
+        "reason": "Which files one shell script runs is checked by its own test."
+      }
+    }
+  ]
+}
