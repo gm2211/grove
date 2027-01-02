@@ -1314,9 +1314,11 @@ broker's hosts (github.com, api.github.com, api.anthropic.com, api.openai.com, c
 ghcr.io, app.terraform.io, api.render.com, api.cloudflare.com, aicode.googleapis.com,
 cloudcode-pa.googleapis.com, daily-cloudcode-pa.googleapis.com, or
 some of them) and exclude every IP address; even a forged CA that passes can vouch for no other
-site. A macOS guest also trusts that CA system-wide, for SSL only, because Go and Swift tools there
-(such as `agy`) verify with the system trust store and ignore `SSL_CERT_FILE`; the trust-settings
-right is opened for that one call and put back. The VM then
+site. A macOS guest also tries to trust that CA system-wide, for SSL only, because Go and Swift
+tools there (such as `agy`) verify with the system trust store and ignore `SSL_CERT_FILE`. Current
+macOS refuses that without a person or MDM (`AuthorizationRightSet not allowed`, seen on 26.6.2 in
+2027-01), so on such a guest those tools can't use a brokered credential: run them on a Linux pool,
+where they read `SSL_CERT_FILE`. The VM then
 advertises the broker as Nomad node meta (`grove_broker`, `grove_broker_ca`, in
 `grove-broker.hcl`), and each build/agent/shell job's `run.sh` sets `HTTPS_PROXY`/`HTTP_PROXY` to
 it and `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `REQUESTS_CA_BUNDLE` and

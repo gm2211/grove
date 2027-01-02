@@ -162,7 +162,8 @@ on pulls it. `kind` is `github`, `anthropic`, `openai`, `ghcr` (ghcr.io), `terra
 cloudcode-pa.googleapis.com and daily-cloudcode-pa.googleapis.com: an OAuth access token for
 Google's Antigravity CLI, `agy`) and fixes the hosts the token can reach. A `google` token is never
 sent to oauth2.googleapis.com, so give the job's `agy` a sign-in that does not expire and refresh
-the real token yourself with `PUT /jobs/{id}/credentials`. `GET /healthz` lists
+the real token yourself with `PUT /jobs/{id}/credentials`. Use a Linux pool for `agy`: on current macOS
+it refuses the broker's certificate (see OPERATIONS.md). `GET /healthz` lists
 `credential:google` in `features` on a grove that knows the kind.
 The stored job and the API keep `kind` and `env` only. Credentials are refused on a sealed pool,
 whose VMs can't reach a broker, and a job with credentials never falls back onto one. An unknown
