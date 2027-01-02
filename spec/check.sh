@@ -154,7 +154,10 @@ GROVE_SPEC_BIN="$(cd "$spec/.." && pwd)/.lake/build/bin/grove-spec"
 export GROVE_SPEC_BIN
 # Model-based conformance: sample traces of the fixed snooze model and replay each against the real
 # code (TestSnoozeConformsToModel); then put each old bug back and require that the tests catch it.
-traces=$(mktemp -d)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+traces=$scratch/traces
+mkdir "$traces"
 (cd "$spec/quint" &&
 	"$QUINT" run snooze.qnt --backend=typescript --main=snoozeMBT --max-samples=500 --max-steps=40 \
 		--n-traces=500 --seed=1 --out-itf="$traces/op_{seq}.itf.json" >/dev/null &&
@@ -186,8 +189,14 @@ row Go tests "linked packages, reports/junit.xml" passed "$linked"
 # S10: CodeQL taint queries. Each leak query must find nothing; the coverage query must find each
 # of the five secrets at its one allowed destination (else the leak queries would be vacuous).
 if [ -n "${CODEQL:-}" ]; then
-	db=$(mktemp -d)/db
-	(cd "$spec/.." && "$CODEQL" database create "$db" --language=go --source-root=. --command="go build ./..." >/dev/null)
+	db=$scratch/db
+	# No version stamp: CodeQL runs the build as Intel code on a Mac, where go can then not start
+	# git unless Rosetta is installed.
+	(cd "$spec/.." && "$CODEQL" database create "$db" --language=go --source-root=. \
+		--command="go build -buildvcs=false ./...") >"$scratch/codeql.log" 2>&1 || {
+		tail -40 "$scratch/codeql.log" >&2
+		exit 1
+	}
 	rows() {
 		"$CODEQL" query run --database="$db" --output="$db/$1.bqrs" "$spec/codeql/$1.ql" >/dev/null
 		"$CODEQL" bqrs decode --format=csv --no-titles "$db/$1.bqrs" | grep -c . || true
