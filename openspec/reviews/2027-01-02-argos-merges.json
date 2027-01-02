@@ -1,6 +1,6 @@
 {
   "base": "9164f29f3f0131734addfbed3ea09da9917d09aa",
-  "digest": "6d56f3671d4b5b48b3a96f38f304fbd3d0ce3af493c1559e120f20b9f5ca86f4",
+  "digest": "9a7fa84aba8e7ed97e0c28542ee40c4204e5f3b1055edede0901f2f979647566",
   "rows": [
     {
       "path": ".claude/hooks/merge-through-argos.sh",
